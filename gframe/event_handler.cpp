@@ -1968,6 +1968,15 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 				return true;
 				break;
 			}
+				case COMBOBOX_ANTIALIAS: {
+				int selected = mainGame->cbAntialias->getSelected();
+				if(selected >= 0) {
+					mainGame->gameConf.antialias = static_cast<unsigned short>(mainGame->cbAntialias->getItemData(selected));
+					mainGame->SaveConfig();
+				}
+				return true;
+				break;
+			}
 			}
 			break;
 		}
