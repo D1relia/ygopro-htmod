@@ -290,7 +290,15 @@ irr::video::ITexture* ImageManager::GetTextureFromFile(const char* file, irr::s3
 	}
 	char name[256];
 	mysnprintf(name, "%s/%d_%d", file, width, height);
-	return addTexture(name, img, width, height);
+	bool enableMipMap = file && (strstr(file, "cover") != nullptr || strstr(file, "field") != nullptr);
+	if(!enableMipMap) {
+		return addTexture(name, img, width, height);
+	}
+	bool prevMipMap = driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+	driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, true);
+	irr::video::ITexture* texture = addTexture(name, img, width, height);
+	driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prevMipMap);
+	return texture;
 }
 void* ImageManager::LoadFromSearchPathsImpl(int code, const char* subpath, const std::vector<const char*>& extensions, void* (*callback)(void*, const char*), void* userdata) {
 	// Build base path list
@@ -344,7 +352,11 @@ irr::video::ITexture* ImageManager::GetTexture(int code, irr::s32 width, irr::s3
 	}
 	char name[256];
 	mysnprintf(name, "pics/%d/%d_%d", code, width, height);
-	return addTexture(name, img, width, height);
+	bool prevMipMap = driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+	driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, true);
+	irr::video::ITexture* texture = addTexture(name, img, width, height);
+	driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prevMipMap);
+	return texture;
 }
 /** Load managed card picture texture.
  * @param fit Resize to fit scale if true.
