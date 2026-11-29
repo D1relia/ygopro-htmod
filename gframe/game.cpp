@@ -679,7 +679,9 @@ bool Game::Initialize() {
 		else aaIdx = 3;
 		cbAntialias->setSelected(aaIdx);
 	}
-	elmTabSystemLast = cbAntialias;
+	posY += 30;
+	chkHighFPS = env->addCheckBox(gameConf.high_fps, irr::core::rect<irr::s32>(posX, posY, posX + chkBoxLabelWidth, posY + 25), tabSystem, CHECKBOX_HIGH_FPS, L"高帧率模式 (120FPS)");
+	elmTabSystemLast = chkHighFPS;
 	//
 	wHand = env->addWindow(irr::core::rect<irr::s32>(500, 450, 825, 605), false, L"");
 	wHand->getCloseButton()->setVisible(false);
@@ -1233,8 +1235,35 @@ void Game::MainLoop() {
 		timeBeginPeriod(1);
 #endif
 	auto lastFrameTime = std::chrono::steady_clock::now();
-	constexpr auto targetFrameDuration = std::chrono::microseconds(16667);
+	auto prevFrameStart = lastFrameTime;
+	auto lastLogicTime = lastFrameTime - std::chrono::microseconds(16667);
+	int subFrame = 0;
 	while(device->run()) {
+		auto frameStart = std::chrono::steady_clock::now();
+		bool highFps = gameConf.high_fps;
+		auto targetFrameDuration = std::chrono::microseconds(highFps ? 8333 : 16667);
+		float frameDtUs = static_cast<float>(std::chrono::duration_cast<std::chrono::microseconds>(frameStart - prevFrameStart).count());
+		prevFrameStart = frameStart;
+		float dt60 = frameDtUs / 16667.0f;
+		if(dt60 < 0.25f) dt60 = 0.25f;
+		else if(dt60 > 2.0f) dt60 = 2.0f;
+		if(!highFps) {
+			isLogicTick = true;
+			subFrame = 0;
+		} else {
+			// 正常 120FPS 严格 2 帧推进 1 次逻辑；若驱动强锁 60Hz 垂直同步（单帧 >= 13.5ms），自动回落每帧推进防慢动作
+			auto sinceLastLogic = std::chrono::duration_cast<std::chrono::microseconds>(frameStart - lastLogicTime).count();
+			if(subFrame >= 1 || sinceLastLogic >= 13500) {
+				isLogicTick = true;
+				subFrame = 0;
+			} else {
+				isLogicTick = false;
+				subFrame = 1;
+			}
+		}
+		if(isLogicTick)
+			lastLogicTime = frameStart;
+
 		auto size = driver->getScreenSize();
 		if(window_size != size) {
 			window_size = size;
@@ -1244,9 +1273,24 @@ void Game::MainLoop() {
 			OnResize();
 			gMutex.unlock();
 		}
-		linePattern = (linePattern + 1) % 30;
-		stippleMask = (stippleMask << 1) | (stippleMask >> 15);
-		atkframe += 0.1f;
+		if(isLogicTick) {
+			if(signalFrame > 0) {
+				signalFrame--;
+				if(!signalFrame)
+					frameSignal.Set();
+			}
+			if(waitFrame >= 0) {
+				waitFrame++;
+				if(waitFrame % 90 == 0) {
+					stHintMsg->setText(dataManager.GetSysString(1390));
+				} else if(waitFrame % 90 == 30) {
+					stHintMsg->setText(dataManager.GetSysString(1391));
+				} else if(waitFrame % 90 == 60) {
+					stHintMsg->setText(dataManager.GetSysString(1392));
+				}
+			}
+		}
+		atkframe += 0.1f * dt60;
 		if(atkframe > 6.2832f)
 			atkframe -= 6.2832f;
 		atkdy = (float)sin(atkframe);
@@ -1997,6 +2041,8 @@ bool Game::LoadConfigFromFile(const char* file) {
 			gameConf.antialias = std::strtol(valbuf, nullptr, 10);
 		} else if(!std::strcmp(strbuf, "htmod_aa_init")) {
 			gameConf.htmod_aa_init = std::strtol(valbuf, nullptr, 10) > 0;
+		} else if(!std::strcmp(strbuf, "high_fps")) {
+			gameConf.high_fps = std::strtol(valbuf, nullptr, 10) > 0;
 		} else if(!std::strcmp(strbuf, "use_d3d")) {
 			gameConf.use_d3d = std::strtol(valbuf, nullptr, 10) > 0;
 #ifdef _OPENMP
@@ -2298,6 +2344,7 @@ void Game::SaveConfig() {
 	std::fprintf(fp, "freever = %d\n", gameConf.freever ? 1 : 0);
 	std::fprintf(fp, "antialias = %d\n", gameConf.antialias);
 	std::fprintf(fp, "htmod_aa_init = %d\n", gameConf.htmod_aa_init ? 1 : 0);
+	std::fprintf(fp, "high_fps = %d\n", gameConf.high_fps ? 1 : 0);
 	std::fprintf(fp, "errorlog = %u\n", gameConf.enable_log);
 	BufferIO::CopyWideString(ebNickName->getText(), gameConf.nickname);
 	BufferIO::EncodeUTF8(gameConf.nickname, linebuf);
