@@ -1,6 +1,6 @@
 [Setup]
 AppId={{8D6E4A2F-3C91-4B7E-9F1A-5B2C8E4D1A90}
-AppName=YGOPro KoishiPro-HTmod (萌卡美化版)
+AppName=YGOPro-HTmod (萌卡美化版)
 AppVersion=1.0.0
 AppPublisher=HelloTCG / HTmod
 DefaultDirName={userappdata}\MyCardLibrary\ygopro
@@ -12,7 +12,7 @@ PrivilegesRequired=lowest
 UsePreviousAppDir=yes
 CloseApplications=yes
 OutputDir=..\bin\installer
-OutputBaseFilename=KoishiPro-HTmod-Setup
+OutputBaseFilename=YGOPro-HTmod-Setup
 Compression=lzma2/max
 SolidCompression=yes
 UninstallFilesDir={app}\HTmod_Uninstall
@@ -42,7 +42,7 @@ ReadyLabel1=即将开始安装 [name] 到以下萌卡目录：
 WizardInstalling=正在安装
 InstallingLabel=正在备份官方内核并写入 HTmod 美化内核，请稍候...
 FinishedHeadingLabel=安装完成！
-FinishedLabel=YGOPro KoishiPro-HTmod 已成功安装到萌卡目录！%n%n提示：以后萌卡官方如果更新了 YGOPro 核心覆盖回原版，只需重新双击本安装包覆盖一次即可。
+FinishedLabel=YGOPro-HTmod 已成功安装到萌卡目录！%n%n提示：以后萌卡官方如果更新了 YGOPro 核心覆盖回原版，只需重新双击本安装包覆盖一次即可。
 ConfirmUninstall=确定要卸载 %1 并还原萌卡官方原版 ygopro.exe 吗？
 UninstalledAll=%1 已卸载，萌卡官方原版内核已恢复。
 
@@ -52,7 +52,7 @@ Name: "compact"; Description: "仅安装主程序与字体"
 Name: "custom"; Description: "自定义安装"; Flags: iscustom
 
 [Components]
-Name: "main"; Description: "KoishiPro-HTmod 主程序与 MiSans 字体（必选）"; Types: full compact custom; Flags: fixed
+Name: "main"; Description: "YGOPro-HTmod 主程序与 MiSans 字体（必选）"; Types: full compact custom; Flags: fixed
 #ifexist "..\bin\installer\SC_Updater.exe"
 Name: "sc"; Description: "简中官方译名更新器（更新简中官方译名.exe）"; Types: full
 #endif
