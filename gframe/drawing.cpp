@@ -1375,7 +1375,9 @@ void Game::DrawMisc() {
 		if(pcard && (pcard->type & TYPE_PENDULUM) && !pcard->equipTarget)
 			DrawScaleText(matManager.vFieldSzone[1][4][rule], pcard->rscstring, true);
 	}
-	auto hasChainAt = [&](int player, int loc) -> bool {
+	static int chainHold[2][4] = {};
+	static constexpr int pileLocs[4] = { LOCATION_EXTRA, LOCATION_DECK, LOCATION_GRAVE, LOCATION_REMOVED };
+	auto hasRawChainAt = [&](int player, int loc) -> bool {
 		if(!(dField.chains.size() > 1 || gameConf.draw_single_chain))
 			return false;
 		for(size_t i = 0; i < dField.chains.size(); ++i) {
@@ -1387,20 +1389,31 @@ void Game::DrawMisc() {
 		return false;
 	};
 	for(int p = 0; p < 2; ++p) {
+		for(int z = 0; z < 4; ++z) {
+			if(hasRawChainAt(p, pileLocs[z])) {
+				chainHold[p][z] = 20;
+			} else if(dField.chains.empty()) {
+				chainHold[p][z] = 0;
+			} else if(chainHold[p][z] > 0) {
+				--chainHold[p][z];
+			}
+		}
+	}
+	for(int p = 0; p < 2; ++p) {
 		const int chainShift = (p == 0) ? 26 : -24;
 		if(dField.extra[p].size()) {
 			wchar_t extraStr[32];
 			myswprintf(extraStr, L"%d (%d)", (int)dField.extra[p].size(), dField.extra_p_count[p]);
-			DrawZoneText(matManager.vFieldExtra[p], dField.extra[p].size() * 0.01f + 0.03f, extraStr, hasChainAt(p, LOCATION_EXTRA) ? chainShift : 0);
+			DrawZoneText(matManager.vFieldExtra[p], dField.extra[p].size() * 0.01f + 0.03f, extraStr, chainHold[p][0] > 0 ? chainShift : 0);
 		}
 		if(dField.deck[p].size()) {
-			DrawZoneText(matManager.vFieldDeck[p], dField.deck[p].size() * 0.01f + 0.03f, dataManager.GetNumString(dField.deck[p].size()), hasChainAt(p, LOCATION_DECK) ? chainShift : 0);
+			DrawZoneText(matManager.vFieldDeck[p], dField.deck[p].size() * 0.01f + 0.03f, dataManager.GetNumString(dField.deck[p].size()), chainHold[p][1] > 0 ? chainShift : 0);
 		}
 		if(dField.grave[p].size()) {
-			DrawZoneText(matManager.vFieldGrave[p][rule], dField.grave[p].size() * 0.01f + 0.03f, dataManager.GetNumString(dField.grave[p].size()), hasChainAt(p, LOCATION_GRAVE) ? chainShift : 0);
+			DrawZoneText(matManager.vFieldGrave[p][rule], dField.grave[p].size() * 0.01f + 0.03f, dataManager.GetNumString(dField.grave[p].size()), chainHold[p][2] > 0 ? chainShift : 0);
 		}
 		if(dField.remove[p].size()) {
-			DrawZoneText(matManager.vFieldRemove[p][rule], dField.remove[p].size() * 0.01f + 0.03f, dataManager.GetNumString(dField.remove[p].size()), hasChainAt(p, LOCATION_REMOVED) ? chainShift : 0);
+			DrawZoneText(matManager.vFieldRemove[p][rule], dField.remove[p].size() * 0.01f + 0.03f, dataManager.GetNumString(dField.remove[p].size()), chainHold[p][3] > 0 ? chainShift : 0);
 		}
 	}
 }
