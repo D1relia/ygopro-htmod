@@ -267,6 +267,7 @@ bool Game::Initialize() {
 		return false;
 	}
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 12);
+	adFontOpp = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 10);
 	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, gameConf.modern_ui ? 28 : 48);
 	irr::u32 scaledGuiFontSize = static_cast<irr::u32>(gameConf.textfontsize * gameConf.window_height / 640.0f + 0.5f);
 	guiFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, scaledGuiFontSize);
@@ -2902,14 +2903,18 @@ void Game::OnResize() {
 
 	irr::gui::CGUITTFont* old_numFont = numFont;
 	irr::gui::CGUITTFont* old_adFont = adFont;
+	irr::gui::CGUITTFont* old_adFontOpp = adFontOpp;
 	irr::gui::CGUITTFont* old_lpcFont = lpcFont;
 	irr::gui::CGUITTFont* old_textFont = textFont;
 	numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.5 ? 16 * yScale : 8));
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.75 ? 12 * yScale : 9));
+	adFontOpp = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.75 ? static_cast<irr::u32>(9.5f * yScale + 0.5f) : static_cast<irr::u32>(8)));
 	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 28 : 48) * yScale);
 	textFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, (yScale > 0.642 ? gameConf.textfontsize * yScale : 9));
 	old_numFont->drop();
 	old_adFont->drop();
+	if(old_adFontOpp)
+		old_adFontOpp->drop();
 	old_lpcFont->drop();
 	old_textFont->drop();
 	float uiScale = std::min(xScale, yScale);
