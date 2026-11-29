@@ -1334,7 +1334,8 @@ void Game::DrawMisc() {
 			DrawStatus(pcard, ptAD.X, ptAD.Y, ptLV.X + 2, ptLV.Y);
 		}
 	}
-	for(int i = 0; i < 7; ++i) {
+	static constexpr int oppOrder[7] = { 4, 3, 2, 1, 0, 6, 5 };
+	for(int i : oppOrder) {
 		pcard = dField.mzone[1][i];
 		if(pcard && (pcard->position & POS_FACEUP)) {
 			auto& zone = matManager.vFieldMzone[1][i];
