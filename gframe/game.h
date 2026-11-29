@@ -441,6 +441,7 @@ public:
 	irr::gui::CGUITTFont* textFont{};
 	irr::gui::CGUITTFont* numFont{};
 	irr::gui::CGUITTFont* adFont{};
+	irr::gui::CGUITTFont* adFontOpp{};
 	irr::gui::CGUITTFont* lpcFont{};
 	// textures must be added in the main thread which handle OpenGL context,
 	// {card_code, rotated} written in network thread, loaded in main thread's DrawGUI
