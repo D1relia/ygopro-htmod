@@ -1906,12 +1906,6 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 				return true;
 				break;
 			}
-			case CHECKBOX_HIGH_FPS: {
-				mainGame->gameConf.high_fps = mainGame->chkHighFPS->isChecked();
-				mainGame->SaveConfig();
-				return true;
-				break;
-			}
 			case CHECKBOX_RESIZE_SELECT_WINDOW: {
 				mainGame->gameConf.resize_select_window = mainGame->chkResizeSelectWindow->isChecked();
 				mainGame->OnResize();
