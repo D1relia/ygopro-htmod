@@ -271,7 +271,7 @@ bool Game::Initialize() {
 	irr::u32 scaledGuiFontSize = static_cast<irr::u32>(gameConf.textfontsize * gameConf.window_height / 640.0f + 0.5f);
 	guiFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, scaledGuiFontSize);
 	smgr = device->getSceneManager();
-	device->setWindowCaption(L"YGOPro KoishiPro-HTmod");
+	device->setWindowCaption(L"YGOPro-HTmod");
 	device->setResizable(false);
 #ifdef _WIN32
 	irr::video::SExposedVideoData exposedData = driver->getExposedVideoData();
@@ -307,7 +307,7 @@ bool Game::Initialize() {
 	SetWindowsIcon();
 	//main menu
 	wchar_t strbuf[256];
-	myswprintf(strbuf, L"KoishiPro-HTmod %X.0%X.%X", (PRO_VERSION & 0xf000U) >> 12, (PRO_VERSION & 0x0ff0U) >> 4, PRO_VERSION & 0x000fU);
+	myswprintf(strbuf, L"YGOPro-HTmod %X.0%X.%X", (PRO_VERSION & 0xf000U) >> 12, (PRO_VERSION & 0x0ff0U) >> 4, PRO_VERSION & 0x000fU);
 	wMainMenu = env->addWindow(irr::core::rect<irr::s32>(370, 200, 650, 415), false, strbuf);
 	wMainMenu->getCloseButton()->setVisible(false);
 	btnLanMode = env->addButton(irr::core::rect<irr::s32>(10, 30, 270, 60), wMainMenu, BUTTON_LAN_MODE, dataManager.GetSysString(1200));
@@ -1340,7 +1340,7 @@ void Game::MainLoop() {
 		if(now - targetTime > targetFrameDuration)
 			lastFrameTime = now;
 		if(now - lastFpsTime >= std::chrono::milliseconds(1000)) {
-			myswprintf(cap, L"YGOPro KoishiPro-HTmod FPS: %d", fps);
+			myswprintf(cap, L"YGOPro-HTmod FPS: %d", fps);
 			device->setWindowCaption(cap);
 			fps = 0;
 			lastFpsTime += std::chrono::milliseconds(1000);
