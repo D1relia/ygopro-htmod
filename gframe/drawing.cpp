@@ -692,19 +692,24 @@ void Game::DrawCards() {
 }
 void Game::DrawCard(ClientCard* pcard) {
 	if(pcard->aniFrame) {
-		if(pcard->is_moving) {
-			pcard->curPos += pcard->dPos;
-			pcard->curRot += pcard->dRot;
-			pcard->mTransform.setTranslation(pcard->curPos);
-			pcard->mTransform.setRotationRadians(pcard->curRot);
-		}
-		if(pcard->is_fading)
-			pcard->curAlpha += pcard->dAlpha;
-		pcard->aniFrame--;
-		if(pcard->aniFrame == 0) {
-			pcard->is_moving = false;
-			pcard->is_fading = false;
-			pcard->chain_code = 0;
+		if(isLogicTick) {
+			if(pcard->is_moving) {
+				pcard->curPos += pcard->dPos;
+				pcard->curRot += pcard->dRot;
+				pcard->mTransform.setTranslation(pcard->curPos);
+				pcard->mTransform.setRotationRadians(pcard->curRot);
+			}
+			if(pcard->is_fading)
+				pcard->curAlpha += pcard->dAlpha;
+			pcard->aniFrame--;
+			if(pcard->aniFrame == 0) {
+				pcard->is_moving = false;
+				pcard->is_fading = false;
+				pcard->chain_code = 0;
+			}
+		} else if(pcard->is_moving) {
+			pcard->mTransform.setTranslation(pcard->curPos + pcard->dPos * 0.5f);
+			pcard->mTransform.setRotationRadians(pcard->curRot + pcard->dRot * 0.5f);
 		}
 	}
 	matManager.mCard.AmbientColor = 0xffffffff;
@@ -1226,7 +1231,7 @@ void Game::DrawMisc() {
 		driver->draw2DRectangle(Resize(632, 30, 688, 50), 0xffffffff, 0xffffffff, 0x00000000, 0x00000000);
 		DrawShadowText(lpcFont, dataManager.GetNumString(dInfo.turn), Resize(635, 5, 687, 40), Resize(0, 0, 2, 0), 0x8000ffff, 0x80000000, true, false, 0);
 	}
-	if(lpframe) {
+	if(lpframe && isLogicTick) { // HTmod: 仅加了 && isLogicTick，锁死掉血/回血滚动速度为 60Hz
 		dInfo.lp[lpplayer] -= lpd;
 		myswprintf(dInfo.strLP[lpplayer], L"%d", dInfo.lp[lpplayer]);
 		lpccolor -= 0x19000000;
@@ -1496,57 +1501,59 @@ void Game::DrawGUI() {
 		btnFacedownImgInfo.erase(button);
 		btnImagePending.erase(mit);
 	}
-	for(auto fit = fadingList.begin(); fit != fadingList.end();) {
-		auto fthis = fit++;
-		FadingUnit& fu = *fthis;
-		if(fu.fadingFrame) {
-			fu.guiFading->setVisible(true);
-			if(fu.isFadein) {
-				if(fu.fadingFrame > 5) {
-					fu.fadingUL.X -= fu.fadingDiff.X;
-					fu.fadingLR.X += fu.fadingDiff.X;
-					fu.fadingFrame--;
-					fu.guiFading->setRelativePosition(irr::core::recti(fu.fadingUL, fu.fadingLR));
-				} else {
-					fu.fadingUL.Y -= fu.fadingDiff.Y;
-					fu.fadingLR.Y += fu.fadingDiff.Y;
-					fu.fadingFrame--;
-					if(!fu.fadingFrame) {
-						fu.guiFading->setRelativePosition(fu.fadingSize);
-						SetImageButtonDrawing(fu.guiFading, true);
-						env->setFocus(fu.guiFading);
-					} else
+	if(isLogicTick) { // HTmod: 新增这一行，锁死弹窗缩放和自动消失计时为 60Hz
+		for(auto fit = fadingList.begin(); fit != fadingList.end();) {
+			auto fthis = fit++;
+			FadingUnit& fu = *fthis;
+			if(fu.fadingFrame) {
+				fu.guiFading->setVisible(true);
+				if(fu.isFadein) {
+					if(fu.fadingFrame > 5) {
+						fu.fadingUL.X -= fu.fadingDiff.X;
+						fu.fadingLR.X += fu.fadingDiff.X;
+						fu.fadingFrame--;
 						fu.guiFading->setRelativePosition(irr::core::recti(fu.fadingUL, fu.fadingLR));
-				}
-			} else {
-				if(fu.fadingFrame > 5) {
-					fu.fadingUL.Y += fu.fadingDiff.Y;
-					fu.fadingLR.Y -= fu.fadingDiff.Y;
-					fu.fadingFrame--;
-					fu.guiFading->setRelativePosition(irr::core::recti(fu.fadingUL, fu.fadingLR));
+					} else {
+						fu.fadingUL.Y -= fu.fadingDiff.Y;
+						fu.fadingLR.Y += fu.fadingDiff.Y;
+						fu.fadingFrame--;
+						if(!fu.fadingFrame) {
+							fu.guiFading->setRelativePosition(fu.fadingSize);
+							SetImageButtonDrawing(fu.guiFading, true);
+							env->setFocus(fu.guiFading);
+						} else
+							fu.guiFading->setRelativePosition(irr::core::recti(fu.fadingUL, fu.fadingLR));
+					}
 				} else {
-					fu.fadingUL.X += fu.fadingDiff.X;
-					fu.fadingLR.X -= fu.fadingDiff.X;
-					fu.fadingFrame--;
-					if(!fu.fadingFrame) {
-						fu.guiFading->setVisible(false);
-						fu.guiFading->setRelativePosition(fu.fadingSize);
-						SetImageButtonDrawing(fu.guiFading, false);
-					} else
+					if(fu.fadingFrame > 5) {
+						fu.fadingUL.Y += fu.fadingDiff.Y;
+						fu.fadingLR.Y -= fu.fadingDiff.Y;
+						fu.fadingFrame--;
 						fu.guiFading->setRelativePosition(irr::core::recti(fu.fadingUL, fu.fadingLR));
+					} else {
+						fu.fadingUL.X += fu.fadingDiff.X;
+						fu.fadingLR.X -= fu.fadingDiff.X;
+						fu.fadingFrame--;
+						if(!fu.fadingFrame) {
+							fu.guiFading->setVisible(false);
+							fu.guiFading->setRelativePosition(fu.fadingSize);
+							SetImageButtonDrawing(fu.guiFading, false);
+						} else
+							fu.guiFading->setRelativePosition(irr::core::recti(fu.fadingUL, fu.fadingLR));
+					}
+					if(fu.signalAction && !fu.fadingFrame) {
+						DuelClient::SendResponse();
+						fu.signalAction = false;
+					}
 				}
-				if(fu.signalAction && !fu.fadingFrame) {
-					DuelClient::SendResponse();
-					fu.signalAction = false;
-				}
-			}
-		} else if(fu.autoFadeoutFrame) {
-			fu.autoFadeoutFrame--;
-			if(!fu.autoFadeoutFrame)
-				HideElement(fu.guiFading);
-		} else
-			fadingList.erase(fthis);
-	}
+			} else if(fu.autoFadeoutFrame) {
+				fu.autoFadeoutFrame--;
+				if(!fu.autoFadeoutFrame)
+					HideElement(fu.guiFading);
+			} else
+				fadingList.erase(fthis);
+		}
+	} // HTmod: 新增这一行闭合
 	env->drawAll();
 	DrawCardTextSearchLinks();
 }
@@ -1577,10 +1584,12 @@ void Game::DrawSpec() {
 			driver->draw2DImage(imageManager.GetTexture(showcardcode, true), ResizeCardHint(574, 150), true);
 			driver->draw2DImage(imageManager.tMask, ResizeCardMid(574, 150, 574 + (showcarddif > CARD_IMG_WIDTH ? CARD_IMG_WIDTH : showcarddif), 150 + CARD_IMG_HEIGHT, midx, midy),
 								irr::core::recti(CARD_IMG_HEIGHT - showcarddif, 0, CARD_IMG_HEIGHT - (showcarddif > CARD_IMG_WIDTH ? showcarddif - CARD_IMG_WIDTH : 0), CARD_IMG_HEIGHT), 0, 0, true);
-			showcarddif += 15;
-			if(showcarddif >= CARD_IMG_HEIGHT) {
-				showcard = 2;
-				showcarddif = 0;
+			if(isLogicTick) {
+				showcarddif += 15;
+				if(showcarddif >= CARD_IMG_HEIGHT) {
+					showcard = 2;
+					showcarddif = 0;
+				}
 			}
 			break;
 		}
@@ -1588,9 +1597,11 @@ void Game::DrawSpec() {
 			driver->draw2DImage(imageManager.GetTexture(showcardcode, true), ResizeCardHint(574, 150), true);
 			driver->draw2DImage(imageManager.tMask, ResizeCardMid(574 + showcarddif, 150, 574 + CARD_IMG_WIDTH, 150 + CARD_IMG_HEIGHT, midx, midy),
 								irr::core::recti(0, 0, CARD_IMG_WIDTH - showcarddif, CARD_IMG_HEIGHT), 0, 0, true);
-			showcarddif += 15;
-			if(showcarddif >= CARD_IMG_WIDTH) {
-				showcard = 0;
+			if(isLogicTick) {
+				showcarddif += 15;
+				if(showcarddif >= CARD_IMG_WIDTH) {
+					showcard = 0;
+				}
 			}
 			break;
 		}
@@ -1600,7 +1611,7 @@ void Game::DrawSpec() {
 				auto sz = imageManager.tNegated->getOriginalSize();
 				driver->draw2DImage(imageManager.tNegated, ResizeCardMid(536 + showcarddif, 141 + showcarddif, 792 - showcarddif, 397 - showcarddif, midx, midy), irr::core::recti(0, 0, sz.Width, sz.Height), 0, 0, true);
 			}
-			if(showcarddif < 64)
+			if(isLogicTick && showcarddif < 64)
 				showcarddif += 4;
 			break;
 		}
@@ -1612,7 +1623,7 @@ void Game::DrawSpec() {
 			matManager.c2d[3] = acolor;
 			driver->draw2DImage(imageManager.GetTexture(showcardcode, true), ResizeCardHint(574, 150, 574 + CARD_IMG_WIDTH, 150 + CARD_IMG_HEIGHT),
 								ResizeFit(0, 0, CARD_IMG_WIDTH, CARD_IMG_HEIGHT), 0, matManager.c2d, true);
-			if(showcarddif < 255)
+			if(isLogicTick && showcarddif < 255)
 				showcarddif += 17;
 			break;
 		}
@@ -1624,7 +1635,7 @@ void Game::DrawSpec() {
 			matManager.c2d[3] = acolor;
 			driver->draw2DImage(imageManager.GetTexture(showcardcode, true), ResizeCardMid(662 - showcarddif * 0.69685f, 277 - showcarddif, 662 + showcarddif * 0.69685f, 277 + showcarddif, midx, midy),
 								ResizeFit(0, 0, CARD_IMG_WIDTH, CARD_IMG_HEIGHT), 0, matManager.c2d, true);
-			if(showcarddif < 127)
+			if(isLogicTick && showcarddif < 127)
 				showcarddif += 9;
 			break;
 		}
@@ -1637,7 +1648,7 @@ void Game::DrawSpec() {
 				driver->draw2DImage(imageManager.tNumber, ResizeCardMid(536 + showcarddif, 141 + showcarddif, 792 - showcarddif, 397 - showcarddif, midx, midy),
 				                    irr::core::recti((showcardp % 5) * cw, (showcardp / 5) * ch, (showcardp % 5 + 1) * cw, (showcardp / 5 + 1) * ch), 0, 0, true);
 			}
-			if(showcarddif < 64)
+			if(isLogicTick && showcarddif < 64)
 				showcarddif += 4;
 			break;
 		}
@@ -1655,13 +1666,15 @@ void Game::DrawSpec() {
 			corner[2] = irr::core::vector2d<irr::s32>(winx, winy);
 			corner[3] = irr::core::vector2d<irr::s32>(winx2, winy);
 			Draw2DImageQuad(driver, imageManager.GetTexture(showcardcode, true), ResizeFit(0, 0, CARD_IMG_WIDTH, CARD_IMG_HEIGHT), corner);
-			showcardp++;
-			showcarddif += 9;
-			if(showcarddif >= 90)
-				showcarddif = 90;
-			if(showcardp == 60) {
-				showcardp = 0;
-				showcarddif = 0;
+			if(isLogicTick) {
+				showcardp++;
+				showcarddif += 9;
+				if(showcarddif >= 90)
+					showcarddif = 90;
+				if(showcardp == 60) {
+					showcardp = 0;
+					showcarddif = 0;
+				}
 			}
 			break;
 		}
@@ -1669,10 +1682,12 @@ void Game::DrawSpec() {
 			if(showcardp < 60) {
 				driver->draw2DImage(imageManager.tHand[(showcardcode >> 16) & 0x3], irr::core::vector2di((615 + 44.5) * xScale - 44.5, (showcarddif + 64) * yScale - 64), true);
 				driver->draw2DImage(imageManager.tHand[showcardcode & 0x3], irr::core::vector2di((615 + 44.5) * xScale - 44.5, (540 - showcarddif + 64) * yScale - 64), true);
-				float dy = -0.333333f * showcardp + 10;
-				showcardp++;
-				if(showcardp < 30)
-					showcarddif += (int)dy;
+				if(isLogicTick) {
+					float dy = -0.333333f * showcardp + 10;
+					showcardp++;
+					if(showcardp < 30)
+						showcarddif += (int)dy;
+				}
 			} else
 				showcard = 0;
 			break;
@@ -1740,7 +1755,8 @@ void Game::DrawSpec() {
 				irr::u32 alpha = (irr::u32)((showcarddif + 10 - showcardp) * 25) << 24;
 				DrawShadowText(lpcFont, lstr, ResizePhaseHint(660 + (showcardp - showcarddif) * 40, 290, 960, 370, pos.Width), Resize(-1, -1, 0, 0), alpha | 0xffffff, alpha);
 			}
-			showcardp++;
+			if(isLogicTick)
+				showcardp++;
 			break;
 		}
 		}
@@ -1755,9 +1771,11 @@ void Game::DrawSpec() {
 		driver->setTransform(irr::video::ETS_WORLD, matk);
 		driver->setMaterial(matManager.mATK);
 		driver->drawVertexPrimitiveList(&matManager.vArrow[attack_sv], 12, matManager.iArrow, 10, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
-		attack_sv += 4;
-		if (attack_sv > 28)
-			attack_sv = 0;
+		if(isLogicTick) {
+			attack_sv += 4;
+			if (attack_sv > 28)
+				attack_sv = 0;
+		}
 	}
 	bool showChat = true;
 	if(hideChat) {
@@ -1765,14 +1783,16 @@ void Game::DrawSpec() {
 	    hideChatTimer = 10;
 	} else if(hideChatTimer > 0) {
 	    showChat = false;
-	    hideChatTimer--;
+	    if(isLogicTick)
+	        hideChatTimer--;
 	}
 	int chatRectY = 0;
 	for(int i = 0; i < 8; ++i) {
 		static unsigned int chatColor[] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xff8080ff, 0xffff4040, 0xffff4040,
 		                                   0xffff4040, 0xff40ff40, 0xff4040ff, 0xff40ffff, 0xffff40ff, 0xffffff40, 0xffffffff, 0xff808080, 0xff404040};
 		if(chatTiming[i]) {
-			chatTiming[i]--;
+			if(isLogicTick)
+				chatTiming[i]--;
 			if(!is_building) {
 				if(dInfo.isStarted && i >= 5)
 					continue;
