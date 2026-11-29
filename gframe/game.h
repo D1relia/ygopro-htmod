@@ -69,7 +69,8 @@ struct Config {
 	bool use_image_load_background_thread{ true };
 #endif
 	bool freever{ true };
-	unsigned short antialias{ 0 };
+	unsigned short antialias{ 4 };
+	bool htmod_aa_init{ false };
 	unsigned int enable_log{ 0x3 };
 	unsigned short serverport{ 7911 };
 	unsigned char textfontsize{ 14 };
@@ -510,6 +511,7 @@ public:
 	irr::gui::IGUIComboBox* cbLocale{};
 	irr::gui::IGUIComboBox* cbSkin;
 	irr::gui::IGUIComboBox* cbResolution;
+	irr::gui::IGUIComboBox* cbAntialias{};
 	void ApplyResolutionPreset(int preset);
 	//main menu
 	irr::gui::IGUIWindow* wMainMenu{};
@@ -1032,6 +1034,7 @@ extern Game* mainGame;
 #define LISTBOX_SERVER_LIST			393
 #define BUTTON_SERVER_RETURN		394
 #define COMBOBOX_RESOLUTION			395
+#define COMBOBOX_ANTIALIAS			396
 
 #define TEXTURE_DUEL				0
 #define TEXTURE_DECK				1
