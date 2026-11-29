@@ -1412,14 +1412,20 @@ void Game::DrawStatus(ClientCard* pcard, int x1, int y1, int x2, int y2) {
 	// 1. 卡片底边内侧：攻守 / Link 细长毛玻璃胶囊（紧贴卡边，不侵占邻格）
 	const wchar_t* rightStr = (pcard->type & TYPE_LINK) ? pcard->linkstring : pcard->defstring;
 	if(pcard->atkstring[0] && rightStr[0]) {
-		irr::s32 atkW = static_cast<irr::s32>(adFont->getDimension(pcard->atkstring).Width);
-		irr::s32 slashW = static_cast<irr::s32>(adFont->getDimension(L"/").Width);
-		irr::s32 rightW = static_cast<irr::s32>(adFont->getDimension(rightStr).Width);
-		irr::s32 gap = std::max<irr::s32>(2, fontH / 6);
-		irr::s32 padX = std::max<irr::s32>(6, fontH / 3);
-		irr::s32 padY = std::max<irr::s32>(1, fontH / 9);
+		bool isOpp = !isBottom;
+		irr::gui::CGUITTFont* pillFont = (isOpp && adFontOpp) ? adFontOpp : adFont;
+		irr::s32 pillFontH = static_cast<irr::s32>(pillFont->getDimension(L"0").Height);
+		if(pillFontH <= 0)
+			pillFontH = isOpp ? 10 : 12;
+
+		irr::s32 atkW = static_cast<irr::s32>(pillFont->getDimension(pcard->atkstring).Width);
+		irr::s32 slashW = static_cast<irr::s32>(pillFont->getDimension(L"/").Width);
+		irr::s32 rightW = static_cast<irr::s32>(pillFont->getDimension(rightStr).Width);
+		irr::s32 gap = isOpp ? std::max<irr::s32>(1, pillFontH / 10) : std::max<irr::s32>(2, pillFontH / 6);
+		irr::s32 padX = isOpp ? std::max<irr::s32>(4, pillFontH / 4) : std::max<irr::s32>(6, pillFontH / 3);
+		irr::s32 padY = std::max<irr::s32>(1, pillFontH / 9);
 		irr::s32 pillW = atkW + gap + slashW + gap + rightW + padX * 2;
-		irr::s32 pillH = fontH + padY * 2;
+		irr::s32 pillH = pillFontH + padY * 2;
 		irr::s32 rad = std::max<irr::s32>(4, pillH / 3);
 
 		irr::core::recti adAnchor = Resize(x1, y1, x1, y1);
@@ -1442,16 +1448,16 @@ void Game::DrawStatus(ClientCard* pcard, int x1, int y1, int x2, int y2) {
 		irr::s32 curX = adBox.UpperLeftCorner.X + padX;
 		irr::u32 atkCol = pcard->attack > pcard->base_attack ? 0xfffde047
 			: pcard->attack < pcard->base_attack ? 0xfffb7185 : 0xfff8fafc;
-		DrawShadowText(adFont, pcard->atkstring, irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + atkW + 1, adBox.LowerRightCorner.Y),
+		DrawShadowText(pillFont, pcard->atkstring, irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + atkW + 1, adBox.LowerRightCorner.Y),
 			Resize(1, 1, 1, 1), atkCol, 0xff000000, true, true, 0);
 		curX += atkW + gap;
-		DrawShadowText(adFont, L"/", irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + slashW + 1, adBox.LowerRightCorner.Y),
+		DrawShadowText(pillFont, L"/", irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + slashW + 1, adBox.LowerRightCorner.Y),
 			Resize(1, 1, 1, 1), 0xff94a3b8, 0xff000000, true, true, 0);
 		curX += slashW + gap;
 		irr::u32 rightCol = (pcard->type & TYPE_LINK) ? 0xff7dd3fc
 			: (pcard->defense > pcard->base_defense ? 0xfffde047
 				: pcard->defense < pcard->base_defense ? 0xfffb7185 : 0xfff8fafc);
-		DrawShadowText(adFont, rightStr, irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + rightW + 1, adBox.LowerRightCorner.Y),
+		DrawShadowText(pillFont, rightStr, irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + rightW + 1, adBox.LowerRightCorner.Y),
 			Resize(1, 1, 1, 1), rightCol, 0xff000000, true, true, 0);
 	}
 
