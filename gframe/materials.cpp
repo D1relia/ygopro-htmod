@@ -104,11 +104,22 @@ Materials::Materials() {
 	mCard.ZWriteEnable = irr::video::EZW_ON;
 	mCard.MaterialTypeParam = pack_textureBlendFunc(irr::video::EBF_SRC_ALPHA, irr::video::EBF_ONE_MINUS_SRC_ALPHA, irr::video::EMFN_MODULATE_1X,
 	                                                irr::video::EAS_VERTEX_COLOR | irr::video::EAS_TEXTURE);
+	// HTmod: 为 3D 卡面开启三线性过滤与 16x 各向异性过滤，消除斜视发碎
+	mCard.AntiAliasing = irr::video::EAAM_FULL_BASIC;
+	mCard.TextureLayer[0].BilinearFilter = true;
+	mCard.TextureLayer[0].TrilinearFilter = true;
+	mCard.TextureLayer[0].AnisotropicFilter = 16;
+
 	mTexture.AmbientColor = 0xffffffff;
 	mTexture.DiffuseColor = 0xff000000;
 	mTexture.ColorMaterial = irr::video::ECM_NONE;
 	mTexture.MaterialType = irr::video::EMT_TRANSPARENT_ALPHA_CHANNEL;
 	mTexture.ZWriteEnable = irr::video::EZW_OFF;
+	// HTmod: 为 3D 场地贴图与特效同步开启过滤
+	mTexture.AntiAliasing = irr::video::EAAM_FULL_BASIC;
+	mTexture.TextureLayer[0].BilinearFilter = true;
+	mTexture.TextureLayer[0].TrilinearFilter = true;
+	mTexture.TextureLayer[0].AnisotropicFilter = 16;
 	mBackLine.ColorMaterial = irr::video::ECM_NONE;
 	mBackLine.AmbientColor = 0xffffffff;
 	mBackLine.DiffuseColor = 0xc0000000;
