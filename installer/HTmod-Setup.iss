@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8D6E4A2F-3C91-4B7E-9F1A-5B2C8E4D1A90}
 AppName=YGOPro-HTmod (萌卡美化版)
-AppVersion=1.0.0
+AppVersion=1.1.0
 AppPublisher=HelloTCG / HTmod
 DefaultDirName={userappdata}\MyCardLibrary\ygopro
 AppendDefaultDirName=no
