@@ -283,8 +283,12 @@ bool Game::Initialize() {
 		int scrW = GetSystemMetrics(SM_CXSCREEN);
 		int scrH = GetSystemMetrics(SM_CYSCREEN);
 		if(gameConf.window_width >= scrW && gameConf.window_height >= scrH) {
+			// HTmod: 高度 +1 像素落在屏幕底边外，绕过 OpenGL 隐式独占全屏，防止重启后吞掉鼠标指针
 			SetWindowLongPtr(hWnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-			SetWindowPos(hWnd, HWND_TOP, 0, 0, scrW, scrH, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+			SetWindowPos(hWnd, HWND_TOP, 0, 0, scrW, scrH + 1, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+			driver->OnResize(irr::core::dimension2d<irr::u32>(scrW, scrH + 1));
+			if(device->getCursorControl())
+				device->getCursorControl()->setVisible(true);
 		} else {
 			RECT rc = { 0, 0, gameConf.window_width, gameConf.window_height };
 			DWORD style = static_cast<DWORD>(GetWindowLongPtr(hWnd, GWL_STYLE));
@@ -2861,13 +2865,18 @@ void Game::ApplyResolutionPreset(int preset) {
 			return;
 	}
 	gameConf.window_maximized = false;
+	int targetW = gameConf.window_width;
+	int targetH = gameConf.window_height;
 #ifdef _WIN32
 	if(hWnd) {
 		int scrW = GetSystemMetrics(SM_CXSCREEN);
 		int scrH = GetSystemMetrics(SM_CYSCREEN);
 		if(gameConf.window_width >= scrW && gameConf.window_height >= scrH) {
+			// HTmod: 高度 +1 像素落在屏幕底边外，绕过 OpenGL 驱动的隐式独占全屏，防止吞掉鼠标指针
+			targetW = scrW;
+			targetH = scrH + 1;
 			SetWindowLongPtr(hWnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-			SetWindowPos(hWnd, HWND_TOP, 0, 0, scrW, scrH, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+			SetWindowPos(hWnd, HWND_TOP, 0, 0, targetW, targetH, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
 		} else {
 			DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE;
 			SetWindowLongPtr(hWnd, GWL_STYLE, style);
@@ -2885,7 +2894,10 @@ void Game::ApplyResolutionPreset(int preset) {
 	}
 #endif
 	if(driver) {
-		driver->OnResize(irr::core::dimension2d<irr::u32>(gameConf.window_width, gameConf.window_height));
+		driver->OnResize(irr::core::dimension2d<irr::u32>(targetW, targetH));
+	}
+	if(device && device->getCursorControl()) {
+		device->getCursorControl()->setVisible(true);
 	}
 }
 void Game::OnResize() {
