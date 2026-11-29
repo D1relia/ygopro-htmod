@@ -410,6 +410,6 @@ jobs:
       - name: Upload Installer
         uses: actions/upload-artifact@v6
         with:
-          name: KoishiPro-HTmod-Setup
-          path: bin/installer/KoishiPro-HTmod-Setup.exe
+          name: YGOPro-HTmod-Setup
+          path: bin/installer/*.exe
           if-no-files-found: error
