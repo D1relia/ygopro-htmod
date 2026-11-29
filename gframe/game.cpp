@@ -663,7 +663,23 @@ bool Game::Initialize() {
 		else if(gameConf.resolution_preset == 1440) resIdx = 3;
 		cbResolution->setSelected(resIdx);
 	}
-	elmTabSystemLast = cbResolution;
+	posY += 30;
+	env->addStaticText(L"抗锯齿(需重启)", irr::core::rect<irr::s32>(posX + 23, posY + 3, posX + 148, posY + 28), false, false, tabSystem);
+	cbAntialias = env->addComboBox(irr::core::rect<irr::s32>(posX + 150, posY + 4, posX + 250, posY + 21), tabSystem, COMBOBOX_ANTIALIAS);
+	cbAntialias->addItem(L"关闭", 0);
+	cbAntialias->addItem(L"2x", 2);
+	cbAntialias->addItem(L"4x(推荐)", 4);
+	cbAntialias->addItem(L"8x", 8);
+	cbAntialias->setMaxSelectionRows(4);
+	{
+		int aaIdx = 2;
+		if(gameConf.antialias == 0) aaIdx = 0;
+		else if(gameConf.antialias <= 2) aaIdx = 1;
+		else if(gameConf.antialias <= 4) aaIdx = 2;
+		else aaIdx = 3;
+		cbAntialias->setSelected(aaIdx);
+	}
+	elmTabSystemLast = cbAntialias;
 	//
 	wHand = env->addWindow(irr::core::rect<irr::s32>(500, 450, 825, 605), false, L"");
 	wHand->getCloseButton()->setVisible(false);
@@ -1979,6 +1995,8 @@ bool Game::LoadConfigFromFile(const char* file) {
 			continue;
 		if(!std::strcmp(strbuf, "antialias")) {
 			gameConf.antialias = std::strtol(valbuf, nullptr, 10);
+		} else if(!std::strcmp(strbuf, "htmod_aa_init")) {
+			gameConf.htmod_aa_init = std::strtol(valbuf, nullptr, 10) > 0;
 		} else if(!std::strcmp(strbuf, "use_d3d")) {
 			gameConf.use_d3d = std::strtol(valbuf, nullptr, 10) > 0;
 #ifdef _OPENMP
@@ -2219,6 +2237,11 @@ void Game::LoadConfig() {
 #endif
 	}
 	LoadConfigFromFile("load-once.conf");
+	if(!gameConf.htmod_aa_init) {
+		if(gameConf.antialias < 4)
+			gameConf.antialias = 4;
+		gameConf.htmod_aa_init = true;
+	}
 	if(gameConf.resolution_preset == 0) {
 #ifdef _WIN32
 		int scrH = GetSystemMetrics(SM_CYSCREEN);
@@ -2274,6 +2297,7 @@ void Game::SaveConfig() {
 	std::fprintf(fp, "pro_version = %d\n", PRO_VERSION);
 	std::fprintf(fp, "freever = %d\n", gameConf.freever ? 1 : 0);
 	std::fprintf(fp, "antialias = %d\n", gameConf.antialias);
+	std::fprintf(fp, "htmod_aa_init = %d\n", gameConf.htmod_aa_init ? 1 : 0);
 	std::fprintf(fp, "errorlog = %u\n", gameConf.enable_log);
 	BufferIO::CopyWideString(ebNickName->getText(), gameConf.nickname);
 	BufferIO::EncodeUTF8(gameConf.nickname, linebuf);
