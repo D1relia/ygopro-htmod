@@ -73,7 +73,8 @@ Source: "..\bin\installer\SC_Updater.exe"; DestDir: "{app}"; DestName: "更新�
 #ifexist "..\bin\installer\Pics_Updater.exe"
 Source: "..\bin\installer\Pics_Updater.exe"; DestDir: "{app}"; DestName: "更新卡图.exe"; Components: pics; Flags: ignoreversion
 #endif
-Source: "..\htmod_textures\*.png"; DestDir: "{app}\textures"; Flags: ignoreversion
+Source: "..\htmod_textures\*.png"; DestDir: "{app}\textures"; Components: main; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\htmod_textures\*.jpg"; DestDir: "{app}\textures"; Components: main; Flags: ignoreversion skipifsourcedoesntexist
 Source: "assets\cards.zip"; DestDir: "{app}\expansions"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Run]
@@ -180,17 +181,53 @@ begin
   end;
 end;
 
+procedure CopyFilesInDir(const SrcDir, DstDir: String; DeleteSrc: Boolean);
+var
+  FindRec: TFindRec;
+  SrcPath, DstPath: String;
+begin
+  if not DirExists(SrcDir) then
+    Exit;
+  ForceDirectories(DstDir);
+  if FindFirst(AddBackslash(SrcDir) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+        begin
+          SrcPath := AddBackslash(SrcDir) + FindRec.Name;
+          DstPath := AddBackslash(DstDir) + FindRec.Name;
+          if CopyFile(SrcPath, DstPath, False) and DeleteSrc then
+            DeleteFile(SrcPath);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   TargetExe, BackupExe: String;
+  TargetTexDir, BackupTexDir: String;
 begin
   if CurStep = ssInstall then
   begin
+    // 1. 备份官方原版 ygopro.exe（仅首次安装时备份，防止覆盖升级时冲掉原版）
     TargetExe := ExpandConstant('{app}\ygopro.exe');
     BackupExe := ExpandConstant('{app}\ygopro_official.exe.bak');
     if FileExists(TargetExe) and (not FileExists(BackupExe)) then
     begin
       CopyFile(TargetExe, BackupExe, False);
+    end;
+
+    // 2. 备份官方原版 textures 贴图（同样仅首次安装时备份）
+    TargetTexDir := ExpandConstant('{app}\textures');
+    BackupTexDir := ExpandConstant('{app}\textures_official_bak');
+    if DirExists(TargetTexDir) and (not DirExists(BackupTexDir)) then
+    begin
+      CopyFilesInDir(TargetTexDir, BackupTexDir, False);
     end;
   end;
 end;
@@ -198,14 +235,25 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   TargetExe, BackupExe: String;
+  TargetTexDir, BackupTexDir: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
+    // 1. 还原官方原版 ygopro.exe
     TargetExe := ExpandConstant('{app}\ygopro.exe');
     BackupExe := ExpandConstant('{app}\ygopro_official.exe.bak');
     if FileExists(BackupExe) and (not FileExists(TargetExe)) then
     begin
       RenameFile(BackupExe, TargetExe);
+    end;
+
+    // 2. 还原官方原版 textures 贴图并清理备份目录
+    TargetTexDir := ExpandConstant('{app}\textures');
+    BackupTexDir := ExpandConstant('{app}\textures_official_bak');
+    if DirExists(BackupTexDir) then
+    begin
+      CopyFilesInDir(BackupTexDir, TargetTexDir, True);
+      RemoveDir(BackupTexDir);
     end;
   end;
 end;
