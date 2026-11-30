@@ -453,7 +453,7 @@ bool Game::Initialize() {
 	wServerList->getCloseButton()->setVisible(false);
 	wServerList->setVisible(false);
 	wServerList->setDraggable(true);
-	lstServerList = env->addListBox(irr::core::rect<irr::s32>(10, 20, 290, 270), wServerList, LISTBOX_SERVER_LIST, true);
+	lstServerList = env->addListBox(irr::core::rect<irr::s32>(10, 28, 290, 270), wServerList, LISTBOX_SERVER_LIST, true);
 	lstServerList->setItemHeight(18);
 	RefreshServerList();
 	btnServerReturn = env->addButton(irr::core::rect<irr::s32>(100, 280, 200, 310), wServerList, BUTTON_SERVER_RETURN, dataManager.GetSysString(1210));
@@ -3036,6 +3036,7 @@ void Game::OnResize() {
 	btnDeckCode->setRelativePosition(Resize(5, 65, 75, 90));
 
 	wLanWindow->setRelativePosition(ResizeWin(220, 100, 800, 520));
+	wServerList->setRelativePosition(ResizeWin(25, 80, 325, 400));
 	wCreateHost->setRelativePosition(ResizeWin(320, 100, 700, 520));
 	wHostPrepare->setRelativePosition(ResizeWin(270, 120, 750, 440));
 	wReplay->setRelativePosition(ResizeWin(220, 100, 800, 520));
