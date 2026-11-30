@@ -168,6 +168,7 @@ BUILTIN_SETNAME_TEXT = """#setnames, using tab for comment
 !setname 0x62 卡通\tトゥーン
 !setname 0x63 热核\tリアクター
 !setname 0x64 神鹰\tハーピィ
+!setname 0x1064 神鹰女郎\tハーピィ・レディ
 !setname 0x65 侵略的\t侵略の
 !setname 0x66 战士\tウォリアー
 !setname 0x1066 音响战士\t音響戦士
