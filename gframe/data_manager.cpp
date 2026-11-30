@@ -1,814 +1,541 @@
+#include <algorithm>
+#include <cerrno>
+#include "deck_manager.h"
 #include "data_manager.h"
 #include "game.h"
-#include "client_card.h"
 #include "file_system.h"
-#include "../ocgcore/ocgapi.h"
-#include <sqlite3.h>
+#include "network.h"
+#include "base64.h"
 
 namespace ygo {
 
-namespace{
-	unsigned char scriptBuffer[0x100000]{};
-}
+DeckManager deckManager;
 
-DataManager dataManager;
-
-static const char SELECT_STMT[] = "SELECT datas.id, datas.ot, datas.alias, datas.setcode, datas.type, datas.atk, datas.def, datas.level, datas.race, datas.attribute, datas.category,"
-" texts.name, texts.desc, texts.str1, texts.str2, texts.str3, texts.str4, texts.str5, texts.str6, texts.str7, texts.str8,"
-" texts.str9, texts.str10, texts.str11, texts.str12, texts.str13, texts.str14, texts.str15, texts.str16 FROM datas INNER JOIN texts ON datas.id = texts.id";
-static constexpr int DATAS_COUNT = 11;
-
-static constexpr int CARD_ARTWORK_VERSIONS_OFFSET = 20;
-static inline bool is_alternative(uint32_t code, uint32_t alias) {
-	return alias && (alias < code + CARD_ARTWORK_VERSIONS_OFFSET) && (code < alias + CARD_ARTWORK_VERSIONS_OFFSET);
-}
-
-DataManager::DataManager() : _datas(32768), _strings(32768) {
-	extra_setcode = { 
-		{8512558u, {0x8f, 0x54, 0x59, 0x82, 0x13a}},
-		{55088578u, {0x8f, 0x54, 0x59, 0x82, 0x13a}},
+void DeckManager::LoadLFListFromLineProvider(const std::function<bool(char*, size_t)>& getLine, bool insert) {
+	std::vector<LFList> loadedLists;
+	auto cur = loadedLists.rend();
+	char linebuf[1024]{};
+	wchar_t strBuffer[256]{};
+	auto credit_hash = [](const char* s) -> uint32_t {
+		uint32_t h = 2166136261u;
+		for(const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+			h ^= *p;
+			h *= 16777619u;
+		}
+		return h;
 	};
+	auto credit_update_hash = [](uint32_t& h, uint32_t a, uint32_t b, uint32_t c) {
+		h = h ^ ((a << 18) | (a >> 14)) ^ ((b << 9) | (b >> 23)) ^ ((c << 27) | (c >> 5));
+	};
+	if(true) {
+		while(getLine(linebuf, sizeof linebuf)) {
+			if(linebuf[0] == '#')
+				continue;
+			if(linebuf[0] == '!') {
+				auto len = std::strcspn(linebuf, "\r\n");
+				linebuf[len] = 0;
+				BufferIO::DecodeUTF8(&linebuf[1], strBuffer);
+				LFList newlist;
+				newlist.listName = strBuffer;
+				newlist.hash = 0x7dfcee6a;
+				loadedLists.push_back(newlist);
+				cur = loadedLists.rbegin();
+				continue;
+			}
+			if(cur == loadedLists.rend())
+				continue;
+			if(linebuf[0] == '$') {
+				char* keyPos = linebuf + 1;
+				keyPos += std::strspn(keyPos, " \t");
+				auto keyLen = std::strcspn(keyPos, " \t\r\n");
+				if(!keyLen)
+					continue;
+				char keybuf[256];
+				if(keyLen >= sizeof keybuf)
+					keyLen = sizeof keybuf - 1;
+				std::memcpy(keybuf, keyPos, keyLen);
+				keybuf[keyLen] = 0;
+				keyPos += keyLen;
+				keyPos += std::strspn(keyPos, " \t");
+				errno = 0;
+				char* valuePos = keyPos;
+				auto limitValue = std::strtoul(keyPos, &keyPos, 10);
+				if(errno || valuePos == keyPos)
+					continue;
+				BufferIO::DecodeUTF8(keybuf, strBuffer);
+				cur->credit_limits[strBuffer] = static_cast<uint32_t>(limitValue);
+				credit_update_hash(cur->hash, credit_hash(keybuf), static_cast<uint32_t>(limitValue), 0x43524544u);
+				continue;
+			}
+			char* pos = linebuf;
+			errno = 0;
+			char* codePos = pos;
+			auto result = std::strtoul(pos, &pos, 10);
+			if(errno || result > UINT32_MAX || codePos == pos)
+				continue;
+			if(*pos != ' ' && *pos != '\t')
+				continue;
+			pos += std::strspn(pos, " \t");
+			uint32_t code = static_cast<uint32_t>(result);
+			if(*pos == '$') {
+				++pos;
+				pos += std::strspn(pos, " \t");
+				auto creditKeyLen = std::strcspn(pos, " \t\r\n");
+				if(!creditKeyLen)
+					continue;
+				char keybuf[256];
+				if(creditKeyLen >= sizeof keybuf)
+					creditKeyLen = sizeof keybuf - 1;
+				std::memcpy(keybuf, pos, creditKeyLen);
+				keybuf[creditKeyLen] = 0;
+				pos += creditKeyLen;
+				pos += std::strspn(pos, " \t");
+				errno = 0;
+				char* creditValuePos = pos;
+				auto creditValue = std::strtoul(pos, &pos, 10);
+				if(errno || creditValuePos == pos)
+					continue;
+				BufferIO::DecodeUTF8(keybuf, strBuffer);
+				cur->credits[code][strBuffer] = static_cast<uint32_t>(creditValue);
+				credit_update_hash(cur->hash, code, credit_hash(keybuf), static_cast<uint32_t>(creditValue));
+				continue;
+			}
+			errno = 0;
+			char* countPos = pos;
+			int count = std::strtol(pos, &pos, 10);
+			if(errno || countPos == pos)
+				continue;
+			if(count < 0 || count > 2)
+				continue;
+			cur->content[code] = count;
+			cur->hash = cur->hash ^ ((code << 18) | (code >> 14)) ^ ((code << (27 + count)) | (code >> (5 - count)));
+		}
+	}
+	if(insert)
+		_lfList.insert(_lfList.begin(), loadedLists.begin(), loadedLists.end());
+	else
+		_lfList.insert(_lfList.end(), loadedLists.begin(), loadedLists.end());
 }
-bool DataManager::ReadDB(sqlite3* pDB) {
-	sqlite3_stmt* pStmt = nullptr;
-	int texts_offset = DATAS_COUNT;
-	if (sqlite3_prepare_v2(pDB, SELECT_STMT, -1, &pStmt, nullptr) != SQLITE_OK)
-		return Error(pDB, pStmt);
-	wchar_t strBuffer[4096];
-	for (int step = sqlite3_step(pStmt); step != SQLITE_DONE; step = sqlite3_step(pStmt)) {
-		if (step != SQLITE_ROW)
-			return Error(pDB, pStmt);
-		uint32_t code = static_cast<uint32_t>(sqlite3_column_int64(pStmt, 0));
-		auto& cd = _datas[code];
-		cd.code = code;
-		cd.ot = sqlite3_column_int(pStmt, 1);
-		cd.alias = sqlite3_column_int(pStmt, 2);
-		uint64_t setcode = static_cast<uint64_t>(sqlite3_column_int64(pStmt, 3));
-		write_setcode(cd.setcode, setcode);
-		cd.type = static_cast<decltype(cd.type)>(sqlite3_column_int64(pStmt, 4));
-		cd.attack = sqlite3_column_int(pStmt, 5);
-		cd.defense = sqlite3_column_int(pStmt, 6);
-		if (cd.type & TYPE_LINK) {
-			cd.link_marker = cd.defense;
-			cd.defense = 0;
-		}
-		else
-			cd.link_marker = 0;
-		uint32_t level = static_cast<uint32_t>(sqlite3_column_int64(pStmt, 7));
-		cd.level = level & 0xff;
-		cd.lscale = (level >> 24) & 0xff;
-		cd.rscale = (level >> 16) & 0xff;
-		cd.race = static_cast<decltype(cd.race)>(sqlite3_column_int64(pStmt, 8));
-		cd.attribute = static_cast<decltype(cd.attribute)>(sqlite3_column_int64(pStmt, 9));
-		cd.category = static_cast<decltype(cd.category)>(sqlite3_column_int64(pStmt, 10));
-		// rule_code
-		if (cd.code == 5405695) {
-			cd.rule_code = cd.alias;
-			cd.alias = 0;
-		}
-		else if (cd.alias && !(cd.type & TYPE_TOKEN) && !is_alternative(cd.code, cd.alias)) {
-			cd.rule_code = cd.alias;
-			cd.alias = 0;
-		}
-		auto& cs = _strings[code];
-		if (const char* text = (const char*)sqlite3_column_text(pStmt, texts_offset + 0)) {
-			BufferIO::DecodeUTF8(text, strBuffer);
-			cs.name = strBuffer;
-		}
-		if (const char* text = (const char*)sqlite3_column_text(pStmt, texts_offset + 1)) {
-			BufferIO::DecodeUTF8(text, strBuffer);
-			cs.text = strBuffer;
-		}
-		for (int i = 0; i < DESC_COUNT; ++i) {
-			if (const char* text = (const char*)sqlite3_column_text(pStmt, (texts_offset + 2) + i)) {
-				BufferIO::DecodeUTF8(text, strBuffer);
-				cs.desc[i] = strBuffer;
+void DeckManager::LoadLFListSingle(const char* path, bool insert) {
+	FILE* fp = myfopen(path, "r");
+	if (!fp) return;
+	LoadLFListFromLineProvider([&](char* buf, size_t sz) {
+		return std::fgets(buf, sz, fp) != nullptr;
+	}, insert);
+	std::fclose(fp);
+}
+void DeckManager::LoadLFListSingle(const wchar_t* path, bool insert) {
+	FILE* fp = mywfopen(path, "r");
+	if (!fp) return;
+	LoadLFListFromLineProvider([&](char* buf, size_t sz) {
+		return std::fgets(buf, sz, fp) != nullptr;
+	}, insert);
+	std::fclose(fp);
+}
+void DeckManager::LoadLFListSingle(irr::io::IReadFile* reader, bool insert) {
+	std::string linebuf;
+	char ch{};
+	LoadLFListFromLineProvider([&](char* buf, size_t sz) {
+		while (reader->read(&ch, 1)) {
+			if (ch == '\0') break;
+			linebuf.push_back(ch);
+			if (ch == '\n' || linebuf.size() >= sz - 1) {
+				std::strncpy(buf, linebuf.c_str(), sz - 1);
+				buf[sz - 1] = '\0';
+				linebuf.clear();
+				return true;
 			}
 		}
-	}
-	sqlite3_finalize(pStmt);
-	for (auto& entry : _datas) {
-		auto& cd = entry.second;
-		if (cd.rule_code || !cd.alias || (cd.type & TYPE_TOKEN))
-			continue;
-		auto it = _datas.find(cd.alias);
-		if (it == _datas.end())
-			continue;
-		cd.rule_code = it->second.rule_code;
-	}
-	for (const auto& entry : extra_setcode) {
-		const auto& code = entry.first;
-		const auto& list = entry.second;
-		if (list.size() > SIZE_SETCODE || list.empty())
-			continue;
+		return false;
+	}, insert);
+	reader->drop();
+}
+void DeckManager::LoadLFList() {
+	LoadLFListSingle("specials/lflist.conf");
+	LoadLFListSingle("lflist.conf");
+	LFList nolimit;
+	nolimit.listName = L"N/A";
+	nolimit.hash = 0;
+	_lfList.push_back(nolimit);
+}
+const wchar_t* DeckManager::GetLFListName(unsigned int lfhash) {
+	auto lit = std::find_if(_lfList.begin(), _lfList.end(), [lfhash](const ygo::LFList& list) {
+		return list.hash == lfhash;
+	});
+	if(lit != _lfList.end())
+		return lit->listName.c_str();
+	return dataManager.unknown_string;
+}
+const LFList* DeckManager::GetLFList(unsigned int lfhash) {
+	auto lit = std::find_if(_lfList.begin(), _lfList.end(), [lfhash](const ygo::LFList& list) {
+		return list.hash == lfhash;
+	});
+	if (lit != _lfList.end())
+		return &(*lit);
+	return nullptr;
+}
+static unsigned int checkAvail(unsigned int ot, unsigned int avail) {
+	if(!!(ot & 0x4))
+		return 0;
+	if((ot & avail) == avail)
+		return 0;
+	if((ot & AVAIL_OCG) && (avail != AVAIL_OCG))
+		return DECKERROR_OCGONLY;
+	if((ot & AVAIL_TCG) && (avail != AVAIL_TCG))
+		return DECKERROR_TCGONLY;
+	return DECKERROR_NOTAVAIL;
+}
+uint32_t DeckManager::CheckDeck(const Deck& deck, unsigned int lfhash, size_t rule) {
+	// rule
+	if(deck.main.size() < DECK_MIN_SIZE || deck.main.size() > DECK_MAX_SIZE)
+		return (DECKERROR_MAINCOUNT << 28) | (unsigned)deck.main.size();
+	if(deck.extra.size() > EXTRA_MAX_SIZE)
+		return (DECKERROR_EXTRACOUNT << 28) | (unsigned)deck.extra.size();
+	if(deck.side.size() > SIDE_MAX_SIZE)
+		return (DECKERROR_SIDECOUNT << 28) | (unsigned)deck.side.size();
+	auto lflist = GetLFList(lfhash);
+	if (!lflist)
+		return 0;
+	auto& list = lflist->content;
+	std::unordered_map<uint32_t, int> duel_counts;
+	std::unordered_map<uint32_t, int> limit_counts;
+	std::unordered_map<std::wstring, uint32_t> credit_used;
+	auto spend_credit = [&](uint32_t code) {
+		auto code_credit_it = lflist->credits.find(code);
+		if(code_credit_it == lflist->credits.end())
+			return (uint32_t)0;
+		auto code_credit = code_credit_it->second;
+		for(auto& credit_it : code_credit) {
+			auto key = credit_it.first;
+			auto credit_limit_it = lflist->credit_limits.find(key);
+			if(credit_limit_it == lflist->credit_limits.end())
+				continue;
+			auto credit_limit = credit_limit_it->second;
+			if(credit_used.find(key) == credit_used.end())
+				credit_used[key] = 0;
+			auto credit_after = credit_used[key] + credit_it.second;
+			if(credit_after > credit_limit)
+				return (DECKERROR_LFLIST << 28) | code;
+			credit_used[key] = credit_after;
+		}
+		return (uint32_t)0;
+	};
+	const unsigned int rule_map[6] = { AVAIL_OCG, AVAIL_TCG, AVAIL_SC, AVAIL_CUSTOM, AVAIL_OCGTCG, 0 };
+	unsigned int avail = 0;
+	if (rule < sizeof rule_map / sizeof rule_map[0])
+		avail = rule_map[rule];
+	auto check_section = [&](const std::vector<const CardDataC*>& cards, uint32_t type_error, auto invalid_type) -> uint32_t {
+		for (const auto* card : cards) {
+			if (auto error = checkAvail(card->ot, avail))
+				return (error << 28) | card->code;
+			if (invalid_type(card->type))
+				return type_error << 28;
+			auto duel_code = card->get_duel_code();
+			if (++duel_counts[duel_code] > 3)
+				return (DECKERROR_CARDCOUNT << 28) | card->code;
+			auto original_code = card->get_original_code();
+			auto limit = list.find(original_code);
+			if (limit != list.end() && ++limit_counts[original_code] > limit->second)
+				return (DECKERROR_LFLIST << 28) | card->code;
+			if (auto error = spend_credit(duel_code))
+				return error;
+		}
+		return 0;
+	};
+	if (auto error = check_section(deck.main, DECKERROR_MAINCOUNT, [](uint32_t type) {
+		return type & (TYPES_EXTRA_DECK | TYPE_TOKEN);
+	}))
+		return error;
+	if (auto error = check_section(deck.extra, DECKERROR_EXTRACOUNT, [](uint32_t type) {
+		return !(type & TYPES_EXTRA_DECK) || (type & TYPE_TOKEN);
+	}))
+		return error;
+	return check_section(deck.side, DECKERROR_SIDECOUNT, [](uint32_t type) {
+		return type & TYPE_TOKEN;
+	});
+}
+uint32_t DeckManager::LoadDeck(Deck& deck, uint32_t dbuf[], uint32_t mainc, uint32_t sidec, bool is_packlist) {
+	deck.clear();
+	uint32_t errorcode = 0;
+	auto& _datas = dataManager.GetDataTable();
+	for(uint32_t i = 0; i < mainc; ++i) {
+		auto code = dbuf[i];
 		auto it = _datas.find(code);
-		if (it == _datas.end())
-			continue;
-		std::memcpy(it->second.setcode, list.data(), list.size() * sizeof(uint16_t));
-	}
-	return true;
-}
-bool DataManager::LoadDB(const wchar_t* wfile) {
-	char file[256];
-	BufferIO::EncodeUTF8(wfile, file);
-	return LoadDB(file);
-}
-bool DataManager::LoadDB(const char* file) {
-	auto reader = IrrFileSystem->createAndOpenFile(file);
-	if (reader == nullptr) {
-		mysnprintf(errmsg, "File does not exist or failed to unzip: %s", file);
-		return false;
-	}
-	return LoadDB(reader);
-}
-bool DataManager::LoadDB(irr::io::IReadFile* reader) {
-	if (reader == nullptr)
-		return false;
-
-	sqlite3* db_handle = nullptr;
-	if (sqlite3_open(":memory:", &db_handle) != SQLITE_OK) {
-		Error(db_handle, nullptr);
-		sqlite3_close(db_handle);
-		reader->drop();
-		return false;
-	}
-
-	sqlite3_int64 sz = reader->getSize();
-	unsigned char* buffer = (unsigned char*)sqlite3_malloc64(sz);
-	if (!buffer) {
-		Error(db_handle, nullptr);
-		sqlite3_close(db_handle);
-		reader->drop();
-		return false;
-	}
-
-	reader->read(buffer, sz);
-	reader->drop();
-	// force rollback-journal mode by setting header bytes 18 and 19 to 0x01
-	if (sz >= 20 && buffer[18] == 0x02) {
-		buffer[18] = 0x01;
-		buffer[19] = 0x01;
-	}
-	int rc = sqlite3_deserialize(
-		db_handle,
-		nullptr,
-		buffer,
-		sz,
-		sz,
-		SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY
-	);
-	if (rc != SQLITE_OK) {
-		Error(db_handle, nullptr);
-		sqlite3_close(db_handle);
-		return false;
-	}
-	bool ret = ReadDB(db_handle);
-	sqlite3_close(db_handle);
-	return ret;
-}
-bool DataManager::LoadStrings(const char* file) {
-	FILE* fp = myfopen(file, "r");
-	if(!fp)
-		return false;
-	char linebuf[TEXT_LINE_SIZE]{};
-	while(std::fgets(linebuf, sizeof linebuf, fp)) {
-		ReadStringConfLine(linebuf);
-	}
-	std::fclose(fp);
-	return true;
-}
-bool DataManager::LoadStrings(const wchar_t* file) {
-	FILE* fp = mywfopen(file, "r");
-	if(!fp)
-		return false;
-	char linebuf[TEXT_LINE_SIZE]{};
-	while(std::fgets(linebuf, sizeof linebuf, fp)) {
-		ReadStringConfLine(linebuf);
-	}
-	std::fclose(fp);
-	return true;
-}
-bool DataManager::LoadStrings(irr::io::IReadFile* reader) {
-	char ch{};
-	std::string linebuf;
-	while (reader->read(&ch, 1)) {
-		if (ch == '\0')
-			break;
-		linebuf.push_back(ch);
-		if (ch == '\n' || linebuf.size() >= TEXT_LINE_SIZE - 1) {
-			ReadStringConfLine(linebuf.data());
-			linebuf.clear();
-		}
-	}
-	if (!linebuf.empty()) {
-		ReadStringConfLine(linebuf.data());
-	}
-	reader->drop();
-	return true;
-}
-void DataManager::ReadStringConfLine(const char* linebuf) {
-	if(linebuf[0] != '!')
-		return;
-	char strbuf[TEXT_LINE_SIZE]{};
-	uint32_t value{};
-	wchar_t strBuffer[4096]{};
-	if (std::sscanf(linebuf, "!%63s", strbuf) != 1)
-		return;
-	if(!std::strcmp(strbuf, "system")) {
-		if (std::sscanf(&linebuf[7], "%u %240[^\n]", &value, strbuf) != 2)
-			return;
-		BufferIO::DecodeUTF8(strbuf, strBuffer);
-		_sysStrings.emplace(value, strBuffer);
-	} else if(!std::strcmp(strbuf, "victory")) {
-		if (std::sscanf(&linebuf[8], "%x %240[^\n]", &value, strbuf) != 2)
-			return;
-		BufferIO::DecodeUTF8(strbuf, strBuffer);
-		_victoryStrings.emplace(value, strBuffer);
-	} else if(!std::strcmp(strbuf, "counter")) {
-		if (std::sscanf(&linebuf[8], "%x %240[^\n]", &value, strbuf) != 2)
-			return;
-		BufferIO::DecodeUTF8(strbuf, strBuffer);
-		_counterStrings[value] = strBuffer;
-	} else if(!std::strcmp(strbuf, "setname")) {
-		//using tab for comment
-		if (std::sscanf(&linebuf[8], "%x %240[^\t\n]", &value, strbuf) != 2)
-			return;
-		BufferIO::DecodeUTF8(strbuf, strBuffer);
-		_setnameStrings[value] = strBuffer;
-	}
-}
-bool DataManager::LoadServerList(const char* file) {
-	FILE* fp = myfopen(file, "r");
-	if(!fp)
-		return false;
-	char linebuf[TEXT_LINE_SIZE]{};
-	while(std::fgets(linebuf, sizeof linebuf, fp)) {
-		ReadServerConfLine(linebuf);
-	}
-	std::fclose(fp);
-	return true;
-}
-bool DataManager::LoadServerList(const wchar_t* file) {
-	FILE* fp = mywfopen(file, "r");
-	if(!fp)
-		return false;
-	char linebuf[TEXT_LINE_SIZE]{};
-	while(std::fgets(linebuf, sizeof linebuf, fp)) {
-		ReadServerConfLine(linebuf);
-	}
-	std::fclose(fp);
-	return true;
-}
-bool DataManager::LoadServerList(irr::io::IReadFile* reader) {
-	char ch{};
-	std::string linebuf;
-	while (reader->read(&ch, 1)) {
-		if (ch == '\0')
-			break;
-		linebuf.push_back(ch);
-		if (ch == '\n' || linebuf.size() >= TEXT_LINE_SIZE - 1) {
-			ReadServerConfLine(linebuf.data());
-			linebuf.clear();
-		}
-	}
-	reader->drop();
-	return true;
-}
-void DataManager::ReadServerConfLine(const char* linebuf) {
-	char buffer[1024];
-	std::strncpy(buffer, linebuf, sizeof(buffer) - 1);
-	buffer[sizeof(buffer) - 1] = '\0';
-
-	buffer[strcspn(buffer, "\n")] = '\0';
-
-	char* sep1 = std::strchr(buffer, '|');
-	if (sep1 != nullptr) {
-		*sep1 = '\0';
-		char* addrPart = sep1 + 1;
-
-
-		wchar_t wname[256], wip[512];
-
-		// read the server name
-		BufferIO::DecodeUTF8(buffer, wname);
-	
-		// replace the first '|' with ':'
-		char* sep2 = std::strchr(addrPart, '|');
-		if (sep2) {
-			*sep2 = ':';
-		}
-
-		BufferIO::DecodeUTF8(addrPart, wip);
-
-		_serverStrings.emplace_back(wname, wip);
-	}
-}
-bool DataManager::LoadCorresSrvIni(const char* file) {
-	FILE* fp = myfopen(file, "r");
-	if(!fp)
-		return false;
-	char linebuf[TEXT_LINE_SIZE]{};
-	while(std::fgets(linebuf, sizeof linebuf, fp)) {
-		ReadCorresSrvIniLine(linebuf);
-	}
-	std::fclose(fp);
-	InsertServerList();
-	return true;
-}
-bool DataManager::LoadCorresSrvIni(const wchar_t* file) {
-	FILE* fp = mywfopen(file, "r");
-	if(!fp)
-		return false;
-	char linebuf[TEXT_LINE_SIZE]{};
-	while(std::fgets(linebuf, sizeof linebuf, fp)) {
-		ReadCorresSrvIniLine(linebuf);
-	}
-	std::fclose(fp);
-	InsertServerList();
-	return true;
-}
-bool DataManager::LoadCorresSrvIni(irr::io::IReadFile* reader) {
-	char ch{};
-	std::string linebuf;
-	while (reader->read(&ch, 1)) {
-		if (ch == '\0')
-			break;
-		linebuf.push_back(ch);
-		if (ch == '\n' || linebuf.size() >= TEXT_LINE_SIZE - 1) {
-			ReadCorresSrvIniLine(linebuf.data());
-			linebuf.clear();
-		}
-	}
-	reader->drop();
-	InsertServerList();
-	return true;
-}
-void DataManager::ReadCorresSrvIniLine(const char* linebuf) {
-	std::wstring name = GetINIValue(linebuf, "ServerName = ");
-	std::wstring host = GetINIValue(linebuf, "ServerHost = ");
-	std::wstring port = GetINIValue(linebuf, "ServerPort = ");
-	if (name != L"")
-		iniName = name;
-	if (host != L"")
-		iniHost = host;
-	if (port != L"")
-		iniPort = port;
-}
-std::wstring DataManager::GetINIValue(const char* line, const char* key) {
-	if (!line || !key) {
-		return L"";
-	}
-	const char* keyPos = strstr(line, key);
-	if (!keyPos) {
-		return L"";
-	}
-	const char* valStart = keyPos + strlen(key);
-	while (*valStart == ' ')
-		valStart++;
-	const char* valEnd = valStart;
-	while (*valEnd && *valEnd != '\n' && *valEnd != '\r')
-		valEnd++;
-	if (valStart == valEnd)
-		return L"";
-	std::string narrowStr(valStart, valEnd);
-	if (narrowStr.empty())
-		return L"";
-	wchar_t wbuf[1024];
-	BufferIO::DecodeUTF8(narrowStr.c_str(), wbuf);
-	return wbuf;
-}
-void DataManager::InsertServerList() {
-	if (iniName != L"" && iniHost != L"") {
-		std::wstring ip = iniHost;
-		if (iniPort != L"") {
-			ip += L":";
-			ip += iniPort;
-		}
-		_serverStrings.emplace_back(iniName, ip);
-	}
-	iniName.clear();
-	iniHost.clear();
-	iniPort.clear();
-}
-bool DataManager::Error(sqlite3* pDB, sqlite3_stmt* pStmt) {
-	if (const char* msg = sqlite3_errmsg(pDB))
-		mysnprintf(errmsg, "sqlite3_errmsg: %s", msg);
-	else
-		errmsg[0] = '\0';
-	sqlite3_finalize(pStmt);
-	return false;
-}
-code_pointer DataManager::GetCodePointer(uint32_t code) const {
-	return _datas.find(code);
-}
-string_pointer DataManager::GetStringPointer(uint32_t code) const {
-	return _strings.find(code);
-}
-bool DataManager::GetData(uint32_t code, CardData* pData) const {
-	auto cdit = _datas.find(code);
-	if(cdit == _datas.end())
-		return false;
-	if (pData) {
-		std::memcpy(pData, &cdit->second, sizeof(CardData));
-	}
-	return true;
-}
-bool DataManager::GetString(uint32_t code, CardString* pStr) const {
-	auto csit = _strings.find(code);
-	if(csit == _strings.end()) {
-		pStr->name = unknown_string;
-		pStr->text = unknown_string;
-		return false;
-	}
-	*pStr = csit->second;
-	return true;
-}
-const wchar_t* DataManager::GetName(uint32_t code) const {
-	auto csit = _strings.find(code);
-	if(csit == _strings.end())
-		return unknown_string;
-	if(!csit->second.name.empty())
-		return csit->second.name.c_str();
-	return unknown_string;
-}
-const wchar_t* DataManager::GetText(uint32_t code) const {
-	auto csit = _strings.find(code);
-	if(csit == _strings.end())
-		return unknown_string;
-	if(!csit->second.text.empty())
-		return csit->second.text.c_str();
-	return unknown_string;
-}
-const wchar_t* DataManager::GetDesc(uint32_t strCode) const {
-	if (strCode <= MAX_STRING_ID)
-		return GetSysString(strCode);
-	unsigned int code = (strCode >> 4) & 0x0fffffff;
-	unsigned int offset = strCode & 0xf;
-	auto csit = _strings.find(code);
-	if(csit == _strings.end())
-		return unknown_string;
-	if(!csit->second.desc[offset].empty())
-		return csit->second.desc[offset].c_str();
-	return unknown_string;
-}
-const wchar_t* DataManager::GetMapString(const wstring_map& table, uint32_t code) const {
-	auto csit = table.find(code);
-	if (csit == table.end())
-		return unknown_string;
-	return csit->second.c_str();
-}
-const wchar_t* DataManager::GetSysString(uint32_t code) const {
-	auto csit = _sysStrings.find(code);
-	if(csit != _sysStrings.end())
-		return csit->second.c_str();
-	switch(code) {
-	case 1386: return L"放大菜单";
-	case 1387: return L"随窗口缩放选择卡片对话框";
-	case 1388: return L"左右互换「是/否」按钮位置";
-	case 1394: return L"卡组代码";
-	case 1395: return L"请输入卡组代码：";
-	case 1491: return L"默认皮肤";
-	default: return unknown_string;
-	}
-}
-const wchar_t* DataManager::GetVictoryString(uint32_t code) const {
-	return GetMapString(_victoryStrings, code);
-}
-const wchar_t* DataManager::GetCounterName(uint32_t code) const {
-	return GetMapString(_counterStrings, code);
-}
-const wchar_t* DataManager::GetSetName(uint32_t code) const {
-	return GetMapString(_setnameStrings, code);
-}
-std::vector<uint32_t> DataManager::GetSetCodes(std::wstring setname) const {
-	std::vector<uint32_t> matchingCodes;
-	for(auto csit = _setnameStrings.begin(); csit != _setnameStrings.end(); ++csit) {
-		if(mainGame->CheckRegEx(csit->second, setname, true)) {
-			matchingCodes.push_back(csit->first);
+		if(it == _datas.end()) {
+			errorcode = code;
 			continue;
 		}
-		const std::wstring& setnameString = csit->second;
-		size_t start = 0;
-		while(start < setnameString.size()) { // handle "setname|another setname"
-			auto pos = setnameString.find(L'|', start);
-			std::wstring token;
-			if(pos == std::wstring::npos)
-				token = setnameString.substr(start);
-			else
-				token = setnameString.substr(start, pos - start);
-			if(setname.size() < 2) {
-				// exact match for short set names to avoid too many results
-				if(token == setname) {
-					matchingCodes.push_back(csit->first);
-					break;
-				}
-			} else {
-				if(token.find(setname) != std::wstring::npos) {
-					matchingCodes.push_back(csit->first);
-					break;
-				}
-			}
-			if(pos == std::wstring::npos)
-				break;
-			start = pos + 1;
+		auto& cd = it->second;
+		if (cd.type & TYPE_TOKEN) {
+			errorcode = code;
+			continue;
+		}
+		if(is_packlist) {
+			deck.main.push_back(&cd);
+			continue;
+		}
+		if (cd.type & TYPES_EXTRA_DECK) {
+			if (deck.extra.size() < EXTRA_MAX_SIZE)
+				deck.extra.push_back(&cd);
+		}
+		else {
+			if (deck.main.size() < DECK_MAX_SIZE)
+				deck.main.push_back(&cd);
 		}
 	}
-	return matchingCodes;
+	for(uint32_t i = 0; i < sidec; ++i) {
+		auto code = dbuf[mainc + i];
+		auto it = _datas.find(code);
+		if(it == _datas.end()) {
+			errorcode = code;
+			continue;
+		}
+		auto& cd = it->second;
+		if (cd.type & TYPE_TOKEN) {
+			errorcode = code;
+			continue;
+		}
+		if(deck.side.size() < SIDE_MAX_SIZE)
+			deck.side.push_back(&cd);
+	}
+	return errorcode;
 }
-std::wstring DataManager::GetNumString(int num, bool bracket) const {
-	if(!bracket)
-		return std::to_wstring(num);
-	std::wstring numBuffer{ L"(" };
-	numBuffer.append(std::to_wstring(num));
-	numBuffer.push_back(L')');
-	return numBuffer;
-}
-const wchar_t* DataManager::FormatLocation(int location, int sequence) const {
-	if(location == LOCATION_SZONE) {
-		if(sequence < 5)
-			return GetSysString(1003);
-		else if(sequence == 5)
-			return GetSysString(1008);
+uint32_t DeckManager::LoadDeckFromStream(Deck& deck, std::istringstream& deckStream, bool is_packlist) {
+	int ct = 0;
+	int mainc = 0, sidec = 0;
+	uint32_t cardlist[PACK_MAX_SIZE]{};
+	bool is_side = false;
+	std::string linebuf;
+	while (std::getline(deckStream, linebuf) && ct < PACK_MAX_SIZE) {
+		if (linebuf[0] == '!') {
+			is_side = true;
+			continue;
+		}
+		if (linebuf[0] < '0' || linebuf[0] > '9')
+			continue;
+		errno = 0;
+		auto code = std::strtoul(linebuf.c_str(), nullptr, 10);
+		if (errno || code > UINT32_MAX)
+			continue;
+		cardlist[ct++] = code;
+		if (is_side)
+			++sidec;
 		else
-			return GetSysString(1009);
+			++mainc;
 	}
-	int string_id = 0;
-	for (int i = 0; i < 10; ++i) {
-		if ((0x1U << i) == location) {
-			string_id = STRING_ID_LOCATION + i;
-			break;
-		}
-	}
-	if (string_id)
-		return GetSysString(string_id);
-	else
-		return unknown_string;
+	return LoadDeck(deck, cardlist, mainc, sidec, is_packlist);
 }
-const wchar_t* DataManager::FormatLocation(ClientCard* card) const {
-	if (!card)
-		return unknown_string;
-	return FormatLocation(card->location, card->sequence);
+bool DeckManager::LoadSide(Deck& deck, uint32_t dbuf[], uint32_t mainc, uint32_t sidec) {
+	std::unordered_map<uint32_t, int> pcount;
+	std::unordered_map<uint32_t, int> ncount;
+	for(auto card : deck.main)
+		pcount[card->code]++;
+	for(auto card : deck.extra)
+		pcount[card->code]++;
+	for(auto card : deck.side)
+		pcount[card->code]++;
+	Deck ndeck;
+	LoadDeck(ndeck, dbuf, mainc, sidec);
+#ifndef YGOPRO_NO_SIDE_CHECK
+	if(ndeck.main.size() != deck.main.size() || ndeck.extra.size() != deck.extra.size() || ndeck.side.size() != deck.side.size())
+		return false;
+#endif
+	for(auto card : ndeck.main)
+		ncount[card->code]++;
+	for(auto card : ndeck.extra)
+		ncount[card->code]++;
+	for(auto card : ndeck.side)
+		ncount[card->code]++;
+#ifndef YGOPRO_NO_SIDE_CHECK
+	for (auto& cdit : ncount)
+		if (cdit.second != pcount[cdit.first])
+			return false;
+#endif
+	deck = ndeck;
+	return true;
 }
-std::wstring DataManager::FormatAttribute(unsigned int attribute) const {
-	std::wstring buffer;
-	for (int i = 0; i < ATTRIBUTES_COUNT; ++i) {
-		if (attribute & (0x1U << i)) {
-			if (!buffer.empty())
-				buffer.push_back(L'|');
-			buffer.append(GetSysString(STRING_ID_ATTRIBUTE + i));
-		}
+void DeckManager::GetCategoryPath(wchar_t* ret, int index, const wchar_t* text) {
+	wchar_t catepath[256];
+	switch(index) {
+	case DECK_CATEGORY_PACK:
+		myswprintf(catepath, L"pack");
+		break;
+	case DECK_CATEGORY_BOT:
+		BufferIO::CopyWideString(mainGame->gameConf.bot_deck_path, catepath);
+		break;
+	case -1:
+	case DECK_CATEGORY_NONE:
+	case DECK_CATEGORY_SEPARATOR:
+		// Add "./" otherwise IrrFileSystem may open file in expansion archives instead of the local deck directory.
+		myswprintf(catepath, L"./deck");
+		break;
+	default:
+		myswprintf(catepath, L"./deck/%ls", text);
 	}
-	if (buffer.empty())
-		buffer = unknown_string;
-	return buffer;
+	BufferIO::CopyWStr(catepath, ret, 256);
 }
-std::wstring DataManager::FormatRace(unsigned int race) const {
-	std::wstring buffer;
-	for(int i = 0; i < RACES_COUNT; ++i) {
-		if(race & (0x1U << i)) {
-			if (!buffer.empty())
-				buffer.push_back(L'|');
-			buffer.append(GetSysString(STRING_ID_RACE + i));
-		}
+void DeckManager::GetDeckFile(wchar_t* ret, int category_index, const wchar_t* category_name, const wchar_t* deckname) {
+	wchar_t filepath[256];
+	wchar_t catepath[256];
+	if(deckname != nullptr) {
+		GetCategoryPath(catepath, category_index, category_name);
+		myswprintf(filepath, L"%ls/%ls.ydk", catepath, deckname);
+		BufferIO::CopyWStr(filepath, ret, 256);
 	}
-	if (buffer.empty())
-		buffer = unknown_string;
-	return buffer;
+	else {
+		BufferIO::CopyWStr(L"", ret, 256);
+	}
 }
-std::wstring DataManager::FormatType(unsigned int type) const {
-	std::wstring buffer;
-	for (int i = 0; i < TYPES_COUNT; ++i) {
-		if (type & (0x1U << i)) {
-			if (!buffer.empty())
-				buffer.push_back(L'|');
-			buffer.append(GetSysString(STRING_ID_TYPE + i));
-		}
-	}
-	if (buffer.empty())
-		buffer = unknown_string;
-	return buffer;
+FILE* DeckManager::OpenDeckFile(const wchar_t* file, const char* mode) {
+	FILE* fp = mywfopen(file, mode);
+	return fp;
 }
-std::wstring DataManager::FormatSetName(const uint16_t setcode[]) const {
-	std::wstring buffer;
-	for(int i = 0; i < SIZE_SETCODE; ++i) {
-		if (!setcode[i])
-			break;
-		const wchar_t* setname = GetSetName(setcode[i]);
-		if (!buffer.empty())
-			buffer.push_back(L'|');
-		buffer.append(setname);
-	}
-	if (buffer.empty())
-		buffer = unknown_string;
-	return buffer;
+irr::io::IReadFile* DeckManager::OpenDeckReader(const wchar_t* file) {
+	char file2[256];
+	BufferIO::EncodeUTF8(file, file2);
+	auto reader = dataManager.IrrFileSystem->createAndOpenFile(file2);
+	return reader;
 }
-std::wstring DataManager::FormatLinkMarker(unsigned int link_marker) const {
-	std::wstring buffer;
-	if (link_marker & LINK_MARKER_TOP_LEFT)
-		buffer.append(L"[\u2196]");
-	if (link_marker & LINK_MARKER_TOP)
-		buffer.append(L"[\u2191]");
-	if (link_marker & LINK_MARKER_TOP_RIGHT)
-		buffer.append(L"[\u2197]");
-	if (link_marker & LINK_MARKER_LEFT)
-		buffer.append(L"[\u2190]");
-	if (link_marker & LINK_MARKER_RIGHT)
-		buffer.append(L"[\u2192]");
-	if (link_marker & LINK_MARKER_BOTTOM_LEFT)
-		buffer.append(L"[\u2199]");
-	if (link_marker & LINK_MARKER_BOTTOM)
-		buffer.append(L"[\u2193]");
-	if (link_marker & LINK_MARKER_BOTTOM_RIGHT)
-		buffer.append(L"[\u2198]");
-	return buffer;
+bool DeckManager::LoadCurrentDeck(std::istringstream& deckStream, bool is_packlist) {
+	LoadDeckFromStream(current_deck, deckStream, is_packlist);
+	return true;  // the above LoadDeck has return value but we ignore it here for now
 }
-wchar_t DataManager::NormalizeChar(wchar_t c) {
-	// Convert Alphabet characters to uppercase to ignore case.
-	if (c >= 0x0061 && c <= 0x007A) {
-		return c - 0x0020;
+bool DeckManager::LoadCurrentDeck(const wchar_t* file, bool is_packlist) {
+	current_deck.clear();
+	if (!file[0])
+		return false;
+	char deckBuffer[MAX_YDK_SIZE]{};
+	auto reader = OpenDeckReader(file);
+	if(!reader) {
+		wchar_t localfile[256];
+		myswprintf(localfile, L"./deck/%ls.ydk", file);
+		reader = OpenDeckReader(localfile);
 	}
-	// Normalize accented characters (Latin-1 Supplement).
-	if ((c >= 0x00C0 && c <= 0x00C5) || (c >= 0x00E0 && c <= 0x00E5)) {
-		return L'A';
-	}
-	if (c == 0x00C7 || c == 0x00E7) {
-		return L'C';
-	}
-	if ((c >= 0x00C8 && c <= 0x00CB) || (c >= 0x00E8 && c <= 0x00EB)) {
-		return L'E';
-	}
-	if ((c >= 0x00CC && c <= 0x00CF) || (c >= 0x00EC && c <= 0x00EF)) {
-		return L'I';
-	}
-	if (c == 0x00D1 || c == 0x00F1) {
-		return L'N';
-	}
-	if ((c >= 0x00D2 && c <= 0x00D6) || (c >= 0x00F2 && c <= 0x00F6)) {
-		return L'O';
-	}
-	if ((c >= 0x00D9 && c <= 0x00DC) || (c >= 0x00F9 && c <= 0x00FC)) {
-		return L'U';
-	}
-	if (c == 0x00DD || c == 0x00FD || c == 0x00FF) {
-		return L'Y';
-	}
-	return c;
-}
-void DataManager::NormalizeString(const wchar_t* src, wchar_t* dst, size_t dst_size) {
-	size_t i = 0;
-	for(; src[i] && i < dst_size - 1; ++i) {
-		dst[i] = NormalizeChar(src[i]);
-	}
-	dst[i] = 0;
-}
-bool DataManager::CardNameContains(const wchar_t* haystack, const wchar_t* needle) {
-	if(!needle[0]) {
-		return true;
-	}
-	if(!haystack) {
+	if(!reader)
+		return false;
+	int size = reader->read(deckBuffer, sizeof deckBuffer);
+	reader->drop();
+	if (size >= (int)sizeof deckBuffer) {
 		return false;
 	}
-	wchar_t normalized_haystack[TEXT_LINE_SIZE]{};
-	wchar_t normalized_needle[TEXT_LINE_SIZE]{};
-	NormalizeString(haystack, normalized_haystack, TEXT_LINE_SIZE);
-	NormalizeString(needle, normalized_needle, TEXT_LINE_SIZE);
-	return std::wcsstr(normalized_haystack, normalized_needle) != nullptr;
+	std::istringstream deckStream(deckBuffer);
+	LoadDeckFromStream(current_deck, deckStream, is_packlist);
+	return true;  // the above function has return value but we ignore it here for now
 }
-
-uint32_t DataManager::CardReader(uint32_t code, card_data* pData) {
-	if (!dataManager.GetData(code, pData))
-		pData->clear();
-	return 0;
+bool DeckManager::LoadCurrentDeck(int category_index, const wchar_t* category_name, const wchar_t* deckname) {
+	wchar_t filepath[256];
+	GetDeckFile(filepath, category_index, category_name, deckname);
+	bool is_packlist = (category_index == DECK_CATEGORY_PACK);
+	if(!LoadCurrentDeck(filepath, is_packlist))
+		return false;
+	if (mainGame->is_building)
+		mainGame->deckBuilder.RefreshPackListScroll();
+	return true;
 }
-unsigned char* DataManager::ScriptReaderEx(const char* script_name, int* slen) {
-	if (std::strncmp(script_name, "./script", 8) != 0)
-		return ReadScriptFromFile(script_name, slen);
-	unsigned char* buffer;
-	if(!mainGame->gameConf.prefer_expansion_script) {
-		buffer = ScriptReaderExSingle("", script_name, slen);
-		if(buffer)
-			return buffer;
-	}
-	buffer = ScriptReaderExSingle("specials/", script_name, slen, 9);
-	if(buffer)
-		return buffer;
-	for(auto ex : mainGame->GetExpansionsListU("/")) {
-		buffer = ScriptReaderExSingle(ex.c_str(), script_name, slen);
-		if(buffer)
-			return buffer;
-	}
-	buffer = ScriptReaderExSingle("", script_name, slen, 2, TRUE);
-	if(buffer)
-		return buffer;
-	return ScriptReaderExSingle("", script_name, slen);
+void DeckManager::SaveDeck(const Deck& deck, std::stringstream& deckStream) {
+	deckStream << "#created by ..." << std::endl;
+	deckStream << "#main" << std::endl;
+	for(size_t i = 0; i < deck.main.size(); ++i)
+		deckStream << deck.main[i]->code << std::endl;
+	deckStream << "#extra" << std::endl;
+	for(size_t i = 0; i < deck.extra.size(); ++i)
+		deckStream << deck.extra[i]->code << std::endl;
+	deckStream << "!side" << std::endl;
+	for(size_t i = 0; i < deck.side.size(); ++i)
+		deckStream << deck.side[i]->code << std::endl;
 }
-unsigned char* DataManager::ScriptReaderExSingle(const char* path, const char* script_name, int* slen, int pre_len, unsigned int use_irr) {
-	char sname[256];
-	mysnprintf(sname, "%s%s", path, script_name + pre_len); //default script name: ./script/c%d.lua
-	if (use_irr) {
-		return ReadScriptFromIrrFS(sname, slen);
-	}
-	return ReadScriptFromFile(sname, slen);
-}
-unsigned char* DataManager::ReadScriptFromIrrFS(const char* script_name, int* slen) {
-	auto reader = dataManager.IrrFileSystem->createAndOpenFile(script_name);
-	if (!reader)
-		return nullptr;
-	int size = reader->read(scriptBuffer, sizeof scriptBuffer);
-	reader->drop();
-	if (size >= (int)sizeof scriptBuffer)
-		return nullptr;
-	*slen = size;
-	return scriptBuffer;
-}
-unsigned char* DataManager::ReadScriptFromFile(const char* script_name, int* slen) {
-	FILE* fp = myfopen(script_name, "rb");
-	if (!fp)
-		return nullptr;
-	size_t len = std::fread(scriptBuffer, 1, sizeof scriptBuffer, fp);
+bool DeckManager::SaveDeck(const Deck& deck, const wchar_t* file) {
+	if(!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+		return false;
+	FILE* fp = OpenDeckFile(file, "w");
+	if(!fp)
+		return false;
+	std::stringstream deckStream;
+	SaveDeck(deck, deckStream);
+	std::fputs(deckStream.str().c_str(), fp);
 	std::fclose(fp);
-	if (len >= sizeof scriptBuffer)
-		return nullptr;
-	*slen = (int)len;
-	return scriptBuffer;
+	return true;
 }
-void DataManager::LoadExtraScripts(intptr_t pduel) {
-	char sname[1024];
-	for(auto name : extra_script_list) {
-		BufferIO::EncodeUTF8(name.c_str(), sname);
-		preload_script(pduel, sname);
+bool DeckManager::DeleteDeck(const wchar_t* file) {
+	return FileSystem::RemoveFile(file);
+}
+int DeckManager::TypeCount(std::vector<const CardDataC*> list, unsigned int ctype) {
+	int res = 0;
+	for(size_t i = 0; i < list.size(); ++i) {
+		const CardDataC* cur = list[i];
+		if(cur->type & ctype)
+			res++;
 	}
+	return res;
 }
-bool DataManager::deck_sort_lv(const CardDataC* p1, const CardDataC* p2) {
-	if ((p1->type & 0x7) != (p2->type & 0x7))
-		return (p1->type & 0x7) < (p2->type & 0x7);
-	if ((p1->type & 0x7) == 1) {
-		auto type1 = (p1->type & 0x48020c0) ? (p1->type & 0x48020c1) : (p1->type & 0x31);
-		auto type2 = (p2->type & 0x48020c0) ? (p2->type & 0x48020c1) : (p2->type & 0x31);
-		if (type1 != type2)
-			return type1 < type2;
-		if (p1->level != p2->level)
-			return p1->level > p2->level;
-		if (p1->attack != p2->attack)
-			return p1->attack > p2->attack;
-		if (p1->defense != p2->defense)
-			return p1->defense > p2->defense;
-		return p1->code < p2->code;
-	}
-	if ((p1->type & 0xfffffff8) != (p2->type & 0xfffffff8))
-		return (p1->type & 0xfffffff8) < (p2->type & 0xfffffff8);
-	return p1->code < p2->code;
+bool DeckManager::LoadDeckFromCode(Deck& deck, const unsigned char *code, int len) {
+	unsigned char data[1024], *pdeck = data, *data_ = data;
+	int decoded_len = Base64::DecodedLength(code, len);
+	if(decoded_len > 1024 || decoded_len < 8 || !Base64::Decode(code, len, data_, decoded_len))
+		return false;
+	int mainc = BufferIO::Read<int32_t>(pdeck);
+	int sidec = BufferIO::Read<int32_t>(pdeck);
+	int errorcode = LoadDeck(deck, (uint32_t*)pdeck, mainc, sidec);
+	return (errorcode == 0);
 }
-bool DataManager::deck_sort_atk(const CardDataC* p1, const CardDataC* p2) {
-	if ((p1->type & 0x7) != (p2->type & 0x7))
-		return (p1->type & 0x7) < (p2->type & 0x7);
-	if ((p1->type & 0x7) == 1) {
-		if (p1->attack != p2->attack)
-			return p1->attack > p2->attack;
-		if (p1->defense != p2->defense)
-			return p1->defense > p2->defense;
-		if (p1->level != p2->level)
-			return p1->level > p2->level;
-		auto type1 = (p1->type & 0x48020c0) ? (p1->type & 0x48020c1) : (p1->type & 0x31);
-		auto type2 = (p2->type & 0x48020c0) ? (p2->type & 0x48020c1) : (p2->type & 0x31);
-		if (type1 != type2)
-			return type1 < type2;
-		return p1->code < p2->code;
-	}
-	if ((p1->type & 0xfffffff8) != (p2->type & 0xfffffff8))
-		return (p1->type & 0xfffffff8) < (p2->type & 0xfffffff8);
-	return p1->code < p2->code;
+int DeckManager::SaveDeckToCode(Deck& deck, unsigned char* code) {
+	unsigned char deckbuf[1024], *pdeck = deckbuf;
+	BufferIO::Write<int32_t>(pdeck, deck.main.size() + deck.extra.size());
+	BufferIO::Write<int32_t>(pdeck, deck.side.size());
+	for(size_t i = 0; i < deck.main.size(); ++i)
+		BufferIO::Write<int32_t>(pdeck, deck.main[i]->code);
+	for(size_t i = 0; i < deck.extra.size(); ++i)
+		BufferIO::Write<int32_t>(pdeck, deck.extra[i]->code);
+	for(size_t i = 0; i < deck.side.size(); ++i)
+		BufferIO::Write<int32_t>(pdeck, deck.side[i]->code);
+	int len = pdeck - deckbuf;
+	int encoded_len = Base64::EncodedLength(len);
+	Base64::Encode(deckbuf, len, code, encoded_len+1);
+	return encoded_len;
 }
-bool DataManager::deck_sort_def(const CardDataC* p1, const CardDataC* p2) {
-	if ((p1->type & 0x7) != (p2->type & 0x7))
-		return (p1->type & 0x7) < (p2->type & 0x7);
-	if ((p1->type & 0x7) == 1) {
-		if (p1->defense != p2->defense)
-			return p1->defense > p2->defense;
-		if (p1->attack != p2->attack)
-			return p1->attack > p2->attack;
-		if (p1->level != p2->level)
-			return p1->level > p2->level;
-		auto type1 = (p1->type & 0x48020c0) ? (p1->type & 0x48020c1) : (p1->type & 0x31);
-		auto type2 = (p2->type & 0x48020c0) ? (p2->type & 0x48020c1) : (p2->type & 0x31);
-		if (type1 != type2)
-			return type1 < type2;
-		return p1->code < p2->code;
-	}
-	if ((p1->type & 0xfffffff8) != (p2->type & 0xfffffff8))
-		return (p1->type & 0xfffffff8) < (p2->type & 0xfffffff8);
-	return p1->code < p2->code;
+bool DeckManager::CreateCategory(const wchar_t* name) {
+	if(!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+		return false;
+	if(name[0] == 0)
+		return false;
+	wchar_t localname[256];
+	myswprintf(localname, L"./deck/%ls", name);
+	return FileSystem::MakeDir(localname);
 }
-bool DataManager::deck_sort_name(const CardDataC* p1, const CardDataC* p2) {
-	const wchar_t* name1 = dataManager.GetName(p1->code);
-	const wchar_t* name2 = dataManager.GetName(p2->code);
-	int res = std::wcscmp(name1, name2);
-	if (res != 0)
-		return res < 0;
-	return p1->code < p2->code;
+bool DeckManager::RenameCategory(const wchar_t* oldname, const wchar_t* newname) {
+	if(!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+		return false;
+	if(newname[0] == 0)
+		return false;
+	wchar_t oldlocalname[256];
+	wchar_t newlocalname[256];
+	myswprintf(oldlocalname, L"./deck/%ls", oldname);
+	myswprintf(newlocalname, L"./deck/%ls", newname);
+	return FileSystem::Rename(oldlocalname, newlocalname);
 }
-bool DataManager::deck_sort_id(const CardDataC* p1, const CardDataC* p2) {
-	return p1->code < p2->code;
+bool DeckManager::DeleteCategory(const wchar_t* name) {
+	wchar_t localname[256];
+	myswprintf(localname, L"./deck/%ls", name);
+	if(!FileSystem::IsDirExists(localname))
+		return false;
+	return FileSystem::DeleteDir(localname);
 }
-
+bool DeckManager::SaveDeckArray(const DeckArray& deck, const wchar_t* name) {
+	if (!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+		return false;
+	FILE* fp = OpenDeckFile(name, "w");
+	if (!fp)
+		return false;
+	std::fprintf(fp, "#created by ...\n#main\n");
+	for (const auto& code : deck.main)
+		std::fprintf(fp, "%u\n", code);
+	std::fprintf(fp, "#extra\n");
+	for (const auto& code : deck.extra)
+		std::fprintf(fp, "%u\n", code);
+	std::fprintf(fp, "!side\n");
+	for (const auto& code : deck.side)
+		std::fprintf(fp, "%u\n", code);
+	std::fclose(fp);
+	return true;
+}
 }
