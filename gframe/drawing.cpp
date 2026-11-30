@@ -1454,7 +1454,7 @@ void Game::DrawStatus(ClientCard* pcard, int x1, int y1, int x2, int y2) {
 		DrawGlassPill(driver, adBox, rad, adTop, adBot, adBd, true);
 
 		irr::s32 curX = adBox.UpperLeftCorner.X + padX;
-		irr::u32 atkCol = pcard->attack > pcard->base_attack ? 0xfffde047
+		irr::u32 atkCol = pcard->attack > pcard->base_attack ? 0xff86efac
 			: pcard->attack < pcard->base_attack ? 0xfffb7185 : 0xfff8fafc;
 		DrawShadowText(adFont, pcard->atkstring, irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + atkW + 1, adBox.LowerRightCorner.Y),
 			Resize(1, 1, 1, 1), atkCol, 0xff000000, true, true, 0);
@@ -1463,7 +1463,7 @@ void Game::DrawStatus(ClientCard* pcard, int x1, int y1, int x2, int y2) {
 			Resize(1, 1, 1, 1), 0xff94a3b8, 0xff000000, true, true, 0);
 		curX += slashW + gap;
 		irr::u32 rightCol = (pcard->type & TYPE_LINK) ? 0xff7dd3fc
-			: (pcard->defense > pcard->base_defense ? 0xfffde047
+			: (pcard->defense > pcard->base_defense ? 0xff86efac
 				: pcard->defense < pcard->base_defense ? 0xfffb7185 : 0xfff8fafc);
 		DrawShadowText(adFont, rightStr, irr::core::recti(curX - 1, adBox.UpperLeftCorner.Y, curX + rightW + 1, adBox.LowerRightCorner.Y),
 			Resize(1, 1, 1, 1), rightCol, 0xff000000, true, true, 0);
@@ -1487,11 +1487,11 @@ void Game::DrawStatus(ClientCard* pcard, int x1, int y1, int x2, int y2) {
 		bool isXyz = (pcard->type & TYPE_XYZ) != 0;
 		bool isTuner = (pcard->type & TYPE_TUNER) != 0;
 		irr::video::SColor lvTop = isXyz ? irr::video::SColor(180, 42, 24, 58)
-			: isTuner ? irr::video::SColor(180, 48, 38, 18) : irr::video::SColor(178, 22, 31, 46);
+			: isTuner ? irr::video::SColor(180, 18, 46, 34) : irr::video::SColor(178, 22, 31, 46);
 		irr::video::SColor lvBot(196, 11, 16, 28);
 		irr::video::SColor lvBd = isXyz ? irr::video::SColor(178, 192, 132, 252)
-			: isTuner ? irr::video::SColor(178, 250, 204, 21) : irr::video::SColor(150, 120, 140, 168);
-		irr::u32 lvCol = isXyz ? 0xfff0abfc : isTuner ? 0xfffde047 : 0xfff8fafc;
+			: isTuner ? irr::video::SColor(178, 74, 222, 128) : irr::video::SColor(150, 120, 140, 168);
+		irr::u32 lvCol = isXyz ? 0xfff0abfc : isTuner ? 0xff86efac : 0xfff8fafc;
 
 		DrawGlassPill(driver, lvShadow, lvRad, irr::video::SColor(78, 0, 0, 0), irr::video::SColor(78, 0, 0, 0), irr::video::SColor(0, 0, 0, 0), false);
 		DrawGlassPill(driver, lvBox, lvRad, lvTop, lvBot, lvBd, true);
