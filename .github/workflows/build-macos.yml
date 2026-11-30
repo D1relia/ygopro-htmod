@@ -1,0 +1,154 @@
+name: Build macOS (Test)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+on:
+  workflow_dispatch:
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository for submodule info
+        uses: actions/checkout@v6
+        with:
+          path: repo-meta
+          submodules: false
+
+      - name: Fetch latest KoishiPro ocgcore
+        run: |
+          cd repo-meta
+          URL=$(git config --file .gitmodules --get submodule.ocgcore.url || true)
+          BRANCH=$(git config --file .gitmodules --get submodule.ocgcore.branch || true)
+          if [ -z "$URL" ]; then
+            URL="https://github.com/purerosefallen/ygopro-core.git"
+          elif [[ "$URL" == ../* ]]; then
+            URL="https://github.com/purerosefallen/${URL#../}"
+          elif [[ "$URL" == git@github.com:* ]]; then
+            URL="https://github.com/${URL#git@github.com:}"
+          fi
+          echo "Cloning latest ocgcore from: $URL (branch: ${BRANCH:-default})"
+          rm -rf ocgcore
+          if [ -n "$BRANCH" ]; then
+            git clone --depth 1 -b "$BRANCH" "$URL" ocgcore
+          else
+            git clone --depth 1 "$URL" ocgcore
+          fi
+          echo "ocgcore latest commit: $(git -C ocgcore rev-parse HEAD)"
+          cd ..
+          mv repo-meta/ocgcore ./ocgcore
+          rm -rf ./ocgcore/.git
+
+      - name: Fetch Irrlicht
+        uses: actions/checkout@v6
+        with:
+          repository: mercury233/irrlicht
+          path: irrlicht
+
+      - name: Download lua
+        id: lua
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://www.lua.org/ftp/lua-5.4.8.tar.gz
+          sha256: 4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
+
+      - name: Extract lua
+        run: |
+          tar xf ${{ steps.lua.outputs.filepath }}
+          mv lua-5.4.8 lua
+
+      - name: Fetch miniaudio
+        uses: actions/checkout@v6
+        with:
+          repository: mackron/miniaudio
+          path: miniaudio-source
+          ref: 9634bedb5b5a2ca38c1ee7108a9358a4e233f14d
+
+      - name: Use miniaudio split & decoders only
+        run: |
+          mkdir -p miniaudio/extras
+          cp miniaudio-source/extras/miniaudio_split/miniaudio.* miniaudio/
+          cp -r miniaudio-source/extras/decoders miniaudio/extras/
+
+      - name: Upload sources
+        uses: actions/upload-artifact@v6
+        with:
+          name: dependencies-sources-macos
+          path: |
+            lua/
+            miniaudio/
+            irrlicht/include/
+            irrlicht/source/
+            !irrlicht/source/Irrlicht/jpeglib/
+            !irrlicht/source/Irrlicht/libpng/
+            !irrlicht/source/Irrlicht/zlib/
+            ocgcore/
+
+  build-macos:
+    needs: [prepare]
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download prepare sources
+        uses: actions/download-artifact@v7
+        with:
+          name: dependencies-sources-macos
+          path: .
+
+      - name: Install macOS dependencies via Homebrew
+        run: |
+          brew update
+          brew install premake pkg-config libevent freetype libpng jpeg-turbo sqlite xz libogg opus opusfile libvorbis
+
+      - name: Configure Homebrew include & lib paths
+        run: |
+          BREW_PREFIX=$(brew --prefix)
+          SQLITE_PREFIX=$(brew --prefix sqlite)
+          JPEG_PREFIX=$(brew --prefix jpeg-turbo)
+          {
+            echo "CPATH=$BREW_PREFIX/include:$BREW_PREFIX/include/freetype2:$BREW_PREFIX/include/opus:$SQLITE_PREFIX/include:$JPEG_PREFIX/include"
+            echo "LIBRARY_PATH=$BREW_PREFIX/lib:$SQLITE_PREFIX/lib:$JPEG_PREFIX/lib"
+            echo "PKG_CONFIG_PATH=$BREW_PREFIX/lib/pkgconfig:$SQLITE_PREFIX/lib/pkgconfig:$JPEG_PREFIX/lib/pkgconfig"
+          } >> "$GITHUB_ENV"
+
+      - name: Copy premake & resource files
+        run: |
+          for d in irrlicht lua miniaudio ocgcore; do
+            if [ -d "premake/$d" ]; then
+              cp -pr "premake/$d"/* "$d/"
+            fi
+          done
+          if [ -d "resource" ]; then
+            cp -pr resource/* .
+          fi
+
+      - name: Generate Makefiles with premake5
+        run: |
+          premake5 --help | tail -n 30 || true
+          premake5 gmake
+
+      - name: Build YGOPro (macOS arm64)
+        run: |
+          CONFIG=$(grep -oE 'release[_a-zA-Z0-9]*' build/Makefile | head -n 1 || echo "release")
+          echo "Detected make config: $CONFIG"
+          make -C build config="$CONFIG" -j$(sysctl -n hw.ncpu)
+          ls -la bin/release/ || ls -la bin/
+
+      - name: Upload macOS build artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: YGOPro-HTmod-macos-arm64
+          path: |
+            bin/release/
+            htmod_textures/
+          if-no-files-found: error
