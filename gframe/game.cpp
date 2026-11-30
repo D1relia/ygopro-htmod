@@ -1843,7 +1843,7 @@ void Game::RefreshDeck(const wchar_t* deckpath, const std::function<void(const w
 	if(isPack) {
 		for(auto& pack : deckBuilder.expansionPacks) {
 			// add pack/xxx.ydk
-			additem(pack.substr(5, pack.size() - 9));
+			additem(pack.substr(5, pack.size() - 9).c_str());
 		}
 	}
 	std::vector<std::wstring> localPacks;
