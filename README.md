@@ -24,9 +24,9 @@
 ## 界面预览
 
 <!-- 建议将实机截图放入 docs/images/ 目录后替换下方路径 -->
-| 对局实景 | 分色连锁 |
-| :---: | :---: |
-| ![决斗界面预览](docs/duel_preview.png) | ![连锁与选框预览](docs/chain_preview.png) |
+| 对局实景 |
+| :---: |
+| ![决斗界面预览](docs/duel_preview.png) |
 
 ---
 
