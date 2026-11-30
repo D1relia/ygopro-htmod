@@ -27,27 +27,21 @@ jobs:
           cd repo-meta
           URL=$(git config --file .gitmodules --get submodule.ocgcore.url || true)
           BRANCH=$(git config --file .gitmodules --get submodule.ocgcore.branch || true)
-          echo "Detected ocgcore URL: $URL (branch: $BRANCH)"
           if [ -z "$URL" ]; then
-            rm -rf ocgcore
-            git clone --depth 1 https://github.com/purerosefallen/ygopro-core.git ocgcore
-          else
-            if [[ "$URL" == ../* ]]; then
-              URL="https://github.com/purerosefallen/${URL#../}"
-            elif [[ "$URL" == git@github.com:* ]]; then
-              URL="https://github.com/${URL#git@github.com:}"
-            fi
-            git submodule init ocgcore || true
-            git config submodule.ocgcore.url "$URL" || true
-            if ! git submodule update ocgcore; then
-              rm -rf ocgcore
-              if [ -n "$BRANCH" ]; then
-                git clone --depth 1 -b "$BRANCH" "$URL" ocgcore
-              else
-                git clone --depth 1 "$URL" ocgcore
-              fi
-            fi
+            URL="https://github.com/purerosefallen/ygopro-core.git"
+          elif [[ "$URL" == ../* ]]; then
+            URL="https://github.com/purerosefallen/${URL#../}"
+          elif [[ "$URL" == git@github.com:* ]]; then
+            URL="https://github.com/${URL#git@github.com:}"
           fi
+          echo "Cloning latest ocgcore from: $URL (branch: ${BRANCH:-default})"
+          rm -rf ocgcore
+          if [ -n "$BRANCH" ]; then
+            git clone --depth 1 -b "$BRANCH" "$URL" ocgcore
+          else
+            git clone --depth 1 "$URL" ocgcore
+          fi
+          echo "ocgcore latest commit: $(git -C ocgcore rev-parse HEAD)"
           cd ..
           mv repo-meta/ocgcore ./ocgcore
           rm -rf ./ocgcore/.git
