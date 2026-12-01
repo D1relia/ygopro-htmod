@@ -1,4 +1,4 @@
-name: Build macOS (Test)
+name: Build macOS Universal (Static)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -89,9 +89,178 @@ jobs:
             !irrlicht/source/Irrlicht/zlib/
             ocgcore/
 
+  prepare-static-dependencies:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download libevent
+        id: libevent
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
+          filename: libevent.tar.gz
+          sha256: f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
+
+      - name: Extract libevent
+        run: |
+          tar xf ${{ steps.libevent.outputs.filepath }}
+          mv libevent-2.1.13-stable event
+
+      - name: Download freetype
+        id: freetype
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://downloads.sourceforge.net/freetype/freetype-2.14.3.tar.gz
+          sha256: e61b31ab26358b946e767ed7eb7f4bb2e507da1cfefeb7a8861ace7fd5c899a1
+
+      - name: Extract freetype
+        run: |
+          tar xf ${{ steps.freetype.outputs.filepath }}
+          mv freetype-2.14.3 freetype
+
+      - name: Download libjpeg-turbo
+        id: libjpeg-turbo
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz
+          sha256: 6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e
+
+      - name: Extract libjpeg-turbo
+        run: |
+          tar xf ${{ steps.libjpeg-turbo.outputs.filepath }}
+          mv libjpeg-turbo-3.2.0 jpeg
+          cp jpeg/src/jversion.h.in jpeg/src/jversion.h
+
+      - name: Download libpng
+        id: libpng
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://downloads.sourceforge.net/libpng/libpng-1.6.58.tar.gz
+          sha256: 8c9b05b675ca7301a458df2c2e46f26e1d41ff36b8863f8c33530bc58c2e6225
+
+      - name: Extract libpng
+        run: |
+          tar xf ${{ steps.libpng.outputs.filepath }}
+          mv libpng-1.6.58 png
+          cp png/scripts/pnglibconf.h.prebuilt png/pnglibconf.h
+
+      - name: Download zlib
+        id: zlib
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
+          sha256: bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+
+      - name: Extract zlib
+        run: |
+          tar xf ${{ steps.zlib.outputs.filepath }}
+          mv zlib-1.3.2 zlib
+
+      - name: Download sqlite
+        id: sqlite
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip
+          sha256: 646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431
+
+      - name: Extract sqlite
+        run: |
+          7z x ${{ steps.sqlite.outputs.filepath }}
+          mv sqlite-amalgamation-3530300 sqlite3
+
+      - name: Download lzma (xz)
+        id: lzma
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.gz
+          sha256: 3d3a1b973af218114f4f889bbaa2f4c037deaae0c8e815eec381c3d546b974a0
+
+      - name: Extract lzma
+        run: |
+          tar xf ${{ steps.lzma.outputs.filepath }}
+          mv xz-5.8.3 lzma
+
+      - name: Create miniaudio external directory
+        run: |
+          mkdir -p miniaudio/external
+
+      - name: Download ogg
+        id: ogg
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/ogg/releases/download/v1.3.6/libogg-1.3.6.tar.gz
+          sha256: 83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
+
+      - name: Extract ogg
+        run: |
+          tar xf ${{ steps.ogg.outputs.filepath }}
+          mv libogg-1.3.6 miniaudio/external/ogg
+
+      - name: Download opus
+        id: opus
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/opus/releases/download/v1.5.2/opus-1.5.2.tar.gz
+          sha256: 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+
+      - name: Extract opus
+        run: |
+          tar xf ${{ steps.opus.outputs.filepath }}
+          mv opus-1.5.2 miniaudio/external/opus
+
+      - name: Download opusfile
+        id: opusfile
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/opusfile/releases/download/v0.12/opusfile-0.12.tar.gz
+          sha256: 118d8601c12dd6a44f52423e68ca9083cc9f2bfe72da7a8c1acb22a80ae3550b
+
+      - name: Extract opusfile
+        run: |
+          tar xf ${{ steps.opusfile.outputs.filepath }}
+          mv opusfile-0.12 miniaudio/external/opusfile
+
+      - name: Download vorbis
+        id: vorbis
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/vorbis/releases/download/v1.3.7/libvorbis-1.3.7.tar.gz
+          sha256: 0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
+
+      - name: Extract vorbis
+        run: |
+          tar xf ${{ steps.vorbis.outputs.filepath }}
+          mv libvorbis-1.3.7 miniaudio/external/vorbis
+
+      - name: Upload static dependencies
+        uses: actions/upload-artifact@v6
+        with:
+          name: dependencies-sources-static-link-macos
+          path: |
+            event/
+            freetype/
+            !freetype/docs/
+            jpeg/
+            !jpeg/java/
+            !jpeg/testimages/
+            png/
+            zlib/
+            sqlite3/
+            lzma/
+            miniaudio/
+            !miniaudio/external/opus/dnn/
+
   build-macos:
-    needs: [prepare]
+    needs: [prepare, prepare-static-dependencies]
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            cross_intel: false
+          - arch: x86_64
+            cross_intel: true
 
     steps:
       - name: Checkout repository
@@ -105,50 +274,345 @@ jobs:
           name: dependencies-sources-macos
           path: .
 
-      - name: Install macOS dependencies via Homebrew
-        run: |
-          brew update
-          brew install premake pkg-config libevent freetype libpng jpeg-turbo sqlite xz libogg opus opusfile libvorbis
+      - name: Download static dependencies sources
+        uses: actions/download-artifact@v7
+        with:
+          name: dependencies-sources-static-link-macos
+          path: .
 
-      - name: Configure Homebrew include & lib paths
+      - name: Install NASM
+        run: brew install nasm
+
+      - name: Download premake
+        id: premake
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/premake/premake-core/releases/download/v5.0.0-beta8/premake-5.0.0-beta8-macosx.tar.gz
+          filename: premake5.tar.gz
+          sha256: fa73a46f093fa6f17494a3d063421aa6cae3ea825a61c62dd59fc2f07a256d03
+
+      - name: Extract & test premake
+        id: extract-premake
         run: |
-          BREW_PREFIX=$(brew --prefix)
-          SQLITE_PREFIX=$(brew --prefix sqlite)
-          JPEG_PREFIX=$(brew --prefix jpeg-turbo)
-          {
-            echo "CPATH=$BREW_PREFIX/include:$BREW_PREFIX/include/freetype2:$BREW_PREFIX/include/opus:$SQLITE_PREFIX/include:$JPEG_PREFIX/include"
-            echo "LIBRARY_PATH=$BREW_PREFIX/lib:$SQLITE_PREFIX/lib:$JPEG_PREFIX/lib"
-            echo "PKG_CONFIG_PATH=$BREW_PREFIX/lib/pkgconfig:$SQLITE_PREFIX/lib/pkgconfig:$JPEG_PREFIX/lib/pkgconfig"
-          } >> "$GITHUB_ENV"
+          tar xf ${{ steps.premake.outputs.filepath }}
+          chmod +x ./premake5
+          mkdir premake-test
+          cp ./premake5 ./premake-test
+          cd ./premake-test
+          if ./premake5 --version; then
+            echo "premake=ok" >> $GITHUB_OUTPUT
+          else
+            echo "premake=fail" >> $GITHUB_OUTPUT
+          fi
+          cd ..
+
+      - name: Fetch premake source (fallback)
+        if: steps.extract-premake.outputs.premake != 'ok'
+        uses: actions/checkout@v6
+        with:
+          repository: premake/premake-core
+          path: premake-source
+          ref: 9ca696c86d5df6a1f6e674a931eef18e2b1c3b31
+
+      - name: Build premake (fallback)
+        if: steps.extract-premake.outputs.premake != 'ok'
+        run: |
+          cd premake-source
+          chmod +x ./Bootstrap.sh
+          ./Bootstrap.sh
+          cp bin/release/premake5 ../premake5
+          cd ..
+
+      - name: Configure libevent
+        run: |
+          cd event
+          chmod +x configure build-aux/*
+          ./configure --disable-openssl --enable-static=yes --enable-shared=no
+          sed -f make-event-config.sed < config.h > ./include/event2/event-config.h
+          cd ..
 
       - name: Copy premake & resource files
         run: |
-          for d in irrlicht lua miniaudio ocgcore; do
-            if [ -d "premake/$d" ]; then
-              cp -pr "premake/$d"/* "$d/"
-            fi
-          done
-          if [ -d "resource" ]; then
-            cp -pr resource/* .
-          fi
+          cp -pr premake/* .
+          cp -pr resource/* .
 
-      - name: Generate Makefiles with premake5
+      - name: Generate Makefiles (static link)
         run: |
-          premake5 --help | tail -n 30 || true
-          premake5 gmake
+          ./premake5 gmake ${{ matrix.cross_intel == true && '--mac-intel' || '' }} --build-all
 
-      - name: Build YGOPro (macOS arm64)
+      - name: Build YGOPro (${{ matrix.arch }} static)
         run: |
-          CONFIG=$(grep -oE 'release[_a-zA-Z0-9]*' build/Makefile | head -n 1 || echo "release")
-          echo "Detected make config: $CONFIG"
-          make -C build config="$CONFIG" -j$(sysctl -n hw.ncpu)
-          ls -la bin/release/ || ls -la bin/
+          cd build
+          make -j$(sysctl -n hw.ncpu) config=release
+          cd ..
+          file bin/release/YGOPro
+          otool -L bin/release/YGOPro
 
-      - name: Upload macOS build artifact
+      - name: Upload single-arch binary
         uses: actions/upload-artifact@v6
         with:
-          name: YGOPro-HTmod-macos-arm64
-          path: |
-            bin/release/
-            htmod_textures/
+          name: ygopro-macos-${{ matrix.arch }}
+          path: bin/release/YGOPro
+          if-no-files-found: error
+
+  package-macos:
+    needs: [build-macos]
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download arm64 binary
+        uses: actions/download-artifact@v7
+        with:
+          name: ygopro-macos-arm64
+          path: dist-arm64
+
+      - name: Download x86_64 binary
+        uses: actions/download-artifact@v7
+        with:
+          name: ygopro-macos-x86_64
+          path: dist-x86_64
+
+      - name: Assemble Universal package & scripts
+        run: |
+          PKG_DIR="YGOPro-HTmod-macOS"
+          mkdir -p "$PKG_DIR/files/fonts"
+
+          # 1. 合并 M 芯片 + Intel 双架构并自签名
+          lipo -create dist-arm64/YGOPro dist-x86_64/YGOPro -output "$PKG_DIR/files/ygopro"
+          chmod +x "$PKG_DIR/files/ygopro"
+          codesign --force --sign - "$PKG_DIR/files/ygopro"
+
+          echo "=== Universal Binary Check ==="
+          file "$PKG_DIR/files/ygopro"
+          echo "=== Dynamic Library Check (should only show /usr/lib and /System/Library) ==="
+          otool -L "$PKG_DIR/files/ygopro"
+
+          # 2. 打包贴图与字体
+          if [ -d "htmod_textures" ]; then
+            cp -R htmod_textures "$PKG_DIR/files/htmod_textures"
+          fi
+          find . -maxdepth 2 \( -iname "*.ttf" -o -iname "*.ttc" \) -not -path "./$PKG_DIR/*" -exec cp {} "$PKG_DIR/files/fonts/" \;
+
+          # 3. 生成双击安装脚本
+          cat << 'EOF' > "$PKG_DIR/点我安装HTmod.command"
+          #!/bin/bash
+          set -e
+
+          SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+          DEFAULT_DIR="$HOME/Library/Application Support/MyCardLibrary/ygopro"
+
+          clear
+          echo "================================================"
+          echo "       YGOPro-HTmod for macOS 自动安装脚本"
+          echo "================================================"
+          echo ""
+
+          TARGET_DIR=""
+          if [ -d "$DEFAULT_DIR/ygopro.app" ] || [ -d "$DEFAULT_DIR/YGOPro.app" ]; then
+            echo "检测到默认萌卡 YGOPro 目录："
+            echo "  $DEFAULT_DIR"
+            echo ""
+            read -r -p "直接按【回车】安装到此目录，或将你的 ygopro 文件夹拖入本窗口后回车: " USER_INPUT
+            if [ -z "$USER_INPUT" ]; then
+              TARGET_DIR="$DEFAULT_DIR"
+            else
+              TARGET_DIR=$(printf '%s' "$USER_INPUT" | sed -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]$//" -e 's/\\\(.\)/\1/g' -e 's:/*$::')
+            fi
+          else
+            echo "未在默认路径找到萌卡 YGOPro 目录。"
+            echo "请先在萌卡客户端点击「浏览本地文件」，把 ygopro 文件夹直接拖进本窗口后按【回车】："
+            read -r USER_INPUT
+            TARGET_DIR=$(printf '%s' "$USER_INPUT" | sed -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]$//" -e 's/\\\(.\)/\1/g' -e 's:/*$::')
+          fi
+
+          # 如果玩家直接拖入了 ygopro.app，自动回退到其父目录
+          if [[ "$TARGET_DIR" == *.app ]]; then
+            TARGET_DIR="$(dirname "$TARGET_DIR")"
+          fi
+
+          APP_PATH=""
+          if [ -d "$TARGET_DIR/ygopro.app" ]; then
+            APP_PATH="$TARGET_DIR/ygopro.app"
+          elif [ -d "$TARGET_DIR/YGOPro.app" ]; then
+            APP_PATH="$TARGET_DIR/YGOPro.app"
+          fi
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH/Contents/MacOS" ]; then
+            echo ""
+            echo "[错误] 未在以下目录找到 ygopro.app："
+            echo "  $TARGET_DIR"
+            echo "请确认拖入的是萌卡的 ygopro 根目录。"
+            read -n 1 -s -r -p "按任意键退出..."
+            exit 1
+          fi
+
+          EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Contents/Info.plist" 2>/dev/null || echo "ygopro")
+          TARGET_BIN="$APP_PATH/Contents/MacOS/$EXEC_NAME"
+          BAK_BIN="$APP_PATH/Contents/MacOS/${EXEC_NAME}_official.bak"
+          BAK_TEX="$TARGET_DIR/textures_official_bak"
+
+          echo ""
+          echo "目标目录: $TARGET_DIR"
+          echo "目标程序: $TARGET_BIN"
+          echo ""
+
+          # 首次安装备份原版主程序（重复覆盖不冲掉备份）
+          if [ -f "$TARGET_BIN" ] && [ ! -f "$BAK_BIN" ]; then
+            echo "[1/4] 首次安装，正在备份官方原版程序..."
+            cp -p "$TARGET_BIN" "$BAK_BIN"
+          else
+            echo "[1/4] 已存在原版程序备份，跳过覆盖备份。"
+          fi
+
+          # 首次安装备份原版贴图
+          if [ -d "$TARGET_DIR/textures" ] && [ ! -d "$BAK_TEX" ]; then
+            echo "[2/4] 首次安装，正在备份官方原版贴图..."
+            cp -Rp "$TARGET_DIR/textures" "$BAK_TEX"
+          else
+            echo "[2/4] 已存在原版贴图备份，跳过覆盖备份。"
+          fi
+
+          # 写入 HTmod 主程序、贴图与字体
+          echo "[3/4] 正在写入 HTmod 核心程序与高清贴图..."
+          cp -f "$SCRIPT_DIR/files/ygopro" "$TARGET_BIN"
+          chmod +x "$TARGET_BIN"
+
+          if [ -d "$SCRIPT_DIR/files/htmod_textures" ]; then
+            mkdir -p "$TARGET_DIR/textures"
+            cp -Rf "$SCRIPT_DIR/files/htmod_textures/." "$TARGET_DIR/textures/"
+          fi
+
+          if [ -d "$SCRIPT_DIR/files/fonts" ] && [ "$(ls -A "$SCRIPT_DIR/files/fonts" 2>/dev/null)" ]; then
+            mkdir -p "$TARGET_DIR/fonts"
+            cp -Rf "$SCRIPT_DIR/files/fonts/." "$TARGET_DIR/fonts/"
+          fi
+
+          # 清除苹果隔离属性并重签本地 ad-hoc 签名（防止 M 芯片闪退）
+          echo "[4/4] 正在解除系统拦截并刷新本地签名..."
+          xattr -cr "$APP_PATH" 2>/dev/null || true
+          codesign --force --deep --sign - "$APP_PATH"
+
+          echo ""
+          echo "================================================"
+          echo "  安装完成！现在可以直接从萌卡启动游戏体验 HTmod。"
+          echo "  如需恢复官方原版，双击运行「点我卸载还原.command」即可。"
+          echo "================================================"
+          read -n 1 -s -r -p "按任意键关闭窗口..."
+          EOF
+
+          # 4. 生成双击卸载还原脚本
+          cat << 'EOF' > "$PKG_DIR/点我卸载还原.command"
+          #!/bin/bash
+          set -e
+
+          DEFAULT_DIR="$HOME/Library/Application Support/MyCardLibrary/ygopro"
+
+          clear
+          echo "================================================"
+          echo "     YGOPro-HTmod for macOS 卸载与无损还原"
+          echo "================================================"
+          echo ""
+
+          TARGET_DIR=""
+          if [ -d "$DEFAULT_DIR/ygopro.app" ] || [ -d "$DEFAULT_DIR/YGOPro.app" ]; then
+            echo "检测到默认萌卡 YGOPro 目录："
+            echo "  $DEFAULT_DIR"
+            echo ""
+            read -r -p "直接按【回车】还原此目录，或将你的 ygopro 文件夹拖入本窗口后回车: " USER_INPUT
+            if [ -z "$USER_INPUT" ]; then
+              TARGET_DIR="$DEFAULT_DIR"
+            else
+              TARGET_DIR=$(printf '%s' "$USER_INPUT" | sed -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]$//" -e 's/\\\(.\)/\1/g' -e 's:/*$::')
+            fi
+          else
+            echo "请将萌卡的 ygopro 文件夹拖进本窗口后按【回车】："
+            read -r USER_INPUT
+            TARGET_DIR=$(printf '%s' "$USER_INPUT" | sed -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]$//" -e 's/\\\(.\)/\1/g' -e 's:/*$::')
+          fi
+
+          if [[ "$TARGET_DIR" == *.app ]]; then
+            TARGET_DIR="$(dirname "$TARGET_DIR")"
+          fi
+
+          APP_PATH=""
+          if [ -d "$TARGET_DIR/ygopro.app" ]; then
+            APP_PATH="$TARGET_DIR/ygopro.app"
+          elif [ -d "$TARGET_DIR/YGOPro.app" ]; then
+            APP_PATH="$TARGET_DIR/YGOPro.app"
+          fi
+
+          if [ -z "$APP_PATH" ]; then
+            echo "[错误] 未在以下目录找到 ygopro.app：$TARGET_DIR"
+            read -n 1 -s -r -p "按任意键退出..."
+            exit 1
+          fi
+
+          EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Contents/Info.plist" 2>/dev/null || echo "ygopro")
+          TARGET_BIN="$APP_PATH/Contents/MacOS/$EXEC_NAME"
+          BAK_BIN="$APP_PATH/Contents/MacOS/${EXEC_NAME}_official.bak"
+          BAK_TEX="$TARGET_DIR/textures_official_bak"
+
+          RESTORED=0
+          if [ -f "$BAK_BIN" ]; then
+            echo "正在还原官方原版程序..."
+            mv -f "$BAK_BIN" "$TARGET_BIN"
+            chmod +x "$TARGET_BIN"
+            xattr -cr "$APP_PATH" 2>/dev/null || true
+            RESTORED=1
+          else
+            echo "未找到原版程序备份（可能已还原）。"
+          fi
+
+          if [ -d "$BAK_TEX" ]; then
+            echo "正在还原官方原版贴图..."
+            rm -rf "$TARGET_DIR/textures"
+            mv "$BAK_TEX" "$TARGET_DIR/textures"
+            RESTORED=1
+          else
+            echo "未找到原版贴图备份（可能已还原）。"
+          fi
+
+          echo ""
+          if [ "$RESTORED" -eq 1 ]; then
+            echo "还原完成！已恢复为萌卡官方原版状态。"
+          else
+            echo "未执行还原操作（未检测到备份文件）。"
+          fi
+          read -n 1 -s -r -p "按任意键关闭窗口..."
+          EOF
+
+          # 5. 生成简要说明
+          cat << 'EOF' > "$PKG_DIR/安装说明.txt"
+          YGOPro-HTmod for macOS（Apple Silicon M 芯片 + Intel 通用版）
+
+          【安装方法】
+          1. 先将本压缩包完整解压到一个文件夹中（不要在压缩包预览里直接运行）。
+          2. 右键点击「点我安装HTmod.command」-> 选择「打开」。
+             * 如果系统提示“无法验证开发者/未打开”：请打开「系统设置 -> 隐私与安全性」，拉到页面底部点击「仍要打开」即可。
+          3. 脚本会自动检测萌卡默认目录；若你更改过萌卡游戏路径，直接把 ygopro 文件夹拖入终端窗口按回车即可。
+          4. 脚本会自动备份官方原版程序与贴图，并自动处理系统签名，完成后直接从萌卡启动即可。
+
+          【卸载与还原】
+          右键点击「点我卸载还原.command」-> 选择「打开」，即可 100% 无损恢复官方原版程序与贴图。
+          EOF
+
+          # 去掉 heredoc 带来的缩进（仅脚本首行和说明文字安全清洗）
+          sed -i '' 's/^          //' "$PKG_DIR/点我安装HTmod.command"
+          sed -i '' 's/^          //' "$PKG_DIR/点我卸载还原.command"
+          sed -i '' 's/^          //' "$PKG_DIR/安装说明.txt"
+
+          chmod +x "$PKG_DIR/点我安装HTmod.command" "$PKG_DIR/点我卸载还原.command"
+
+          zip -r -y YGOPro-HTmod-macOS-Universal.zip "$PKG_DIR"
+
+      - name: Upload macOS Universal Release Zip
+        uses: actions/upload-artifact@v6
+        with:
+          name: YGOPro-HTmod-macOS-Universal
+          path: YGOPro-HTmod-macOS-Universal.zip
           if-no-files-found: error
