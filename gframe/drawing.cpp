@@ -1794,7 +1794,7 @@ void Game::DrawSpec() {
 			}
 
 			int x = wChat->getRelativePosition().UpperLeftCorner.X;
-			int y = window_size.Height - 25;
+			int y = wChat->getRelativePosition().UpperLeftCorner.Y - 2;
 			int maxwidth = 705 * xScale;
 			if(is_building) {
 				x = 810 * xScale;
