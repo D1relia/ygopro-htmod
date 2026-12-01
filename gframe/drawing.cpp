@@ -888,10 +888,10 @@ void Game::DrawMisc() {
 			it.setTranslation(numPos);
 			matManager.mTRTexture.setTexture(0, imageManager.tNumber);
 			matManager.mTRTexture.AmbientColor = numCol;
-			matManager.vChainNum[0].TCoords = irr::core::vector2df(0.19375f * (i % 5), 0.2421875f * (i / 5));
-			matManager.vChainNum[1].TCoords = irr::core::vector2df(0.19375f * (i % 5 + 1), 0.2421875f * (i / 5));
-			matManager.vChainNum[2].TCoords = irr::core::vector2df(0.19375f * (i % 5), 0.2421875f * (i / 5 + 1));
-			matManager.vChainNum[3].TCoords = irr::core::vector2df(0.19375f * (i % 5 + 1), 0.2421875f * (i / 5 + 1));
+			matManager.vChainNum[0].TCoords = irr::core::vector2df(0.2f * (i % 5), 0.25f * (i / 5));
+			matManager.vChainNum[1].TCoords = irr::core::vector2df(0.2f * (i % 5 + 1), 0.25f * (i / 5));
+			matManager.vChainNum[2].TCoords = irr::core::vector2df(0.2f * (i % 5), 0.25f * (i / 5 + 1));
+			matManager.vChainNum[3].TCoords = irr::core::vector2df(0.2f * (i % 5 + 1), 0.25f * (i / 5 + 1));
 			driver->setMaterial(matManager.mTRTexture);
 			driver->setTransform(irr::video::ETS_WORLD, it);
 			driver->drawVertexPrimitiveList(matManager.vChainNum, 4, matManager.iRectangle, 2);
