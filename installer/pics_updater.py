@@ -20,6 +20,7 @@ import zipfile
 
 import requests
 from PIL import Image
+from pathlib import Path
 
 # ==================== 可按需调整的参数 ====================
 CDN_BASE = "https://cdn.233.momobako.com/ygoimg"
@@ -54,10 +55,23 @@ MAX_WIDTH = 400          # 输出 JPG 最大宽度（0 为保留原尺寸）
 JPG_QUALITY = 85         # JPG 压缩质量
 # ========================================================
 
-if getattr(sys, "frozen", False):
-    BASE_DIR = os.path.dirname(os.path.abspath(sys.executable))
-else:
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+def _resolve_base_dir() -> str:
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    else:
+        exe_dir = os.path.dirname(os.path.abspath(__file__))
+
+    cwd = os.getcwd()
+    if os.path.isfile(os.path.join(cwd, "cards.cdb")):
+        return cwd
+    if os.path.isfile(os.path.join(exe_dir, "cards.cdb")):
+        return exe_dir
+    parent_dir = os.path.dirname(exe_dir)
+    if os.path.isfile(os.path.join(parent_dir, "cards.cdb")):
+        return parent_dir
+    return exe_dir
+
+BASE_DIR = _resolve_base_dir()
 
 EXPANSIONS_DIR = os.path.join(BASE_DIR, "expansions")
 LOOSE_PICS_DIR = os.path.join(EXPANSIONS_DIR, "pics")
@@ -183,7 +197,8 @@ def read_cdb_file(cdb_path: str) -> tuple[set[int], dict[int, set[str]]]:
     names: dict[int, set[str]] = {}
     conn = None
     try:
-        conn = sqlite3.connect(f"file:{cdb_path}?mode=ro", uri=True)
+        uri_path = Path(cdb_path).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri_path, uri=True)
         cur = conn.cursor()
         try:
             cur.execute("SELECT id FROM datas WHERE id > 0")
