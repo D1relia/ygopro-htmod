@@ -3179,8 +3179,14 @@ void Game::OnResize() {
 void Game::ResizeChatInputWindow() {
 	irr::s32 x = wInfos->getRelativePosition().LowerRightCorner.X + 6;
 	if(is_building) x = 802 * xScale;
-	wChat->setRelativePosition(irr::core::recti(x, window_size.Height - 25, window_size.Width, window_size.Height));
-	ebChatInput->setRelativePosition(irr::core::recti(3, 2, window_size.Width - wChat->getRelativePosition().UpperLeftCorner.X - 6, 22));
+
+	irr::s32 fontH = guiFont ? (irr::s32)guiFont->getDimension(L"测").Height : 16;
+	irr::s32 editH = fontH + 8; // 文字高度 + 上下各 4px 内边距
+	if(editH < 20) editH = 20;
+	irr::s32 chatH = editH + 6; // 外层窗口高度（上下各留 3px）
+
+	wChat->setRelativePosition(irr::core::recti(x, window_size.Height - chatH, window_size.Width, window_size.Height));
+	ebChatInput->setRelativePosition(irr::core::recti(3, 3, window_size.Width - x - 6, 3 + editH));
 }
 void Game::ResizeCmdMenu() {
 	irr::s32 width = GetPopupMenuButtonWidth();
