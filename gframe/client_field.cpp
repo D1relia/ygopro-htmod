@@ -900,11 +900,12 @@ case 0:
 				t->X = 6.25f - (5.5f - 0.8f * count) / 2 - sequence * 0.8f + handShiftX;
 			else
 				t->X = 5.9f - sequence * 4.0f / (count - 1) + handShiftX;
+			const float oppHandBaseY = -3.45f;
 			if (pcard->is_hovered) {
-				t->Y = -3.4f - hover_dy;
+				t->Y = oppHandBaseY - hover_dy;
 				t->Z = 0.5f + hover_dz - 0.001f * sequence;
 			} else {
-				t->Y = -3.4f;
+				t->Y = oppHandBaseY;
 				t->Z = 0.5f - 0.001f * sequence;
 			}
 			if (pcard->code == 0) {
