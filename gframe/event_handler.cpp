@@ -2165,7 +2165,7 @@ void ClientField::GetHoverField(int x, int y) {
 			irr::core::matrix4 restMat = pcard->mTransform;
 			restMat.setTranslation(irr::core::vector3df(
 				pcard->curPos.X,
-				p == 0 ? 3.90f : -3.4f,
+				p == 0 ? 3.9f : -3.45f,
 				0.5f + (p == 0 ? 0.001f : -0.001f) * idx));
 			expandByMat(restMat);
 		}
