@@ -877,11 +877,12 @@ case 0:
 				t->X = (5.5f - 0.8f * count) / 2 + 1.55f + sequence * 0.8f + handShiftX;
 			else
 				t->X = 1.9f + sequence * 4.0f / (count - 1) + handShiftX;
+			const float handBaseY = 3.80f;
 			if (pcard->is_hovered) {
-				t->Y = 4.0f - hover_dy;
+				t->Y = handBaseY - hover_dy;
 				t->Z = 0.5f + hover_dz + 0.001f * sequence;
 			} else {
-				t->Y = 4.0f;
+				t->Y = handBaseY;
 				t->Z = 0.5f + 0.001f * sequence;
 			}
 			if(pcard->code) {
@@ -914,41 +915,6 @@ case 0:
 				r->X = -hand_angle;
 				r->Y = 0;
 				r->Z = 0;
-			}
-		}
-		break;
-	}
-	case LOCATION_MZONE: {
-		t->X = (matManager.vFieldMzone[controler][sequence][0].Pos.X + matManager.vFieldMzone[controler][sequence][1].Pos.X) / 2;
-		t->Y = (matManager.vFieldMzone[controler][sequence][0].Pos.Y + matManager.vFieldMzone[controler][sequence][2].Pos.Y) / 2;
-		t->Z = mzone_buttom;
-		if (controler == 0) {
-			if (pcard->position & POS_DEFENSE) {
-				r->X = 0.0f;
-				r->Z = -3.1415926f / 2.0f;
-				if (pcard->position & POS_FACEDOWN)
-					r->Y = 3.1415926f + 0.001f;
-				else r->Y = 0.0f;
-			} else {
-				r->X = 0.0f;
-				r->Z = 0.0f;
-				if (pcard->position & POS_FACEDOWN)
-					r->Y = 3.1415926f;
-				else r->Y = 0.0f;
-			}
-		} else {
-			if (pcard->position & POS_DEFENSE) {
-				r->X = 0.0f;
-				r->Z = 3.1415926f / 2.0f;
-				if (pcard->position & POS_FACEDOWN)
-					r->Y = 3.1415926f + 0.001f;
-				else r->Y = 0.0f;
-			} else {
-				r->X = 0.0f;
-				r->Z = 3.1415926f;
-				if (pcard->position & POS_FACEDOWN)
-					r->Y = 3.1415926f;
-				else r->Y = 0.0f;
 			}
 		}
 		break;
