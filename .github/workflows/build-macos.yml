@@ -1,4 +1,4 @@
-name: Build macOS Universal (Static)
+name: Build macOS Universal (Static + Updaters)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -355,8 +355,65 @@ jobs:
           path: bin/release/YGOPro
           if-no-files-found: error
 
+  build-python-tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: macos-latest
+          - arch: x86_64
+            os: macos-15-intel
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build SC_Updater & Pics_Updater (${{ matrix.arch }})
+        run: |
+          python -m pip install --upgrade pip pyinstaller requests pillow certifi
+          mkdir -p dist-tools
+
+          cat << 'PYHOOK' > rthook_ssl.py
+          import os
+          import certifi
+          os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+          PYHOOK
+          sed -i '' 's/^          //' rthook_ssl.py
+
+          if [ -f "installer/sc_updater.py" ]; then
+            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
+              --distpath dist-tools --name SC_Updater installer/sc_updater.py
+            codesign --force --sign - dist-tools/SC_Updater
+          fi
+
+          if [ -f "installer/pics_updater.py" ]; then
+            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
+              --distpath dist-tools --name Pics_Updater installer/pics_updater.py
+            codesign --force --sign - dist-tools/Pics_Updater
+          fi
+
+          ls -la dist-tools/
+          file dist-tools/* || true
+
+      - name: Upload Python tools (${{ matrix.arch }})
+        uses: actions/upload-artifact@v6
+        with:
+          name: ygopro-macos-tools-${{ matrix.arch }}
+          path: dist-tools/
+          if-no-files-found: warn
+
   package-macos:
-    needs: [build-macos]
+    needs: [build-macos, build-python-tools]
     runs-on: macos-latest
 
     steps:
@@ -377,10 +434,24 @@ jobs:
           name: ygopro-macos-x86_64
           path: dist-x86_64
 
+      - name: Download arm64 Python tools
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: ygopro-macos-tools-arm64
+          path: dist-tools-arm64
+
+      - name: Download x86_64 Python tools
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: ygopro-macos-tools-x86_64
+          path: dist-tools-x86_64
+
       - name: Assemble Universal package & scripts
         run: |
           PKG_DIR="YGOPro-HTmod-macOS"
-          mkdir -p "$PKG_DIR/files/fonts"
+          mkdir -p "$PKG_DIR/files/fonts" "$PKG_DIR/files/tools/arm64" "$PKG_DIR/files/tools/x86_64"
 
           # 1. 合并 M 芯片 + Intel 双架构并自签名
           lipo -create dist-arm64/YGOPro dist-x86_64/YGOPro -output "$PKG_DIR/files/ygopro"
@@ -392,24 +463,40 @@ jobs:
           echo "=== Dynamic Library Check (should only show /usr/lib and /System/Library) ==="
           otool -L "$PKG_DIR/files/ygopro"
 
-          # 2. 打包贴图与字体
+          # 2. 打包贴图、字体与双架构工具
           if [ -d "htmod_textures" ]; then
             cp -R htmod_textures "$PKG_DIR/files/htmod_textures"
           fi
-          find . -maxdepth 2 \( -iname "*.ttf" -o -iname "*.ttc" \) -not -path "./$PKG_DIR/*" -exec cp {} "$PKG_DIR/files/fonts/" \;
 
-          # 3. 生成双击安装脚本
-          cat << 'EOF' > "$PKG_DIR/点我安装HTmod.command"
+          if [ -f "installer/fonts/MiSans-Medium.ttf" ]; then
+            cp "installer/fonts/MiSans-Medium.ttf" "$PKG_DIR/files/fonts/"
+          fi
+          find . -maxdepth 3 \( -iname "*.ttf" -o -iname "*.ttc" \) -not -path "./$PKG_DIR/*" -exec cp -n {} "$PKG_DIR/files/fonts/" \; || true
+
+          if [ -d "dist-tools-arm64" ]; then
+            cp -f dist-tools-arm64/* "$PKG_DIR/files/tools/arm64/" 2>/dev/null || true
+          fi
+          if [ -d "dist-tools-x86_64" ]; then
+            cp -f dist-tools-x86_64/* "$PKG_DIR/files/tools/x86_64/" 2>/dev/null || true
+          fi
+
+          # 3. 下载 cards.zip 离线桥接包（与 Windows 版一致）
+          curl -fL --max-time 60 "https://ygocdb.com/api/v0/cards.zip" -o "$PKG_DIR/files/cards.zip" || echo "Warning: cards.zip download skipped"
+
+          # 4. 生成双击安装脚本（含核心安装 + 简中译名 / 高清卡图选项）
+          cat << 'INSTALL_EOF' > "$PKG_DIR/点我安装HTmod.command"
           #!/bin/bash
           set -e
 
           SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
           DEFAULT_DIR="$HOME/Library/Application Support/MyCardLibrary/ygopro"
+          ARCH="$(uname -m)"
 
           clear
-          echo "================================================"
-          echo "       YGOPro-HTmod for macOS 自动安装脚本"
-          echo "================================================"
+          echo "========================================================"
+          echo "          YGOPro-HTmod for macOS 自动安装脚本"
+          echo "========================================================"
+          echo "当前系统架构: $ARCH"
           echo ""
 
           TARGET_DIR=""
@@ -430,7 +517,6 @@ jobs:
             TARGET_DIR=$(printf '%s' "$USER_INPUT" | sed -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]$//" -e 's/\\\(.\)/\1/g' -e 's:/*$::')
           fi
 
-          # 如果玩家直接拖入了 ygopro.app，自动回退到其父目录
           if [[ "$TARGET_DIR" == *.app ]]; then
             TARGET_DIR="$(dirname "$TARGET_DIR")"
           fi
@@ -461,24 +547,24 @@ jobs:
           echo "目标程序: $TARGET_BIN"
           echo ""
 
-          # 首次安装备份原版主程序（重复覆盖不冲掉备份）
+          # [1/5] 首次安装备份原版主程序
           if [ -f "$TARGET_BIN" ] && [ ! -f "$BAK_BIN" ]; then
-            echo "[1/4] 首次安装，正在备份官方原版程序..."
+            echo "[1/5] 首次安装，正在备份官方原版程序..."
             cp -p "$TARGET_BIN" "$BAK_BIN"
           else
-            echo "[1/4] 已存在原版程序备份，跳过覆盖备份。"
+            echo "[1/5] 已存在原版程序备份，跳过覆盖备份。"
           fi
 
-          # 首次安装备份原版贴图
+          # [2/5] 首次安装备份原版贴图
           if [ -d "$TARGET_DIR/textures" ] && [ ! -d "$BAK_TEX" ]; then
-            echo "[2/4] 首次安装，正在备份官方原版贴图..."
+            echo "[2/5] 首次安装，正在备份官方原版贴图..."
             cp -Rp "$TARGET_DIR/textures" "$BAK_TEX"
           else
-            echo "[2/4] 已存在原版贴图备份，跳过覆盖备份。"
+            echo "[2/5] 已存在原版贴图备份，跳过覆盖备份。"
           fi
 
-          # 写入 HTmod 主程序、贴图与字体
-          echo "[3/4] 正在写入 HTmod 核心程序与高清贴图..."
+          # [3/5] 写入 HTmod 主程序、贴图、字体与离线数据包
+          echo "[3/5] 正在写入 HTmod 核心程序、高清贴图与字体..."
           cp -f "$SCRIPT_DIR/files/ygopro" "$TARGET_BIN"
           chmod +x "$TARGET_BIN"
 
@@ -492,30 +578,122 @@ jobs:
             cp -Rf "$SCRIPT_DIR/files/fonts/." "$TARGET_DIR/fonts/"
           fi
 
-          # 清除苹果隔离属性并重签本地 ad-hoc 签名（防止 M 芯片闪退）
-          echo "[4/4] 正在解除系统拦截并刷新本地签名..."
+          if [ -f "$SCRIPT_DIR/files/cards.zip" ]; then
+            mkdir -p "$TARGET_DIR/expansions"
+            cp -f "$SCRIPT_DIR/files/cards.zip" "$TARGET_DIR/expansions/cards.zip"
+          fi
+
+          # [4/5] 解除系统拦截并刷新本地签名
+          echo "[4/5] 正在解除系统拦截并刷新本地签名..."
           xattr -cr "$APP_PATH" 2>/dev/null || true
           codesign --force --deep --sign - "$APP_PATH"
 
-          echo ""
-          echo "================================================"
-          echo "  安装完成！现在可以直接从萌卡启动游戏体验 HTmod。"
-          echo "  如需恢复官方原版，双击运行「点我卸载还原.command」即可。"
-          echo "================================================"
-          read -n 1 -s -r -p "按任意键关闭窗口..."
-          EOF
+          # [5/5] 按芯片架构部署更新工具，并在游戏目录生成快捷更新脚本
+          echo "[5/5] 正在部署简中译名与高清卡图更新工具..."
+          TOOLS_SRC="$SCRIPT_DIR/files/tools/$ARCH"
+          if [ ! -d "$TOOLS_SRC" ] || [ -z "$(ls -A "$TOOLS_SRC" 2>/dev/null)" ]; then
+            TOOLS_SRC="$SCRIPT_DIR/files/tools/x86_64"
+          fi
 
-          # 4. 生成双击卸载还原脚本
-          cat << 'EOF' > "$PKG_DIR/点我卸载还原.command"
+          TOOLS_DEST="$TARGET_DIR/.htmod_tools"
+          mkdir -p "$TOOLS_DEST"
+
+          if [ -f "$TOOLS_SRC/SC_Updater" ]; then
+            cp -f "$TOOLS_SRC/SC_Updater" "$TOOLS_DEST/SC_Updater"
+            chmod +x "$TOOLS_DEST/SC_Updater"
+            xattr -cr "$TOOLS_DEST/SC_Updater" 2>/dev/null || true
+            codesign --force --sign - "$TOOLS_DEST/SC_Updater" 2>/dev/null || true
+
+            cat << 'SC_CMD_EOF' > "$TARGET_DIR/更新简中官方译名.command"
+          #!/bin/bash
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          cd "$DIR"
+          echo "=== 正在运行简体中文官方译名更新器 ==="
+          "$DIR/.htmod_tools/SC_Updater"
+          echo ""
+          read -n 1 -s -r -p "按任意键关闭窗口..."
+          SC_CMD_EOF
+            chmod +x "$TARGET_DIR/更新简中官方译名.command"
+          fi
+
+          if [ -f "$TOOLS_SRC/Pics_Updater" ]; then
+            cp -f "$TOOLS_SRC/Pics_Updater" "$TOOLS_DEST/Pics_Updater"
+            chmod +x "$TOOLS_DEST/Pics_Updater"
+            xattr -cr "$TOOLS_DEST/Pics_Updater" 2>/dev/null || true
+            codesign --force --sign - "$TOOLS_DEST/Pics_Updater" 2>/dev/null || true
+
+            cat << 'PICS_CMD_EOF' > "$TARGET_DIR/更新卡图.command"
+          #!/bin/bash
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          cd "$DIR"
+          echo "============================================"
+          echo "       YGOPro-HTmod 高清卡图同步工具"
+          echo "============================================"
+          echo "  [1] 同步日文 OCG 高清卡图 (--lang jp)"
+          echo "  [2] 同步简体中文官方高清卡图 (--lang sc)"
+          echo ""
+          read -r -p "请输入数字 1 或 2 后按回车: " CHOICE
+          if [ "$CHOICE" = "1" ]; then
+            "$DIR/.htmod_tools/Pics_Updater" --lang jp
+          elif [ "$CHOICE" = "2" ]; then
+            "$DIR/.htmod_tools/Pics_Updater" --lang sc
+          else
+            echo "已取消。"
+          fi
+          echo ""
+          read -n 1 -s -r -p "按任意键关闭窗口..."
+          PICS_CMD_EOF
+            chmod +x "$TARGET_DIR/更新卡图.command"
+          fi
+
+          echo ""
+          echo "========================================================"
+          echo "  HTmod 核心与高清贴图已安装完成！接下来为可选项："
+          echo "========================================================"
+
+          # 可选项 1：简中官方译名
+          if [ -x "$TOOLS_DEST/SC_Updater" ]; then
+            echo ""
+            read -r -p "是否立即联网生成【简体中文官方译名补丁】？[Y/n，默认 Y]: " RUN_SC
+            if [ -z "$RUN_SC" ] || [[ "$RUN_SC" =~ ^[Yy]$ ]]; then
+              (cd "$TARGET_DIR" && "$TOOLS_DEST/SC_Updater") || echo "[提示] 简中译名更新未完成，不影响本体使用，可稍后双击游戏目录内的「更新简中官方译名.command」重试。"
+            fi
+          fi
+
+          # 可选项 2：高清卡图
+          if [ -x "$TOOLS_DEST/Pics_Updater" ]; then
+            echo ""
+            echo "是否立即联网同步【高清卡图】？"
+            echo "  [0] 暂不同步（默认）"
+            echo "  [1] 同步日文 OCG 高清卡图"
+            echo "  [2] 同步简体中文官方高清卡图"
+            read -r -p "请输入选项 [0/1/2]: " RUN_PICS
+            if [ "$RUN_PICS" = "1" ]; then
+              (cd "$TARGET_DIR" && "$TOOLS_DEST/Pics_Updater" --lang jp) || echo "[提示] 卡图同步未完成，可稍后双击游戏目录内的「更新卡图.command」继续。"
+            elif [ "$RUN_PICS" = "2" ]; then
+              (cd "$TARGET_DIR" && "$TOOLS_DEST/Pics_Updater" --lang sc) || echo "[提示] 卡图同步未完成，可稍后双击游戏目录内的「更新卡图.command」继续。"
+            fi
+          fi
+
+          echo ""
+          echo "========================================================"
+          echo "  全部流程已完成！现在可以直接从萌卡启动游戏体验 HTmod。"
+          echo "  日后增量更新译名/卡图，直接运行 ygopro 目录下的对应脚本即可。"
+          echo "========================================================"
+          read -n 1 -s -r -p "按任意键关闭窗口..."
+          INSTALL_EOF
+
+          # 5. 生成双击卸载还原脚本
+          cat << 'UNINSTALL_EOF' > "$PKG_DIR/点我卸载还原.command"
           #!/bin/bash
           set -e
 
           DEFAULT_DIR="$HOME/Library/Application Support/MyCardLibrary/ygopro"
 
           clear
-          echo "================================================"
-          echo "     YGOPro-HTmod for macOS 卸载与无损还原"
-          echo "================================================"
+          echo "========================================================"
+          echo "       YGOPro-HTmod for macOS 卸载与无损还原"
+          echo "========================================================"
           echo ""
 
           TARGET_DIR=""
@@ -577,31 +755,49 @@ jobs:
             echo "未找到原版贴图备份（可能已还原）。"
           fi
 
+          # 清理 HTmod 工具脚本
+          rm -rf "$TARGET_DIR/.htmod_tools" "$TARGET_DIR/更新简中官方译名.command" "$TARGET_DIR/更新卡图.command"
+
+          # 可选清理简中译名扩展补丁
+          if [ -f "$TARGET_DIR/expansions/sc_official.cdb" ] || [ -f "$TARGET_DIR/expansions/strings.conf" ]; then
+            echo ""
+            read -r -p "是否同时移除简中官方译名补丁（expansions/sc_official.cdb 与 strings.conf）？[y/N]: " DEL_SC
+            if [[ "$DEL_SC" =~ ^[Yy]$ ]]; then
+              rm -f "$TARGET_DIR/expansions/sc_official.cdb" "$TARGET_DIR/expansions/strings.conf"
+              echo "已移除简中官方译名补丁。"
+            fi
+          fi
+
           echo ""
           if [ "$RESTORED" -eq 1 ]; then
             echo "还原完成！已恢复为萌卡官方原版状态。"
           else
-            echo "未执行还原操作（未检测到备份文件）。"
+            echo "清理完成（未检测到原版程序/贴图备份）。"
           fi
           read -n 1 -s -r -p "按任意键关闭窗口..."
-          EOF
+          UNINSTALL_EOF
 
-          # 5. 生成简要说明
-          cat << 'EOF' > "$PKG_DIR/安装说明.txt"
+          # 6. 生成简要说明
+          cat << 'README_EOF' > "$PKG_DIR/安装说明.txt"
           YGOPro-HTmod for macOS（Apple Silicon M 芯片 + Intel 通用版）
 
           【安装方法】
           1. 先将本压缩包完整解压到一个文件夹中（不要在压缩包预览里直接运行）。
           2. 右键点击「点我安装HTmod.command」-> 选择「打开」。
              * 如果系统提示“无法验证开发者/未打开”：请打开「系统设置 -> 隐私与安全性」，拉到页面底部点击「仍要打开」即可。
-          3. 脚本会自动检测萌卡默认目录；若你更改过萌卡游戏路径，直接把 ygopro 文件夹拖入终端窗口按回车即可。
-          4. 脚本会自动备份官方原版程序与贴图，并自动处理系统签名，完成后直接从萌卡启动即可。
+          3. 脚本会自动检测萌卡默认目录；若你更改过路径，把 ygopro 文件夹拖入终端窗口按回车即可。
+          4. 核心程序与高清贴图装完后，可按提示直接选择是否同步【简中官方译名】与【OCG/简中高清卡图】。
+
+          【日后增量更新】
+          安装完成后，游戏目录（ygopro 文件夹）内会生成：
+          - 「更新简中官方译名.command」：新卡表发布时双击一键同步官译
+          - 「更新卡图.command」：双击一键同步日文或简中高清卡图
 
           【卸载与还原】
-          右键点击「点我卸载还原.command」-> 选择「打开」，即可 100% 无损恢复官方原版程序与贴图。
-          EOF
+          右键点击「点我卸载还原.command」-> 选择「打开」，即可 100% 无损恢复官方原版。
+          README_EOF
 
-          # 去掉 heredoc 带来的缩进（仅脚本首行和说明文字安全清洗）
+          # 清洗 YAML heredoc 缩进
           sed -i '' 's/^          //' "$PKG_DIR/点我安装HTmod.command"
           sed -i '' 's/^          //' "$PKG_DIR/点我卸载还原.command"
           sed -i '' 's/^          //' "$PKG_DIR/安装说明.txt"
