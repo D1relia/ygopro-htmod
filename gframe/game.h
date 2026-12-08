@@ -235,6 +235,30 @@ public:
 	bool ShouldShowCardTextSearchLinks() const;
 	void CollectCardTextSearchSegments(std::vector<CardTextSearchSegment>& segments) const;
 	bool GetCardTextSearchTextAt(const irr::core::vector2di& point, std::wstring& text) const;
+
+	struct SetcodeDrawerTab {
+		uint32_t setcode{ 0 };
+		std::wstring title;
+	};
+	irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
+	bool setcode_drawer_open{ false };
+	bool setcode_drawer_dragging{ false };
+	irr::s32 setcode_drawer_scroll{ 0 };
+	irr::s32 setcode_drawer_hover{ -1 };
+	uint32_t setcode_drawer_selected{ 0 };
+	std::wstring setcode_drawer_title;
+	std::vector<SetcodeDrawerTab> setcode_drawer_tabs;
+	size_t setcode_drawer_tab_index{ 0 };
+	std::vector<uint32_t> setcode_drawer_cards;
+
+	irr::core::recti GetSetcodeDrawerRect() const;
+	void OpenSetcodeDrawerForCurrentCard();
+	void OpenSetcodeDrawerByText(const std::wstring& query);
+	void BuildSetcodeDrawerCards(uint32_t setcode);
+	void SwitchSetcodeDrawerTab();
+	void CloseSetcodeDrawer();
+	bool HandleSetcodeDrawerEvent(const irr::SEvent& event);
+	void DrawSetcodeDrawer();
 	void LoadExpansions(const char* expansions_path);
 	void LoadExpansionsAll();
 	std::vector<std::wstring> GetExpansionsList(const wchar_t * suffix = nullptr);
@@ -995,6 +1019,7 @@ extern Game* mainGame;
 #define BUTTON_CLEAR_LOG			350
 #define LISTBOX_LOG					351
 #define SCROLL_CARDTEXT				352
+#define BUTTON_SETCODE_DRAWER		353
 #define CHECKBOX_AUTO_SEARCH		360
 #define CHECKBOX_ENABLE_SOUND		361
 #define CHECKBOX_ENABLE_MUSIC		362
