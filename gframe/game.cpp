@@ -1507,8 +1507,10 @@ void Game::RefreshCardTextSearchLinks() {
 	std::wstring close_quote = dataManager.GetSysString(9);
 	TrimLineEnd(open_quote);
 	TrimLineEnd(close_quote);
-	if(open_quote.empty() || close_quote.empty() || open_quote == dataManager.unknown_string || close_quote == dataManager.unknown_string)
-		return;
+	if(open_quote.empty() || open_quote == dataManager.unknown_string)
+		open_quote = L"\u300c";
+	if(close_quote.empty() || close_quote == dataManager.unknown_string)
+		close_quote = L"\u300d";
 	std::wstring text = showingtext;
 	std::vector<size_t> quote_stack;
 	const bool same_quote = open_quote == close_quote;
@@ -3642,12 +3644,14 @@ irr::core::recti Game::GetSetcodeDrawerRect() const {
 	float uiScale = std::min(xScale, yScale);
 	irr::core::recti infoRect = wInfos ? wInfos->getAbsolutePosition() : irr::core::recti(0, 0, 300, 600);
 	irr::s32 left = infoRect.LowerRightCorner.X + std::max<irr::s32>(4, static_cast<irr::s32>(4 * uiScale + 0.5f));
-	irr::s32 top = std::max<irr::s32>(8, static_cast<irr::s32>(8 * yScale + 0.5f));
-	irr::s32 bottom = std::max<irr::s32>(top + 200, infoRect.LowerRightCorner.Y);
-	irr::s32 width = std::max<irr::s32>(220, static_cast<irr::s32>(225 * uiScale + 0.5f));
+	irr::s32 top = infoRect.UpperLeftCorner.Y + (wInfos ? wInfos->getTabHeight() : 28);
+	irr::s32 bottom = std::max<irr::s32>(top + 180, infoRect.LowerRightCorner.Y);
+	irr::s32 targetRight = static_cast<irr::s32>(486 * xScale + 0.5f);
 	irr::s32 maxRight = static_cast<irr::s32>(window_size.Width) - 8;
+	irr::s32 right = std::min(targetRight, maxRight);
+	irr::s32 width = std::max<irr::s32>(165, right - left);
 	if(left + width > maxRight)
-		width = std::max<irr::s32>(180, maxRight - left);
+		width = std::max<irr::s32>(150, maxRight - left);
 	return irr::core::recti(left, top, left + width, bottom);
 }
 
@@ -3796,17 +3800,25 @@ void Game::OpenSetcodeDrawerByText(const std::wstring& query) {
 	}
 }
 
+void Game::SelectSetcodeDrawerTab(size_t index) {
+	if(index >= setcode_drawer_tabs.size())
+		return;
+	setcode_drawer_tab_index = index;
+	setcode_drawer_title = setcode_drawer_tabs[index].title;
+	BuildSetcodeDrawerCards(setcode_drawer_tabs[index].setcode);
+}
+
 void Game::SwitchSetcodeDrawerTab() {
 	if(setcode_drawer_tabs.size() <= 1)
 		return;
-	setcode_drawer_tab_index = (setcode_drawer_tab_index + 1) % setcode_drawer_tabs.size();
-	setcode_drawer_title = setcode_drawer_tabs[setcode_drawer_tab_index].title;
-	BuildSetcodeDrawerCards(setcode_drawer_tabs[setcode_drawer_tab_index].setcode);
+	SelectSetcodeDrawerTab((setcode_drawer_tab_index + 1) % setcode_drawer_tabs.size());
 }
 
 void Game::CloseSetcodeDrawer() {
 	setcode_drawer_open = false;
 	setcode_drawer_dragging = false;
+	setcode_drawer_hover_close = false;
+	setcode_drawer_hover_tab = -1;
 	setcode_drawer_hover = -1;
 }
 
@@ -3838,21 +3850,43 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 	irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
 	float uiScale = std::min(xScale, yScale);
 	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
-	irr::s32 headerH = std::max<irr::s32>(32, fontH + 14);
-	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 18, static_cast<irr::s32>(68 * uiScale + 0.5f));
+	irr::s32 headerH = std::max<irr::s32>(30, fontH + 12);
+	bool hasTabs = setcode_drawer_tabs.size() > 1;
+	irr::s32 tabBarH = hasTabs ? std::max<irr::s32>(26, fontH + 10) : 0;
+	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 12, static_cast<irr::s32>(56 * uiScale + 0.5f));
 	irr::s32 sbW = std::max<irr::s32>(8, static_cast<irr::s32>(8 * uiScale + 0.5f));
 
 	if(setcode_drawer_open) {
 		irr::core::recti panelRect = GetSetcodeDrawerRect();
-		irr::core::recti headerRect(panelRect.UpperLeftCorner.X, panelRect.UpperLeftCorner.Y,
-			panelRect.LowerRightCorner.X, panelRect.UpperLeftCorner.Y + headerH);
+		irr::core::recti headerRect(panelRect.UpperLeftCorner.X + 1, panelRect.UpperLeftCorner.Y + 1,
+			panelRect.LowerRightCorner.X - 1, panelRect.UpperLeftCorner.Y + headerH);
 		irr::s32 closeSize = headerH - 8;
 		irr::core::recti closeRect(headerRect.LowerRightCorner.X - closeSize - 6, headerRect.UpperLeftCorner.Y + 4,
 			headerRect.LowerRightCorner.X - 6, headerRect.LowerRightCorner.Y - 4);
-		irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 4,
+		irr::core::recti tabBarRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 3,
+			panelRect.LowerRightCorner.X - 4, headerRect.LowerRightCorner.Y + tabBarH);
+		irr::s32 listTop = hasTabs ? (tabBarRect.LowerRightCorner.Y + 4) : (headerRect.LowerRightCorner.Y + 4);
+		irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, listTop,
 			panelRect.LowerRightCorner.X - sbW - 6, panelRect.LowerRightCorner.Y - 4);
 		irr::core::recti sbRect(panelRect.LowerRightCorner.X - sbW - 4, listRect.UpperLeftCorner.Y,
 			panelRect.LowerRightCorner.X - 4, listRect.LowerRightCorner.Y);
+
+		auto hitTestTab = [&](const irr::core::vector2di& pt) -> irr::s32 {
+			if(!hasTabs || !tabBarRect.isPointInside(pt))
+				return -1;
+			irr::s32 n = static_cast<irr::s32>(setcode_drawer_tabs.size());
+			irr::s32 gap = 4;
+			irr::s32 totalW = tabBarRect.getWidth() - gap * (n - 1);
+			irr::s32 tabW = std::max<irr::s32>(1, totalW / n);
+			for(irr::s32 t = 0; t < n; ++t) {
+				irr::s32 tx1 = tabBarRect.UpperLeftCorner.X + t * (tabW + gap);
+				irr::s32 tx2 = (t == n - 1) ? tabBarRect.LowerRightCorner.X : (tx1 + tabW);
+				irr::core::recti tr(tx1, tabBarRect.UpperLeftCorner.Y, tx2, tabBarRect.LowerRightCorner.Y);
+				if(tr.isPointInside(pt))
+					return t;
+			}
+			return -1;
+		};
 
 		irr::s32 totalH = static_cast<irr::s32>(setcode_drawer_cards.size()) * rowH;
 		irr::s32 listH = std::max<irr::s32>(1, listRect.getHeight());
@@ -3885,6 +3919,8 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 		if(panelRect.isPointInside(mousepos)) {
 			switch(event.MouseInput.Event) {
 			case irr::EMIE_MOUSE_MOVED: {
+				setcode_drawer_hover_close = closeRect.isPointInside(mousepos);
+				setcode_drawer_hover_tab = hitTestTab(mousepos);
 				if(listRect.isPointInside(mousepos)) {
 					irr::s32 idx = (mousepos.Y - listRect.UpperLeftCorner.Y + setcode_drawer_scroll) / rowH;
 					setcode_drawer_hover = (idx >= 0 && idx < static_cast<irr::s32>(setcode_drawer_cards.size())) ? idx : -1;
@@ -3905,10 +3941,11 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 					CloseSetcodeDrawer();
 					return true;
 				}
-				if(headerRect.isPointInside(mousepos)) {
-					if(setcode_drawer_tabs.size() > 1) {
+				irr::s32 clickedTab = hitTestTab(mousepos);
+				if(clickedTab >= 0) {
+					if(static_cast<size_t>(clickedTab) != setcode_drawer_tab_index) {
 						soundManager.PlaySoundEffect(SOUND_BUTTON);
-						SwitchSetcodeDrawerTab();
+						SelectSetcodeDrawerTab(static_cast<size_t>(clickedTab));
 					}
 					return true;
 				}
@@ -3937,11 +3974,13 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 				break;
 			}
 		} else if(event.MouseInput.Event == irr::EMIE_MOUSE_MOVED) {
+			setcode_drawer_hover_close = false;
+			setcode_drawer_hover_tab = -1;
 			setcode_drawer_hover = -1;
 		}
 	}
 
-	// 入口 2 & 3：点击效果文里的「xxx」或点击「系列：xxx」文字
+	// 点击效果文里的「xxx」或点击「系列：xxx」文字
 	if(event.MouseInput.Event == irr::EMIE_LMOUSE_PRESSED_DOWN) {
 		if(ShouldShowCardTextSearchLinks()) {
 			std::wstring clicked_text;
