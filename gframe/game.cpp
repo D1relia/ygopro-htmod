@@ -1557,9 +1557,15 @@ void Game::RefreshCardTextSearchLinks() {
 }
 
 bool Game::ShouldShowCardTextSearchLinks() const {
-	return is_building && !is_siding && stText && wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0
-		&& !wBigCard->isVisible() && !wQuery->isVisible() && !wCategories->isVisible() && !wLinkMarks->isVisible()
-		&& !wDeckManage->isVisible() && !wDMQuery->isVisible() && !wDeckCode->isVisible();
+	if(!stText || !wInfos || !wInfos->isVisible() || wInfos->getActiveTab() != 0)
+		return false;
+	if(wBigCard && wBigCard->isVisible())
+		return false;
+	if(is_building && !is_siding) {
+		return !wQuery->isVisible() && !wCategories->isVisible() && !wLinkMarks->isVisible()
+			&& !wDeckManage->isVisible() && !wDMQuery->isVisible() && !wDeckCode->isVisible();
+	}
+	return dInfo.isStarted && !is_building;
 }
 
 void Game::CollectCardTextSearchSegments(std::vector<CardTextSearchSegment>& segments) const {
@@ -2505,8 +2511,14 @@ void Game::ShowCardInfo(int code, bool resize) {
 		irr::s32 textTop = y2 + offset + sepGap;
 		stInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, infoTop, rightX, y1));
 		stDataInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, rightX, y2));
-		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y2, rightX, y2 + offset));
-		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, rightX - sbW - 4, textBot));
+		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
+		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
+		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y2, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y2 + offset));
+		if(btnSetcodeDrawer) {
+			btnSetcodeDrawer->setVisible(show_drawer_btn);
+			if(show_drawer_btn)
+				btnSetcodeDrawer->setRelativePosition(irr::core::rect<irr::s32>(rightX - drawerBtnW, y2, rightX, y2 + offset));
+		}		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, rightX - sbW - 4, textBot));
 		scrCardText->setRelativePosition(irr::core::rect<irr::s32>(rightX - sbW, textTop, rightX, textBot));
 	}
 	else {
@@ -2521,7 +2533,14 @@ void Game::ShowCardInfo(int code, bool resize) {
 		irr::s32 y1 = infoTop + lineH;
 		irr::s32 textTop = y1 + offset + sepGap;
 		stInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, infoTop, rightX, y1));
-		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, rightX, y1 + offset));
+		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
+		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
+		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y1 + offset));
+		if(btnSetcodeDrawer) {
+			btnSetcodeDrawer->setVisible(show_drawer_btn);
+			if(show_drawer_btn)
+				btnSetcodeDrawer->setRelativePosition(irr::core::rect<irr::s32>(rightX - drawerBtnW, y1, rightX, y1 + offset));
+		}
 		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, rightX - sbW - 4, textBot));
 		scrCardText->setRelativePosition(irr::core::rect<irr::s32>(rightX - sbW, textTop, rightX, textBot));
 	}
