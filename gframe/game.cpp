@@ -1215,7 +1215,6 @@ bool Game::Initialize() {
 	return true;
 }
 void Game::MainLoop() {
-	LoadExpansionsAll();
 	wchar_t cap[256];
 	camera = smgr->addCameraSceneNode(0);
 	irr::core::matrix4 mProjection;
