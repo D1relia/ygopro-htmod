@@ -499,6 +499,8 @@ bool Game::Initialize() {
 	scrCardText->setLargeStep(1);
 	scrCardText->setSmallStep(1);
 	scrCardText->setVisible(false);
+	btnSetcodeDrawer = env->addButton(irr::core::rect<irr::s32>(240, 83, 296, 106), tabInfo, BUTTON_SETCODE_DRAWER, L"系列");
+	btnSetcodeDrawer->setVisible(false);
 	//log
 	irr::gui::IGUITab* tabLog = wInfos->addTab(dataManager.GetSysString(1271));
 	lstLog = env->addListBox(irr::core::rect<irr::s32>(10, 10, 290, 290), tabLog, LISTBOX_LOG, false);
