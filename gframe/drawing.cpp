@@ -2336,8 +2336,10 @@ void Game::DrawSetcodeDrawer() {
 	irr::core::recti panelRect = GetSetcodeDrawerRect();
 	float uiScale = std::min(xScale, yScale);
 	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
-	irr::s32 headerH = std::max<irr::s32>(32, fontH + 14);
-	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 18, static_cast<irr::s32>(68 * uiScale + 0.5f));
+	irr::s32 headerH = std::max<irr::s32>(30, fontH + 12);
+	bool hasTabs = setcode_drawer_tabs.size() > 1;
+	irr::s32 tabBarH = hasTabs ? std::max<irr::s32>(26, fontH + 10) : 0;
+	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 12, static_cast<irr::s32>(56 * uiScale + 0.5f));
 	irr::s32 sbW = std::max<irr::s32>(8, static_cast<irr::s32>(8 * uiScale + 0.5f));
 
 	auto drawBorder = [&](const irr::core::recti& r, irr::video::SColor col, const irr::core::recti* clip = nullptr) {
@@ -2348,36 +2350,77 @@ void Game::DrawSetcodeDrawer() {
 	};
 
 	// 背景与边框
-	driver->draw2DRectangle(irr::video::SColor(232, 13, 21, 34), panelRect);
+	driver->draw2DRectangle(irr::video::SColor(235, 13, 21, 34), panelRect);
 	drawBorder(panelRect, irr::video::SColor(220, 56, 189, 248));
 
 	// 顶栏
 	irr::core::recti headerRect(panelRect.UpperLeftCorner.X + 1, panelRect.UpperLeftCorner.Y + 1,
 		panelRect.LowerRightCorner.X - 1, panelRect.UpperLeftCorner.Y + headerH);
 	driver->draw2DRectangle(irr::video::SColor(245, 20, 34, 54), headerRect);
-	driver->draw2DRectangle(irr::video::SColor(150, 56, 189, 248),
+	driver->draw2DRectangle(irr::video::SColor(130, 56, 189, 248),
 		irr::core::recti(headerRect.UpperLeftCorner.X, headerRect.LowerRightCorner.Y - 1, headerRect.LowerRightCorner.X, headerRect.LowerRightCorner.Y));
 
-	// 关闭按钮 ×
+	// 关闭按钮 ×（带悬停光效）
 	irr::s32 closeSize = headerH - 8;
 	irr::core::recti closeRect(headerRect.LowerRightCorner.X - closeSize - 6, headerRect.UpperLeftCorner.Y + 4,
 		headerRect.LowerRightCorner.X - 6, headerRect.LowerRightCorner.Y - 4);
-	driver->draw2DRectangle(irr::video::SColor(200, 30, 41, 59), closeRect);
-	drawBorder(closeRect, irr::video::SColor(180, 100, 116, 139));
-	guiFont->drawUstring(L"\u00d7", closeRect, irr::video::SColor(255, 226, 232, 240), true, true, &closeRect);
+	irr::video::SColor closeBg = setcode_drawer_hover_close
+		? irr::video::SColor(235, 190, 45, 65)
+		: irr::video::SColor(200, 30, 41, 59);
+	irr::video::SColor closeBorder = setcode_drawer_hover_close
+		? irr::video::SColor(255, 248, 113, 113)
+		: irr::video::SColor(180, 100, 116, 139);
+	irr::video::SColor closeFg = setcode_drawer_hover_close
+		? irr::video::SColor(255, 255, 255, 255)
+		: irr::video::SColor(255, 226, 232, 240);
+	driver->draw2DRectangle(closeBg, closeRect);
+	drawBorder(closeRect, closeBorder);
+	guiFont->drawUstring(L"\u00d7", closeRect, closeFg, true, true, &closeRect);
 
 	// 顶栏标题 + 总数
 	wchar_t titleBuf[256];
-	if(setcode_drawer_tabs.size() > 1)
-		myswprintf(titleBuf, L"\u25be %ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
-	else
-		myswprintf(titleBuf, L"%ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
+	myswprintf(titleBuf, L"%ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
 	irr::core::recti titleRect(headerRect.UpperLeftCorner.X + 10, headerRect.UpperLeftCorner.Y,
 		closeRect.UpperLeftCorner.X - 6, headerRect.LowerRightCorner.Y);
 	guiFont->drawUstring(titleBuf, titleRect, irr::video::SColor(255, 248, 250, 252), false, true, &titleRect);
 
+	// 多字段并排标签栏（仅在 >=2 个字段时显示）
+	irr::core::recti tabBarRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 3,
+		panelRect.LowerRightCorner.X - 4, headerRect.LowerRightCorner.Y + tabBarH);
+	if(hasTabs) {
+		irr::s32 n = static_cast<irr::s32>(setcode_drawer_tabs.size());
+		irr::s32 gap = 4;
+		irr::s32 totalW = tabBarRect.getWidth() - gap * (n - 1);
+		irr::s32 tabW = std::max<irr::s32>(1, totalW / n);
+		for(irr::s32 t = 0; t < n; ++t) {
+			irr::s32 tx1 = tabBarRect.UpperLeftCorner.X + t * (tabW + gap);
+			irr::s32 tx2 = (t == n - 1) ? tabBarRect.LowerRightCorner.X : (tx1 + tabW);
+			irr::core::recti tr(tx1, tabBarRect.UpperLeftCorner.Y, tx2, tabBarRect.LowerRightCorner.Y);
+			bool isActive = (static_cast<size_t>(t) == setcode_drawer_tab_index);
+			bool isTabHover = (t == setcode_drawer_hover_tab);
+			irr::video::SColor tBg = isActive
+				? irr::video::SColor(235, 22, 74, 118)
+				: (isTabHover ? irr::video::SColor(225, 36, 56, 84) : irr::video::SColor(185, 18, 29, 46));
+			irr::video::SColor tBorder = isActive
+				? irr::video::SColor(245, 56, 189, 248)
+				: (isTabHover ? irr::video::SColor(200, 125, 211, 252) : irr::video::SColor(130, 71, 85, 105));
+			irr::video::SColor tText = isActive
+				? irr::video::SColor(255, 248, 250, 252)
+				: (isTabHover ? irr::video::SColor(255, 226, 232, 240) : irr::video::SColor(220, 148, 163, 184));
+			driver->draw2DRectangle(tBg, tr);
+			drawBorder(tr, tBorder);
+			if(isActive) {
+				driver->draw2DRectangle(irr::video::SColor(255, 56, 189, 248),
+					irr::core::recti(tr.UpperLeftCorner.X + 1, tr.LowerRightCorner.Y - 2, tr.LowerRightCorner.X - 1, tr.LowerRightCorner.Y));
+			}
+			irr::core::recti textClip(tr.UpperLeftCorner.X + 3, tr.UpperLeftCorner.Y, tr.LowerRightCorner.X - 3, tr.LowerRightCorner.Y);
+			guiFont->drawUstring(setcode_drawer_tabs[t].title.c_str(), textClip, tText, true, true, &textClip);
+		}
+	}
+
 	// 列表区
-	irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 4,
+	irr::s32 listTop = hasTabs ? (tabBarRect.LowerRightCorner.Y + 4) : (headerRect.LowerRightCorner.Y + 4);
+	irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, listTop,
 		panelRect.LowerRightCorner.X - sbW - 6, panelRect.LowerRightCorner.Y - 4);
 	irr::s32 listH = std::max<irr::s32>(1, listRect.getHeight());
 	irr::s32 totalH = static_cast<irr::s32>(setcode_drawer_cards.size()) * rowH;
@@ -2387,8 +2430,8 @@ void Game::DrawSetcodeDrawer() {
 	auto& datas = dataManager.GetDataTable();
 	irr::s32 firstIdx = std::max<irr::s32>(0, setcode_drawer_scroll / rowH);
 	irr::s32 lastIdx = std::min<irr::s32>(static_cast<irr::s32>(setcode_drawer_cards.size()) - 1, (setcode_drawer_scroll + listH) / rowH);
-	irr::s32 pad = 6;
-	irr::s32 thumbH = std::max<irr::s32>(40, rowH - pad * 2);
+	irr::s32 pad = 5;
+	irr::s32 thumbH = std::max<irr::s32>(36, rowH - pad * 2);
 	irr::s32 thumbW = static_cast<irr::s32>(thumbH * 177.0f / 254.0f + 0.5f);
 
 	for(irr::s32 idx = firstIdx; idx <= lastIdx; ++idx) {
@@ -2420,10 +2463,10 @@ void Game::DrawSetcodeDrawer() {
 		}
 
 		// 右侧文字信息
-		irr::s32 tx = thumbRect.LowerRightCorner.X + 8;
-		irr::s32 tr = rowRect.LowerRightCorner.X - 6;
-		irr::s32 lineStep = std::max<irr::s32>(fontH + 2, (rowRect.getHeight() - 8) / 3);
-		irr::s32 ty = rowRect.UpperLeftCorner.Y + 4;
+		irr::s32 tx = thumbRect.LowerRightCorner.X + 7;
+		irr::s32 tr = rowRect.LowerRightCorner.X - 5;
+		irr::s32 lineStep = std::max<irr::s32>(fontH + 1, (rowRect.getHeight() - 6) / 3);
+		irr::s32 ty = rowRect.UpperLeftCorner.Y + 3;
 
 		irr::core::recti nameRect(tx, ty, tr, ty + lineStep);
 		irr::core::recti sub1Rect(tx, ty + lineStep, tr, ty + lineStep * 2);
