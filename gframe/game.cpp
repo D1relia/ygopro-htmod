@@ -3585,5 +3585,381 @@ bool Game::SpawnAsync(const std::wstring& exePath, const std::vector<std::wstrin
 	return posix_spawn(&pid, exePathUTF8.c_str(), nullptr, nullptr, execArgs.data(), GetEnviron()) == 0;
 #endif
 }
+namespace {
+bool DrawerCardHasSetcode(const CardDataC& cd, uint32_t target) {
+	uint16_t settype = static_cast<uint16_t>(target & 0x0fff);
+	uint16_t setsubtype = static_cast<uint16_t>(target & 0xf000);
+	for(int i = 0; i < SIZE_SETCODE; ++i) {
+		uint16_t val = cd.setcode[i];
+		if(!val)
+			break;
+		if((val & 0x0fff) == settype && (val & setsubtype) == setsubtype)
+			return true;
+	}
+	return false;
+}
 
+int DrawerCardCategoryRank(uint32_t type) {
+	if(type & TYPE_FUSION) return 0;
+	if(type & TYPE_SYNCHRO) return 1;
+	if(type & TYPE_XYZ) return 2;
+	if(type & TYPE_LINK) return 3;
+	if(type & TYPE_RITUAL) return 4;
+	if(type & TYPE_MONSTER) return 5;
+	if(type & TYPE_SPELL) return 6;
+	if(type & TYPE_TRAP) return 7;
+	return 8;
+}
+
+void SortDrawerCards(std::vector<uint32_t>& cards, uint32_t pin_code = 0) {
+	auto& datas = dataManager.GetDataTable();
+	std::sort(cards.begin(), cards.end(), [&](uint32_t a, uint32_t b) {
+		if(pin_code) {
+			if(a == pin_code && b != pin_code) return true;
+			if(b == pin_code && a != pin_code) return false;
+		}
+		auto ita = datas.find(a);
+		auto itb = datas.find(b);
+		if(ita == datas.end() || itb == datas.end())
+			return a < b;
+		const auto& ca = ita->second;
+		const auto& cb = itb->second;
+		int ra = DrawerCardCategoryRank(ca.type);
+		int rb = DrawerCardCategoryRank(cb.type);
+		if(ra != rb) return ra < rb;
+		if(ca.type & TYPE_MONSTER) {
+			if(ca.level != cb.level) return ca.level > cb.level;
+			if(ca.attack != cb.attack) return ca.attack > cb.attack;
+		} else {
+			if(ca.type != cb.type) return ca.type < cb.type;
+		}
+		return a < b;
+	});
+}
+} // namespace
+
+irr::core::recti Game::GetSetcodeDrawerRect() const {
+	float uiScale = std::min(xScale, yScale);
+	irr::core::recti infoRect = wInfos ? wInfos->getAbsolutePosition() : irr::core::recti(0, 0, 300, 600);
+	irr::s32 left = infoRect.LowerRightCorner.X + std::max<irr::s32>(4, static_cast<irr::s32>(4 * uiScale + 0.5f));
+	irr::s32 top = std::max<irr::s32>(8, static_cast<irr::s32>(8 * yScale + 0.5f));
+	irr::s32 bottom = std::max<irr::s32>(top + 200, infoRect.LowerRightCorner.Y);
+	irr::s32 width = std::max<irr::s32>(220, static_cast<irr::s32>(225 * uiScale + 0.5f));
+	irr::s32 maxRight = static_cast<irr::s32>(window_size.Width) - 8;
+	if(left + width > maxRight)
+		width = std::max<irr::s32>(180, maxRight - left);
+	return irr::core::recti(left, top, left + width, bottom);
+}
+
+void Game::BuildSetcodeDrawerCards(uint32_t setcode) {
+	setcode_drawer_cards.clear();
+	setcode_drawer_scroll = 0;
+	setcode_drawer_hover = -1;
+	if(!setcode)
+		return;
+	auto& datas = dataManager.GetDataTable();
+	std::unordered_map<uint32_t, bool> seen_orig;
+	for(const auto& kv : datas) {
+		const auto& cd = kv.second;
+		if(cd.type & TYPE_TOKEN)
+			continue;
+		uint32_t orig = cd.get_original_code();
+		if(cd.code != orig && datas.count(orig))
+			continue;
+		if(seen_orig[orig])
+			continue;
+		bool matched = DrawerCardHasSetcode(cd, setcode);
+		if(!matched && cd.rule_code) {
+			auto rit = datas.find(cd.rule_code);
+			if(rit != datas.end())
+				matched = DrawerCardHasSetcode(rit->second, setcode);
+		}
+		if(matched) {
+			seen_orig[orig] = true;
+			setcode_drawer_cards.push_back(cd.code);
+		}
+	}
+	SortDrawerCards(setcode_drawer_cards);
+}
+
+void Game::OpenSetcodeDrawerForCurrentCard() {
+	if(!dInfo.isStarted || is_building || !showingcode)
+		return;
+	auto& datas = dataManager.GetDataTable();
+	auto cit = datas.find(showingcode);
+	if(cit == datas.end())
+		return;
+	auto target = cit;
+	if(cit->second.rule_code && datas.count(cit->second.rule_code))
+		target = datas.find(cit->second.rule_code);
+
+	std::vector<SetcodeDrawerTab> tabs;
+	for(int i = 0; i < SIZE_SETCODE; ++i) {
+		uint16_t sc = target->second.setcode[i];
+		if(!sc)
+			break;
+		const wchar_t* sname = dataManager.GetSetName(sc);
+		if(!sname || !sname[0] || sname == dataManager.unknown_string)
+			continue;
+		bool dup = false;
+		for(const auto& t : tabs) {
+			if(t.setcode == sc) {
+				dup = true;
+				break;
+			}
+		}
+		if(!dup)
+			tabs.push_back({ sc, sname });
+	}
+	if(tabs.empty())
+		return;
+
+	setcode_drawer_tabs = std::move(tabs);
+	setcode_drawer_tab_index = 0;
+	setcode_drawer_title = setcode_drawer_tabs[0].title;
+	setcode_drawer_selected = showingcode;
+	BuildSetcodeDrawerCards(setcode_drawer_tabs[0].setcode);
+	setcode_drawer_open = true;
+	setcode_drawer_dragging = false;
+}
+
+void Game::OpenSetcodeDrawerByText(const std::wstring& query) {
+	if(!dInfo.isStarted || is_building || query.empty())
+		return;
+	auto setcodes = dataManager.GetSetCodes(query);
+	std::vector<uint32_t> exact_codes;
+	for(uint32_t sc : setcodes) {
+		const wchar_t* sname = dataManager.GetSetName(sc);
+		if(sname && query == sname)
+			exact_codes.push_back(sc);
+	}
+	const auto& use_codes = !exact_codes.empty() ? exact_codes : setcodes;
+
+	if(!use_codes.empty()) {
+		setcode_drawer_tabs.clear();
+		for(uint32_t sc : use_codes) {
+			const wchar_t* sname = dataManager.GetSetName(sc);
+			setcode_drawer_tabs.push_back({ sc, (sname && sname[0]) ? std::wstring(sname) : query });
+		}
+		setcode_drawer_tab_index = 0;
+		setcode_drawer_title = setcode_drawer_tabs[0].title;
+		setcode_drawer_selected = showingcode;
+		BuildSetcodeDrawerCards(setcode_drawer_tabs[0].setcode);
+		setcode_drawer_open = true;
+		setcode_drawer_dragging = false;
+		return;
+	}
+
+	// 非字段：回退为精准卡名 + 效果文提及该卡名的关联卡
+	setcode_drawer_tabs.clear();
+	setcode_drawer_tab_index = 0;
+	setcode_drawer_title = query;
+	setcode_drawer_cards.clear();
+	setcode_drawer_scroll = 0;
+	setcode_drawer_hover = -1;
+	setcode_drawer_selected = showingcode;
+
+	std::wstring oq = dataManager.GetSysString(8);
+	std::wstring cq = dataManager.GetSysString(9);
+	while(!oq.empty() && (oq.back() == L'\r' || oq.back() == L'\n')) oq.pop_back();
+	while(!cq.empty() && (cq.back() == L'\r' || cq.back() == L'\n')) cq.pop_back();
+	std::wstring quoted = oq + query + cq;
+
+	auto& datas = dataManager.GetDataTable();
+	std::unordered_map<uint32_t, bool> seen_orig;
+	uint32_t exact_card_code = 0;
+	for(const auto& kv : datas) {
+		const auto& cd = kv.second;
+		if(cd.type & TYPE_TOKEN)
+			continue;
+		uint32_t orig = cd.get_original_code();
+		if(cd.code != orig && datas.count(orig))
+			continue;
+		if(seen_orig[orig])
+			continue;
+		const wchar_t* cname = dataManager.GetName(cd.code);
+		const wchar_t* ctext = dataManager.GetText(cd.code);
+		bool is_exact = (cname && query == cname);
+		bool match_name = (cname && DataManager::CardNameContains(cname, query.c_str()));
+		bool match_text = (ctext && std::wstring(ctext).find(quoted) != std::wstring::npos);
+		if(is_exact || match_name || match_text) {
+			seen_orig[orig] = true;
+			setcode_drawer_cards.push_back(cd.code);
+			if(is_exact && !exact_card_code)
+				exact_card_code = cd.code;
+		}
+	}
+	SortDrawerCards(setcode_drawer_cards, exact_card_code);
+	if(!setcode_drawer_cards.empty()) {
+		setcode_drawer_open = true;
+		setcode_drawer_dragging = false;
+	}
+}
+
+void Game::SwitchSetcodeDrawerTab() {
+	if(setcode_drawer_tabs.size() <= 1)
+		return;
+	setcode_drawer_tab_index = (setcode_drawer_tab_index + 1) % setcode_drawer_tabs.size();
+	setcode_drawer_title = setcode_drawer_tabs[setcode_drawer_tab_index].title;
+	BuildSetcodeDrawerCards(setcode_drawer_tabs[setcode_drawer_tab_index].setcode);
+}
+
+void Game::CloseSetcodeDrawer() {
+	setcode_drawer_open = false;
+	setcode_drawer_dragging = false;
+	setcode_drawer_hover = -1;
+}
+
+bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
+	if(!dInfo.isStarted || is_building) {
+		if(setcode_drawer_open)
+			CloseSetcodeDrawer();
+		return false;
+	}
+	if(wBigCard && wBigCard->isVisible())
+		return false;
+
+	if(event.EventType == irr::EET_GUI_EVENT) {
+		if(event.GUIEvent.EventType == irr::gui::EGET_BUTTON_CLICKED && event.GUIEvent.Caller
+			&& event.GUIEvent.Caller->getID() == BUTTON_SETCODE_DRAWER) {
+			soundManager.PlaySoundEffect(SOUND_BUTTON);
+			if(setcode_drawer_open && setcode_drawer_selected == showingcode)
+				CloseSetcodeDrawer();
+			else
+				OpenSetcodeDrawerForCurrentCard();
+			return true;
+		}
+		return false;
+	}
+
+	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
+		return false;
+
+	irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+	float uiScale = std::min(xScale, yScale);
+	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
+	irr::s32 headerH = std::max<irr::s32>(32, fontH + 14);
+	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 18, static_cast<irr::s32>(68 * uiScale + 0.5f));
+	irr::s32 sbW = std::max<irr::s32>(8, static_cast<irr::s32>(8 * uiScale + 0.5f));
+
+	if(setcode_drawer_open) {
+		irr::core::recti panelRect = GetSetcodeDrawerRect();
+		irr::core::recti headerRect(panelRect.UpperLeftCorner.X, panelRect.UpperLeftCorner.Y,
+			panelRect.LowerRightCorner.X, panelRect.UpperLeftCorner.Y + headerH);
+		irr::s32 closeSize = headerH - 8;
+		irr::core::recti closeRect(headerRect.LowerRightCorner.X - closeSize - 6, headerRect.UpperLeftCorner.Y + 4,
+			headerRect.LowerRightCorner.X - 6, headerRect.LowerRightCorner.Y - 4);
+		irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 4,
+			panelRect.LowerRightCorner.X - sbW - 6, panelRect.LowerRightCorner.Y - 4);
+		irr::core::recti sbRect(panelRect.LowerRightCorner.X - sbW - 4, listRect.UpperLeftCorner.Y,
+			panelRect.LowerRightCorner.X - 4, listRect.LowerRightCorner.Y);
+
+		irr::s32 totalH = static_cast<irr::s32>(setcode_drawer_cards.size()) * rowH;
+		irr::s32 listH = std::max<irr::s32>(1, listRect.getHeight());
+		irr::s32 maxScroll = std::max<irr::s32>(0, totalH - listH);
+		setcode_drawer_scroll = std::max<irr::s32>(0, std::min<irr::s32>(setcode_drawer_scroll, maxScroll));
+
+		auto updateDragScroll = [&](irr::s32 my) {
+			if(maxScroll <= 0) {
+				setcode_drawer_scroll = 0;
+				return;
+			}
+			irr::s32 thumbH = std::max<irr::s32>(24, static_cast<irr::s32>(static_cast<float>(listH) * listH / totalH));
+			irr::s32 trackH = std::max<irr::s32>(1, listH - thumbH);
+			float ratio = static_cast<float>(my - sbRect.UpperLeftCorner.Y - thumbH / 2) / static_cast<float>(trackH);
+			ratio = std::max(0.0f, std::min(1.0f, ratio));
+			setcode_drawer_scroll = static_cast<irr::s32>(ratio * maxScroll + 0.5f);
+		};
+
+		if(setcode_drawer_dragging) {
+			if(event.MouseInput.Event == irr::EMIE_MOUSE_MOVED) {
+				updateDragScroll(mousepos.Y);
+				return true;
+			}
+			if(event.MouseInput.Event == irr::EMIE_LMOUSE_LEFT_UP) {
+				setcode_drawer_dragging = false;
+				return true;
+			}
+		}
+
+		if(panelRect.isPointInside(mousepos)) {
+			switch(event.MouseInput.Event) {
+			case irr::EMIE_MOUSE_MOVED: {
+				if(listRect.isPointInside(mousepos)) {
+					irr::s32 idx = (mousepos.Y - listRect.UpperLeftCorner.Y + setcode_drawer_scroll) / rowH;
+					setcode_drawer_hover = (idx >= 0 && idx < static_cast<irr::s32>(setcode_drawer_cards.size())) ? idx : -1;
+				} else {
+					setcode_drawer_hover = -1;
+				}
+				return true;
+			}
+			case irr::EMIE_MOUSE_WHEEL: {
+				irr::s32 step = static_cast<irr::s32>(rowH * 0.85f);
+				setcode_drawer_scroll -= static_cast<irr::s32>(event.MouseInput.Wheel * step);
+				setcode_drawer_scroll = std::max<irr::s32>(0, std::min<irr::s32>(setcode_drawer_scroll, maxScroll));
+				return true;
+			}
+			case irr::EMIE_LMOUSE_PRESSED_DOWN: {
+				if(closeRect.isPointInside(mousepos)) {
+					soundManager.PlaySoundEffect(SOUND_BUTTON);
+					CloseSetcodeDrawer();
+					return true;
+				}
+				if(headerRect.isPointInside(mousepos)) {
+					if(setcode_drawer_tabs.size() > 1) {
+						soundManager.PlaySoundEffect(SOUND_BUTTON);
+						SwitchSetcodeDrawerTab();
+					}
+					return true;
+				}
+				if(sbRect.isPointInside(mousepos) && maxScroll > 0) {
+					setcode_drawer_dragging = true;
+					updateDragScroll(mousepos.Y);
+					return true;
+				}
+				if(listRect.isPointInside(mousepos)) {
+					irr::s32 idx = (mousepos.Y - listRect.UpperLeftCorner.Y + setcode_drawer_scroll) / rowH;
+					if(idx >= 0 && idx < static_cast<irr::s32>(setcode_drawer_cards.size())) {
+						uint32_t code = setcode_drawer_cards[idx];
+						setcode_drawer_selected = code;
+						ShowCardInfo(code);
+						soundManager.PlaySoundEffect(SOUND_BUTTON);
+					}
+					return true;
+				}
+				return true;
+			}
+			case irr::EMIE_LMOUSE_LEFT_UP:
+			case irr::EMIE_RMOUSE_PRESSED_DOWN:
+			case irr::EMIE_RMOUSE_LEFT_UP:
+				return true;
+			default:
+				break;
+			}
+		} else if(event.MouseInput.Event == irr::EMIE_MOUSE_MOVED) {
+			setcode_drawer_hover = -1;
+		}
+	}
+
+	// 入口 2 & 3：点击效果文里的「xxx」或点击「系列：xxx」文字
+	if(event.MouseInput.Event == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+		if(ShouldShowCardTextSearchLinks()) {
+			std::wstring clicked_text;
+			if(GetCardTextSearchTextAt(mousepos, clicked_text)) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				OpenSetcodeDrawerByText(clicked_text);
+				return true;
+			}
+		}
+		if(stSetName && wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0) {
+			const wchar_t* stxt = stSetName->getText();
+			if(stxt && stxt[0] && stSetName->getAbsolutePosition().isPointInside(mousepos)) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				OpenSetcodeDrawerForCurrentCard();
+				return true;
+			}
+		}
+	}
+	return false;
+}
 }
