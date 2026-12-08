@@ -240,9 +240,11 @@ public:
 		uint32_t setcode{ 0 };
 		std::wstring title;
 	};
-	irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
+irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	bool setcode_drawer_open{ false };
 	bool setcode_drawer_dragging{ false };
+	bool setcode_drawer_hover_close{ false };
+	irr::s32 setcode_drawer_hover_tab{ -1 };
 	irr::s32 setcode_drawer_scroll{ 0 };
 	irr::s32 setcode_drawer_hover{ -1 };
 	uint32_t setcode_drawer_selected{ 0 };
@@ -255,6 +257,7 @@ public:
 	void OpenSetcodeDrawerForCurrentCard();
 	void OpenSetcodeDrawerByText(const std::wstring& query);
 	void BuildSetcodeDrawerCards(uint32_t setcode);
+	void SelectSetcodeDrawerTab(size_t index);
 	void SwitchSetcodeDrawerTab();
 	void CloseSetcodeDrawer();
 	bool HandleSetcodeDrawerEvent(const irr::SEvent& event);
