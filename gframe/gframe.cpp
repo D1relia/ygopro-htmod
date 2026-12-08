@@ -67,6 +67,15 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 	bool keep_on_return = false;
 	bool deckCategorySpecified = false;
 	bool expansions_specified = false;
+	enum StartupAction {
+		STARTUP_NONE,
+		STARTUP_DECK_EDIT,
+		STARTUP_CREATE_HOST,
+		STARTUP_JOIN_HOST,
+		STARTUP_REPLAY,
+		STARTUP_SINGLE
+	};
+	StartupAction startup_action = STARTUP_NONE;
 	expansions_list.push_back(L"./expansions");
 	for(int i = 1; i < wargc; ++i) {
 		if (wargc == 2) {
@@ -74,15 +83,14 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 				ygo::mainGame->open_file = true;
 				BufferIO::CopyWideString(wargv[1], ygo::mainGame->open_file_name);
 				ygo::mainGame->exit_on_return = true;
-				ClickButton(ygo::mainGame->btnDeckEdit);
+				startup_action = STARTUP_DECK_EDIT;
 				break;
 			}
 			if (ygo::IsExtension(wargv[1], L".yrp")) {
 				ygo::mainGame->open_file = true;
 				BufferIO::CopyWideString(wargv[1], ygo::mainGame->open_file_name);
 				ygo::mainGame->exit_on_return = true;
-				ClickButton(ygo::mainGame->btnReplayMode);
-				ClickButton(ygo::mainGame->btnLoadReplay);
+				startup_action = STARTUP_REPLAY;
 				break;
 			}
 		}
@@ -160,18 +168,16 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 						BufferIO::CopyWideString(wargv[i], ygo::mainGame->open_file_name);
 					}
 				}
-				ClickButton(ygo::mainGame->btnDeckEdit);
+				startup_action = STARTUP_DECK_EDIT;
 				break;
 			}
 		} else if(!std::wcscmp(wargv[i], L"-c")) { // Create host
 			ygo::mainGame->exit_on_return = !keep_on_return;
-			ygo::mainGame->HideElement(ygo::mainGame->wMainMenu);
-			ClickButton(ygo::mainGame->btnHostConfirm);
+			startup_action = STARTUP_CREATE_HOST;
 			break;
 		} else if(!std::wcscmp(wargv[i], L"-j")) { // Join host
 			ygo::mainGame->exit_on_return = !keep_on_return;
-			ygo::mainGame->HideElement(ygo::mainGame->wMainMenu);
-			ClickButton(ygo::mainGame->btnJoinHost);
+			startup_action = STARTUP_JOIN_HOST;
 			break;
 		} else if(!std::wcscmp(wargv[i], L"-r")) { // Replay
 			ygo::mainGame->exit_on_return = !keep_on_return;
@@ -180,9 +186,7 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 				ygo::mainGame->open_file = true;
 				BufferIO::CopyWideString(wargv[i], ygo::mainGame->open_file_name);
 			}
-			ClickButton(ygo::mainGame->btnReplayMode);
-			if(ygo::mainGame->open_file)
-				ClickButton(ygo::mainGame->btnLoadReplay);
+			startup_action = STARTUP_REPLAY;
 			break;
 		} else if(!std::wcscmp(wargv[i], L"-s")) { // Single
 			ygo::mainGame->exit_on_return = !keep_on_return;
@@ -191,9 +195,7 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 				ygo::mainGame->open_file = true;
 				BufferIO::CopyWideString(wargv[i], ygo::mainGame->open_file_name);
 			}
-			ClickButton(ygo::mainGame->btnSingleMode);
-			if(ygo::mainGame->open_file)
-				ClickButton(ygo::mainGame->btnLoadSinglePlay);
+			startup_action = STARTUP_SINGLE;
 			break;
 		} else if(!std::wcscmp(wargv[i], L"--expansions")) { // specify expansions
 			++i;
@@ -212,6 +214,35 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 			}
 			continue;
 		}
+	}
+
+	ygo::mainGame->LoadExpansionsAll();
+
+	switch(startup_action) {
+	case STARTUP_DECK_EDIT:
+		ClickButton(ygo::mainGame->btnDeckEdit);
+		break;
+	case STARTUP_CREATE_HOST:
+		ygo::mainGame->HideElement(ygo::mainGame->wMainMenu);
+		ClickButton(ygo::mainGame->btnHostConfirm);
+		break;
+	case STARTUP_JOIN_HOST:
+		ygo::mainGame->HideElement(ygo::mainGame->wMainMenu);
+		ClickButton(ygo::mainGame->btnJoinHost);
+		break;
+	case STARTUP_REPLAY:
+		ClickButton(ygo::mainGame->btnReplayMode);
+		if(ygo::mainGame->open_file)
+			ClickButton(ygo::mainGame->btnLoadReplay);
+		break;
+	case STARTUP_SINGLE:
+		ClickButton(ygo::mainGame->btnSingleMode);
+		if(ygo::mainGame->open_file)
+			ClickButton(ygo::mainGame->btnLoadSinglePlay);
+		break;
+	case STARTUP_NONE:
+	default:
+		break;
 	}
 	ygo::mainGame->MainLoop();
 #ifdef _WIN32
