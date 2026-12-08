@@ -1562,13 +1562,21 @@ void Game::DrawGUI() {
 	}
 	env->drawAll();
 	DrawCardTextSearchLinks();
+	if(!dInfo.isStarted || is_building) {
+		if(setcode_drawer_open)
+			CloseSetcodeDrawer();
+	} else if(setcode_drawer_open && !(wBigCard && wBigCard->isVisible())) {
+		DrawSetcodeDrawer();
+	}
 }
 void Game::DrawCardTextSearchLinks() {
 	std::vector<CardTextSearchSegment> segments;
 	CollectCardTextSearchSegments(segments);
 	if(segments.empty())
 		return;
-	const irr::video::SColor link_color(255, 0, 112, 255);
+	const irr::video::SColor link_color = gameConf.modern_ui
+		? irr::video::SColor(255, 56, 189, 248)
+		: irr::video::SColor(255, 0, 112, 255);
 	const irr::core::recti clip = stText->getAbsolutePosition();
 	for(const auto& segment : segments) {
 		guiFont->drawUstring(segment.text, segment.rect, link_color, false, false, &clip);
@@ -2322,6 +2330,158 @@ void Game::DrawDeckBd() {
 		          irr::core::vector2di(deckBuilder.dragx - drag_half_w,
 		                               deckBuilder.dragy - drag_half_h),
 		          mul, deckBuilder.filterList);
+	}
+}
+void Game::DrawSetcodeDrawer() {
+	irr::core::recti panelRect = GetSetcodeDrawerRect();
+	float uiScale = std::min(xScale, yScale);
+	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
+	irr::s32 headerH = std::max<irr::s32>(32, fontH + 14);
+	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 18, static_cast<irr::s32>(68 * uiScale + 0.5f));
+	irr::s32 sbW = std::max<irr::s32>(8, static_cast<irr::s32>(8 * uiScale + 0.5f));
+
+	auto drawBorder = [&](const irr::core::recti& r, irr::video::SColor col, const irr::core::recti* clip = nullptr) {
+		driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.LowerRightCorner.X, r.UpperLeftCorner.Y + 1), clip);
+		driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.LowerRightCorner.Y - 1, r.LowerRightCorner.X, r.LowerRightCorner.Y), clip);
+		driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + 1, r.LowerRightCorner.Y), clip);
+		driver->draw2DRectangle(col, irr::core::recti(r.LowerRightCorner.X - 1, r.UpperLeftCorner.Y, r.LowerRightCorner.X, r.LowerRightCorner.Y), clip);
+	};
+
+	// 背景与边框
+	driver->draw2DRectangle(irr::video::SColor(232, 13, 21, 34), panelRect);
+	drawBorder(panelRect, irr::video::SColor(220, 56, 189, 248));
+
+	// 顶栏
+	irr::core::recti headerRect(panelRect.UpperLeftCorner.X + 1, panelRect.UpperLeftCorner.Y + 1,
+		panelRect.LowerRightCorner.X - 1, panelRect.UpperLeftCorner.Y + headerH);
+	driver->draw2DRectangle(irr::video::SColor(245, 20, 34, 54), headerRect);
+	driver->draw2DRectangle(irr::video::SColor(150, 56, 189, 248),
+		irr::core::recti(headerRect.UpperLeftCorner.X, headerRect.LowerRightCorner.Y - 1, headerRect.LowerRightCorner.X, headerRect.LowerRightCorner.Y));
+
+	// 关闭按钮 ×
+	irr::s32 closeSize = headerH - 8;
+	irr::core::recti closeRect(headerRect.LowerRightCorner.X - closeSize - 6, headerRect.UpperLeftCorner.Y + 4,
+		headerRect.LowerRightCorner.X - 6, headerRect.LowerRightCorner.Y - 4);
+	driver->draw2DRectangle(irr::video::SColor(200, 30, 41, 59), closeRect);
+	drawBorder(closeRect, irr::video::SColor(180, 100, 116, 139));
+	guiFont->drawUstring(L"\u00d7", closeRect, irr::video::SColor(255, 226, 232, 240), true, true, &closeRect);
+
+	// 顶栏标题 + 总数
+	wchar_t titleBuf[256];
+	if(setcode_drawer_tabs.size() > 1)
+		myswprintf(titleBuf, L"\u25be %ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
+	else
+		myswprintf(titleBuf, L"%ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
+	irr::core::recti titleRect(headerRect.UpperLeftCorner.X + 10, headerRect.UpperLeftCorner.Y,
+		closeRect.UpperLeftCorner.X - 6, headerRect.LowerRightCorner.Y);
+	guiFont->drawUstring(titleBuf, titleRect, irr::video::SColor(255, 248, 250, 252), false, true, &titleRect);
+
+	// 列表区
+	irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 4,
+		panelRect.LowerRightCorner.X - sbW - 6, panelRect.LowerRightCorner.Y - 4);
+	irr::s32 listH = std::max<irr::s32>(1, listRect.getHeight());
+	irr::s32 totalH = static_cast<irr::s32>(setcode_drawer_cards.size()) * rowH;
+	irr::s32 maxScroll = std::max<irr::s32>(0, totalH - listH);
+	setcode_drawer_scroll = std::max<irr::s32>(0, std::min<irr::s32>(setcode_drawer_scroll, maxScroll));
+
+	auto& datas = dataManager.GetDataTable();
+	irr::s32 firstIdx = std::max<irr::s32>(0, setcode_drawer_scroll / rowH);
+	irr::s32 lastIdx = std::min<irr::s32>(static_cast<irr::s32>(setcode_drawer_cards.size()) - 1, (setcode_drawer_scroll + listH) / rowH);
+	irr::s32 pad = 6;
+	irr::s32 thumbH = std::max<irr::s32>(40, rowH - pad * 2);
+	irr::s32 thumbW = static_cast<irr::s32>(thumbH * 177.0f / 254.0f + 0.5f);
+
+	for(irr::s32 idx = firstIdx; idx <= lastIdx; ++idx) {
+		uint32_t code = setcode_drawer_cards[idx];
+		irr::s32 ry = listRect.UpperLeftCorner.Y + idx * rowH - setcode_drawer_scroll;
+		irr::core::recti rowRect(listRect.UpperLeftCorner.X, ry + 2, listRect.LowerRightCorner.X, ry + rowH - 2);
+
+		bool isSelected = (code == setcode_drawer_selected || code == showingcode);
+		bool isHovered = (idx == setcode_drawer_hover);
+		irr::video::SColor bgCol = isSelected
+			? irr::video::SColor(235, 23, 46, 78)
+			: (isHovered ? irr::video::SColor(225, 28, 41, 61) : irr::video::SColor(185, 17, 26, 40));
+		driver->draw2DRectangle(bgCol, rowRect, &listRect);
+		if(isSelected)
+			drawBorder(rowRect, irr::video::SColor(230, 56, 189, 248), &listRect);
+		else if(isHovered)
+			drawBorder(rowRect, irr::video::SColor(150, 125, 211, 252), &listRect);
+		else
+			driver->draw2DRectangle(irr::video::SColor(70, 148, 163, 184),
+				irr::core::recti(rowRect.UpperLeftCorner.X + 4, rowRect.LowerRightCorner.Y - 1, rowRect.LowerRightCorner.X - 4, rowRect.LowerRightCorner.Y), &listRect);
+
+		// 卡图缩略图
+		irr::core::recti thumbRect(rowRect.UpperLeftCorner.X + pad, rowRect.UpperLeftCorner.Y + (rowRect.getHeight() - thumbH) / 2,
+			rowRect.UpperLeftCorner.X + pad + thumbW, rowRect.UpperLeftCorner.Y + (rowRect.getHeight() + thumbH) / 2);
+		irr::video::ITexture* tex = imageManager.GetTextureThumb(code);
+		if(tex) {
+			auto sz = tex->getOriginalSize();
+			driver->draw2DImage(tex, thumbRect, irr::core::recti(0, 0, sz.Width, sz.Height), &listRect, 0, true);
+		}
+
+		// 右侧文字信息
+		irr::s32 tx = thumbRect.LowerRightCorner.X + 8;
+		irr::s32 tr = rowRect.LowerRightCorner.X - 6;
+		irr::s32 lineStep = std::max<irr::s32>(fontH + 2, (rowRect.getHeight() - 8) / 3);
+		irr::s32 ty = rowRect.UpperLeftCorner.Y + 4;
+
+		irr::core::recti nameRect(tx, ty, tr, ty + lineStep);
+		irr::core::recti sub1Rect(tx, ty + lineStep, tr, ty + lineStep * 2);
+		irr::core::recti sub2Rect(tx, ty + lineStep * 2, tr, rowRect.LowerRightCorner.Y - 2);
+		irr::core::recti nameClip = nameRect; nameClip.clipAgainst(listRect);
+		irr::core::recti sub1Clip = sub1Rect; sub1Clip.clipAgainst(listRect);
+		irr::core::recti sub2Clip = sub2Rect; sub2Clip.clipAgainst(listRect);
+
+		const wchar_t* cname = dataManager.GetName(code);
+		if(cname && nameClip.isValid())
+			guiFont->drawUstring(cname, nameRect, irr::video::SColor(255, 248, 250, 252), false, true, &nameClip);
+
+		auto cit = datas.find(code);
+		if(cit != datas.end()) {
+			const auto& cd = cit->second;
+			wchar_t line1[128]{};
+			wchar_t line2[128]{};
+			if(cd.type & TYPE_MONSTER) {
+				const auto& attr = dataManager.FormatAttribute(cd.attribute);
+				const auto& race = dataManager.FormatRace(cd.race);
+				if(cd.type & TYPE_LINK) {
+					myswprintf(line1, L"%ls/%ls  LINK-%d", attr.c_str(), race.c_str(), cd.level);
+					if(cd.attack < 0)
+						myswprintf(line2, L"?/-");
+					else
+						myswprintf(line2, L"%d/-", cd.attack);
+				} else {
+					const wchar_t* star = (cd.type & TYPE_XYZ) ? L"\u2606" : L"\u2605";
+					myswprintf(line1, L"%ls/%ls  %ls%d", attr.c_str(), race.c_str(), star, cd.level);
+					if(cd.attack < 0 && cd.defense < 0)
+						myswprintf(line2, L"?/?");
+					else if(cd.attack < 0)
+						myswprintf(line2, L"?/%d", cd.defense);
+					else if(cd.defense < 0)
+						myswprintf(line2, L"%d/?", cd.attack);
+					else
+						myswprintf(line2, L"%d/%d", cd.attack, cd.defense);
+				}
+			} else {
+				const auto& tp = dataManager.FormatType(cd.type);
+				myswprintf(line1, L"[%ls]", tp.c_str());
+			}
+			if(line1[0] && sub1Clip.isValid())
+				guiFont->drawUstring(line1, sub1Rect, irr::video::SColor(255, 125, 211, 252), false, true, &sub1Clip);
+			if(line2[0] && sub2Clip.isValid())
+				guiFont->drawUstring(line2, sub2Rect, irr::video::SColor(255, 245, 208, 138), false, true, &sub2Clip);
+		}
+	}
+
+	// 右侧滚动条
+	if(maxScroll > 0) {
+		irr::core::recti sbTrack(panelRect.LowerRightCorner.X - sbW - 4, listRect.UpperLeftCorner.Y,
+			panelRect.LowerRightCorner.X - 4, listRect.LowerRightCorner.Y);
+		driver->draw2DRectangle(irr::video::SColor(120, 30, 41, 59), sbTrack);
+		irr::s32 thumbH = std::max<irr::s32>(24, static_cast<irr::s32>(static_cast<float>(listH) * listH / totalH));
+		irr::s32 thumbY = sbTrack.UpperLeftCorner.Y + static_cast<irr::s32>(static_cast<float>(setcode_drawer_scroll) / maxScroll * (listH - thumbH));
+		irr::core::recti sbThumb(sbTrack.UpperLeftCorner.X + 1, thumbY, sbTrack.LowerRightCorner.X - 1, thumbY + thumbH);
+		driver->draw2DRectangle(setcode_drawer_dragging ? irr::video::SColor(240, 56, 189, 248) : irr::video::SColor(200, 100, 149, 237), sbThumb);
 	}
 }
 }
