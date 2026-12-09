@@ -783,8 +783,8 @@ def main():
     state_path = os.path.join(EXPANSIONS_DIR, cfg["state"])
 
     print("\n请选择同步范围：")
-    print("  1. 仅同步 deck/ 目录中的全部卡组（极快，推荐先试）")
-    print("  2. 同步全卡池（含 cards.cdb 与超先行服补丁，支持断点续传与增量升级）")
+    print("  1. 同步全卡池（含 cards.cdb 与超先行服补丁，支持断点续传与增量升级，推荐）")
+    print("  2. 仅同步 deck/ 目录中的全部卡组（极快）")
     scope = input("请输入选项 [1/2，默认 1]: ").strip() or "1"
 
     print("\n请选择输出方式：")
@@ -814,7 +814,7 @@ def main():
             f"（其中 9 位先行卡 {len(pre_9digit_ids)} 张，现有散图 {len(loose_pic_ids)} 张）"
         )
 
-    if scope == "1":
+    if scope == "2":
         target_ids = collect_ids_from_decks()
     else:
         target_ids = local_cdb_ids | ext_cdb_ids | pre_9digit_ids
