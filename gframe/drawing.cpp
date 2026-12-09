@@ -2342,25 +2342,121 @@ void Game::DrawSetcodeDrawer() {
 	irr::s32 rowH = std::max<irr::s32>(fontH * 3 + 12, static_cast<irr::s32>(56 * uiScale + 0.5f));
 	irr::s32 sbW = std::max<irr::s32>(8, static_cast<irr::s32>(8 * uiScale + 0.5f));
 
-	auto drawBorder = [&](const irr::core::recti& r, irr::video::SColor col, const irr::core::recti* clip = nullptr) {
-		driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.LowerRightCorner.X, r.UpperLeftCorner.Y + 1), clip);
-		driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.LowerRightCorner.Y - 1, r.LowerRightCorner.X, r.LowerRightCorner.Y), clip);
-		driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + 1, r.LowerRightCorner.Y), clip);
-		driver->draw2DRectangle(col, irr::core::recti(r.LowerRightCorner.X - 1, r.UpperLeftCorner.Y, r.LowerRightCorner.X, r.LowerRightCorner.Y), clip);
+	irr::s32 panelRad = std::max<irr::s32>(6, static_cast<irr::s32>(8 * uiScale + 0.5f));
+	irr::s32 cardRad = std::max<irr::s32>(4, static_cast<irr::s32>(6 * uiScale + 0.5f));
+	irr::s32 ctrlRad = std::max<irr::s32>(4, static_cast<irr::s32>(5 * uiScale + 0.5f));
+
+	// 抗锯齿圆角填充（支持仅顶圆角，供顶栏贴合外框）
+	auto drawRoundedFill = [&](const irr::core::recti& r, irr::s32 rad, irr::video::SColor col,
+		const irr::core::recti* clip = nullptr, bool roundTop = true, bool roundBottom = true) {
+		if(col.getAlpha() == 0 || r.getWidth() <= 0 || r.getHeight() <= 0)
+			return;
+		rad = std::max<irr::s32>(0, std::min<irr::s32>(rad, std::min(r.getWidth() / 2, r.getHeight() / 2)));
+		if(rad == 0 || (!roundTop && !roundBottom)) {
+			driver->draw2DRectangle(col, r, clip);
+			return;
+		}
+		irr::s32 topR = roundTop ? rad : 0;
+		irr::s32 botR = roundBottom ? rad : 0;
+		if(r.UpperLeftCorner.Y + topR < r.LowerRightCorner.Y - botR) {
+			driver->draw2DRectangle(col, irr::core::recti(
+				r.UpperLeftCorner.X, r.UpperLeftCorner.Y + topR,
+				r.LowerRightCorner.X, r.LowerRightCorner.Y - botR), clip);
+		}
+		float radF = static_cast<float>(rad);
+		for(irr::s32 dy = 0; dy < rad; ++dy) {
+			float cy = radF - 0.5f - static_cast<float>(dy);
+			float dxSq = radF * radF - cy * cy;
+			float insetF = radF - (dxSq > 0.0f ? sqrtf(dxSq) : 0.0f);
+			irr::s32 insetI = static_cast<irr::s32>(ceilf(insetF));
+			float edgeCov = static_cast<float>(insetI) - insetF;
+			irr::s32 xL = r.UpperLeftCorner.X + insetI;
+			irr::s32 xR = r.LowerRightCorner.X - insetI;
+			irr::u32 aa = (insetI > 0 && edgeCov > 0.02f) ? static_cast<irr::u32>(col.getAlpha() * edgeCov + 0.5f) : 0;
+			irr::video::SColor edgeCol(aa, col.getRed(), col.getGreen(), col.getBlue());
+			auto drawRow = [&](irr::s32 y) {
+				if(xL < xR)
+					driver->draw2DRectangle(col, irr::core::recti(xL, y, xR, y + 1), clip);
+				if(aa > 0) {
+					if(xL - 1 >= r.UpperLeftCorner.X)
+						driver->draw2DRectangle(edgeCol, irr::core::recti(xL - 1, y, xL, y + 1), clip);
+					if(xR < r.LowerRightCorner.X)
+						driver->draw2DRectangle(edgeCol, irr::core::recti(xR, y, xR + 1, y + 1), clip);
+				}
+			};
+			if(roundTop)
+				drawRow(r.UpperLeftCorner.Y + dy);
+			if(roundBottom)
+				drawRow(r.LowerRightCorner.Y - 1 - dy);
+		}
 	};
 
-	// 背景与边框
-	driver->draw2DRectangle(irr::video::SColor(235, 13, 21, 34), panelRect);
-	drawBorder(panelRect, irr::video::SColor(220, 56, 189, 248));
+	// 抗锯齿 1px 圆角描边
+	auto drawRoundedBorder = [&](const irr::core::recti& r, irr::s32 rad, irr::video::SColor col,
+		const irr::core::recti* clip = nullptr) {
+		if(col.getAlpha() == 0 || r.getWidth() < 2 || r.getHeight() < 2)
+			return;
+		rad = std::max<irr::s32>(0, std::min<irr::s32>(rad, std::min(r.getWidth() / 2, r.getHeight() / 2)));
+		if(r.UpperLeftCorner.X + rad < r.LowerRightCorner.X - rad) {
+			driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X + rad, r.UpperLeftCorner.Y, r.LowerRightCorner.X - rad, r.UpperLeftCorner.Y + 1), clip);
+			driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X + rad, r.LowerRightCorner.Y - 1, r.LowerRightCorner.X - rad, r.LowerRightCorner.Y), clip);
+		}
+		if(r.UpperLeftCorner.Y + rad < r.LowerRightCorner.Y - rad) {
+			driver->draw2DRectangle(col, irr::core::recti(r.UpperLeftCorner.X, r.UpperLeftCorner.Y + rad, r.UpperLeftCorner.X + 1, r.LowerRightCorner.Y - rad), clip);
+			driver->draw2DRectangle(col, irr::core::recti(r.LowerRightCorner.X - 1, r.UpperLeftCorner.Y + rad, r.LowerRightCorner.X, r.LowerRightCorner.Y - rad), clip);
+		}
+		if(rad == 0)
+			return;
+		float radF = static_cast<float>(rad);
+		float ringR = radF - 0.5f;
+		float rOuter = ringR + 1.0f;
+		float rInner = std::max(0.0f, ringR - 1.0f);
+		for(irr::s32 dy = 0; dy < rad; ++dy) {
+			float cy = radF - 0.5f - static_cast<float>(dy);
+			float outSq = rOuter * rOuter - cy * cy;
+			float maxCx = outSq > 0.0f ? sqrtf(outSq) : 0.0f;
+			float minCx = (rInner > cy) ? sqrtf(rInner * rInner - cy * cy) : 0.0f;
+			irr::s32 pxMin = std::max<irr::s32>(0, static_cast<irr::s32>(floorf(radF - 0.5f - maxCx)));
+			irr::s32 pxMax = std::min<irr::s32>(rad - 1, static_cast<irr::s32>(ceilf(radF - 0.5f - minCx)));
+			for(irr::s32 px = pxMin; px <= pxMax; ++px) {
+				float cx = radF - 0.5f - static_cast<float>(px);
+				float dist = sqrtf(cx * cx + cy * cy);
+				float cov = 1.0f - fabsf(dist - ringR);
+				if(cov <= 0.02f)
+					continue;
+				irr::u32 aa = static_cast<irr::u32>(col.getAlpha() * cov + 0.5f);
+				if(aa == 0)
+					continue;
+				irr::video::SColor pCol(aa, col.getRed(), col.getGreen(), col.getBlue());
+				irr::s32 lx = r.UpperLeftCorner.X + px;
+				irr::s32 rx = r.LowerRightCorner.X - 1 - px;
+				irr::s32 ty = r.UpperLeftCorner.Y + dy;
+				irr::s32 by = r.LowerRightCorner.Y - 1 - dy;
+				driver->draw2DRectangle(pCol, irr::core::recti(lx, ty, lx + 1, ty + 1), clip);
+				driver->draw2DRectangle(pCol, irr::core::recti(rx, ty, rx + 1, ty + 1), clip);
+				driver->draw2DRectangle(pCol, irr::core::recti(lx, by, lx + 1, by + 1), clip);
+				driver->draw2DRectangle(pCol, irr::core::recti(rx, by, rx + 1, by + 1), clip);
+			}
+		}
+	};
 
-	// 顶栏
+	// 背景底板（圆角深蓝毛玻璃）
+	drawRoundedFill(panelRect, panelRad, irr::video::SColor(236, 14, 21, 34));
+
+	// 顶栏（仅顶部圆角，严丝合缝内嵌于外框）
 	irr::core::recti headerRect(panelRect.UpperLeftCorner.X + 1, panelRect.UpperLeftCorner.Y + 1,
 		panelRect.LowerRightCorner.X - 1, panelRect.UpperLeftCorner.Y + headerH);
-	driver->draw2DRectangle(irr::video::SColor(245, 20, 34, 54), headerRect);
-	driver->draw2DRectangle(irr::video::SColor(130, 56, 189, 248),
-		irr::core::recti(headerRect.UpperLeftCorner.X, headerRect.LowerRightCorner.Y - 1, headerRect.LowerRightCorner.X, headerRect.LowerRightCorner.Y));
+	drawRoundedFill(headerRect, std::max<irr::s32>(0, panelRad - 1), irr::video::SColor(242, 20, 31, 48), nullptr, true, false);
+	driver->draw2DRectangle(irr::video::SColor(110, 76, 98, 126),
+		irr::core::recti(headerRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y - 1, headerRect.LowerRightCorner.X - 4, headerRect.LowerRightCorner.Y));
 
-	// 关闭按钮 ×（带悬停光效）
+	// 标题左侧青色装饰竖条（与左侧卡名框呼应）
+	irr::s32 accentH = std::max<irr::s32>(12, fontH);
+	irr::s32 accentY = headerRect.UpperLeftCorner.Y + (headerRect.getHeight() - accentH) / 2;
+	drawRoundedFill(irr::core::recti(headerRect.UpperLeftCorner.X + 8, accentY, headerRect.UpperLeftCorner.X + 11, accentY + accentH),
+		1, irr::video::SColor(240, 56, 189, 248));
+
+	// 关闭按钮 ×（圆角 + 悬停红光）
 	irr::s32 closeSize = headerH - 8;
 	irr::core::recti closeRect(headerRect.LowerRightCorner.X - closeSize - 6, headerRect.UpperLeftCorner.Y + 4,
 		headerRect.LowerRightCorner.X - 6, headerRect.LowerRightCorner.Y - 4);
@@ -2369,24 +2465,24 @@ void Game::DrawSetcodeDrawer() {
 		: irr::video::SColor(200, 30, 41, 59);
 	irr::video::SColor closeBorder = setcode_drawer_hover_close
 		? irr::video::SColor(255, 248, 113, 113)
-		: irr::video::SColor(180, 100, 116, 139);
+		: irr::video::SColor(165, 86, 108, 136);
 	irr::video::SColor closeFg = setcode_drawer_hover_close
 		? irr::video::SColor(255, 255, 255, 255)
 		: irr::video::SColor(255, 226, 232, 240);
-	driver->draw2DRectangle(closeBg, closeRect);
-	drawBorder(closeRect, closeBorder);
+	drawRoundedFill(closeRect, ctrlRad, closeBg);
+	drawRoundedBorder(closeRect, ctrlRad, closeBorder);
 	guiFont->drawUstring(L"\u00d7", closeRect, closeFg, true, true, &closeRect);
 
 	// 顶栏标题 + 总数
 	wchar_t titleBuf[256];
 	myswprintf(titleBuf, L"%ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
-	irr::core::recti titleRect(headerRect.UpperLeftCorner.X + 10, headerRect.UpperLeftCorner.Y,
+	irr::core::recti titleRect(headerRect.UpperLeftCorner.X + 17, headerRect.UpperLeftCorner.Y,
 		closeRect.UpperLeftCorner.X - 6, headerRect.LowerRightCorner.Y);
 	guiFont->drawUstring(titleBuf, titleRect, irr::video::SColor(255, 248, 250, 252), false, true, &titleRect);
 
-	// 多字段并排标签栏（仅在 >=2 个字段时显示）
-	irr::core::recti tabBarRect(panelRect.UpperLeftCorner.X + 4, headerRect.LowerRightCorner.Y + 3,
-		panelRect.LowerRightCorner.X - 4, headerRect.LowerRightCorner.Y + tabBarH);
+	// 多字段圆角标签栏（仅在 >=2 个字段时显示）
+	irr::core::recti tabBarRect(panelRect.UpperLeftCorner.X + 5, headerRect.LowerRightCorner.Y + 4,
+		panelRect.LowerRightCorner.X - 5, headerRect.LowerRightCorner.Y + tabBarH);
 	if(hasTabs) {
 		irr::s32 n = static_cast<irr::s32>(setcode_drawer_tabs.size());
 		irr::s32 gap = 4;
@@ -2399,20 +2495,16 @@ void Game::DrawSetcodeDrawer() {
 			bool isActive = (static_cast<size_t>(t) == setcode_drawer_tab_index);
 			bool isTabHover = (t == setcode_drawer_hover_tab);
 			irr::video::SColor tBg = isActive
-				? irr::video::SColor(235, 22, 74, 118)
-				: (isTabHover ? irr::video::SColor(225, 36, 56, 84) : irr::video::SColor(185, 18, 29, 46));
+				? irr::video::SColor(235, 22, 68, 108)
+				: (isTabHover ? irr::video::SColor(220, 34, 52, 78) : irr::video::SColor(185, 18, 29, 46));
 			irr::video::SColor tBorder = isActive
-				? irr::video::SColor(245, 56, 189, 248)
-				: (isTabHover ? irr::video::SColor(200, 125, 211, 252) : irr::video::SColor(130, 71, 85, 105));
+				? irr::video::SColor(235, 56, 189, 248)
+				: (isTabHover ? irr::video::SColor(190, 125, 211, 252) : irr::video::SColor(125, 71, 85, 105));
 			irr::video::SColor tText = isActive
 				? irr::video::SColor(255, 248, 250, 252)
 				: (isTabHover ? irr::video::SColor(255, 226, 232, 240) : irr::video::SColor(220, 148, 163, 184));
-			driver->draw2DRectangle(tBg, tr);
-			drawBorder(tr, tBorder);
-			if(isActive) {
-				driver->draw2DRectangle(irr::video::SColor(255, 56, 189, 248),
-					irr::core::recti(tr.UpperLeftCorner.X + 1, tr.LowerRightCorner.Y - 2, tr.LowerRightCorner.X - 1, tr.LowerRightCorner.Y));
-			}
+			drawRoundedFill(tr, ctrlRad, tBg);
+			drawRoundedBorder(tr, ctrlRad, tBorder);
 			irr::core::recti textClip(tr.UpperLeftCorner.X + 3, tr.UpperLeftCorner.Y, tr.LowerRightCorner.X - 3, tr.LowerRightCorner.Y);
 			guiFont->drawUstring(setcode_drawer_tabs[t].title.c_str(), textClip, tText, true, true, &textClip);
 		}
@@ -2420,8 +2512,8 @@ void Game::DrawSetcodeDrawer() {
 
 	// 列表区
 	irr::s32 listTop = hasTabs ? (tabBarRect.LowerRightCorner.Y + 4) : (headerRect.LowerRightCorner.Y + 4);
-	irr::core::recti listRect(panelRect.UpperLeftCorner.X + 4, listTop,
-		panelRect.LowerRightCorner.X - sbW - 6, panelRect.LowerRightCorner.Y - 4);
+	irr::core::recti listRect(panelRect.UpperLeftCorner.X + 5, listTop,
+		panelRect.LowerRightCorner.X - sbW - 7, panelRect.LowerRightCorner.Y - 5);
 	irr::s32 listH = std::max<irr::s32>(1, listRect.getHeight());
 	irr::s32 totalH = static_cast<irr::s32>(setcode_drawer_cards.size()) * rowH;
 	irr::s32 maxScroll = std::max<irr::s32>(0, totalH - listH);
@@ -2442,16 +2534,15 @@ void Game::DrawSetcodeDrawer() {
 		bool isSelected = (code == setcode_drawer_selected || code == showingcode);
 		bool isHovered = (idx == setcode_drawer_hover);
 		irr::video::SColor bgCol = isSelected
-			? irr::video::SColor(235, 23, 46, 78)
-			: (isHovered ? irr::video::SColor(225, 28, 41, 61) : irr::video::SColor(185, 17, 26, 40));
-		driver->draw2DRectangle(bgCol, rowRect, &listRect);
+			? irr::video::SColor(235, 22, 46, 78)
+			: (isHovered ? irr::video::SColor(225, 28, 41, 61) : irr::video::SColor(180, 19, 29, 45));
+		drawRoundedFill(rowRect, cardRad, bgCol, &listRect);
 		if(isSelected)
-			drawBorder(rowRect, irr::video::SColor(230, 56, 189, 248), &listRect);
+			drawRoundedBorder(rowRect, cardRad, irr::video::SColor(225, 56, 189, 248), &listRect);
 		else if(isHovered)
-			drawBorder(rowRect, irr::video::SColor(150, 125, 211, 252), &listRect);
+			drawRoundedBorder(rowRect, cardRad, irr::video::SColor(150, 125, 211, 252), &listRect);
 		else
-			driver->draw2DRectangle(irr::video::SColor(70, 148, 163, 184),
-				irr::core::recti(rowRect.UpperLeftCorner.X + 4, rowRect.LowerRightCorner.Y - 1, rowRect.LowerRightCorner.X - 4, rowRect.LowerRightCorner.Y), &listRect);
+			drawRoundedBorder(rowRect, cardRad, irr::video::SColor(75, 76, 98, 126), &listRect);
 
 		// 卡图缩略图
 		irr::core::recti thumbRect(rowRect.UpperLeftCorner.X + pad, rowRect.UpperLeftCorner.Y + (rowRect.getHeight() - thumbH) / 2,
@@ -2516,15 +2607,20 @@ void Game::DrawSetcodeDrawer() {
 		}
 	}
 
-	// 右侧滚动条
+	// 右侧胶囊滚动条
 	if(maxScroll > 0) {
 		irr::core::recti sbTrack(panelRect.LowerRightCorner.X - sbW - 4, listRect.UpperLeftCorner.Y,
 			panelRect.LowerRightCorner.X - 4, listRect.LowerRightCorner.Y);
-		driver->draw2DRectangle(irr::video::SColor(120, 30, 41, 59), sbTrack);
+		irr::s32 sbRad = std::max<irr::s32>(2, sbW / 2);
+		drawRoundedFill(sbTrack, sbRad, irr::video::SColor(115, 30, 41, 59));
 		irr::s32 thumbH = std::max<irr::s32>(24, static_cast<irr::s32>(static_cast<float>(listH) * listH / totalH));
 		irr::s32 thumbY = sbTrack.UpperLeftCorner.Y + static_cast<irr::s32>(static_cast<float>(setcode_drawer_scroll) / maxScroll * (listH - thumbH));
 		irr::core::recti sbThumb(sbTrack.UpperLeftCorner.X + 1, thumbY, sbTrack.LowerRightCorner.X - 1, thumbY + thumbH);
-		driver->draw2DRectangle(setcode_drawer_dragging ? irr::video::SColor(240, 56, 189, 248) : irr::video::SColor(200, 100, 149, 237), sbThumb);
+		drawRoundedFill(sbThumb, std::max<irr::s32>(2, sbThumb.getWidth() / 2),
+			setcode_drawer_dragging ? irr::video::SColor(240, 56, 189, 248) : irr::video::SColor(195, 100, 149, 237));
 	}
+
+	// 外框圆角描边最后绘制，统一包住顶栏与主体（与 wInfos 边框同色系）
+	drawRoundedBorder(panelRect, panelRad, irr::video::SColor(205, 76, 98, 126));
 }
 }
