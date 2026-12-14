@@ -265,8 +265,20 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 
 	struct ZoneRevealedCard {
 		uint32_t code{ 0 };
-		uint8_t tag{ 0 };       // 0=检索, 1=展示, 2=回收（后续接协议）
-		bool uncertain{ false };
+		uint8_t tag{ 0 };       // 0=检索, 1=展示, 2=回收
+		int turn{ 0 };
+		ZoneRevealedCard() = default;
+		ZoneRevealedCard(uint32_t c, uint8_t t, int tn) : code(c), tag(t), turn(tn) {}
+	};
+	struct ZonePendingHandSource {
+		const ClientCard* card{ nullptr };
+		uint32_t code{ 0 };
+		uint8_t tag{ 0 };       // 0=检索, 2=回收
+		int turn{ 0 };
+		bool alreadyRecorded{ false };
+		ZonePendingHandSource() = default;
+		ZonePendingHandSource(const ClientCard* p, uint32_t c, uint8_t t, int tn, bool rec)
+			: card(p), code(c), tag(t), turn(tn), alreadyRecorded(rec) {}
 	};
 	struct ZonePanelMetrics {
 		irr::core::recti panel;
@@ -296,6 +308,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 		irr::core::recti segTrack;
 		irr::core::recti cardInfo;
 		irr::core::recti infoBody;
+		irr::core::recti revealDrawer;
 		irr::core::recti globalToggleMe;
 		irr::core::recti globalToggleOpp;
 		ZonePanelMetrics reveal;
@@ -315,21 +328,37 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	int zone_hover_slot{ -1 };
 	int zone_hover_part{ 0 };         // 0=无, 1=卡槽/溢出格, 2=我方, 3=对手, 4=计数气泡
 	bool zone_summary_active{ false };
+	bool zone_reveal_drawer_open{ false };
+	bool zone_last_setcode_open{ false };
+	bool zone_reveal_drawer_dragging{ false };
+	irr::s32 zone_reveal_drawer_drag_offset{ 0 };
+	irr::s32 zone_reveal_drawer_scroll{ 0 };
+	int zone_reveal_drawer_hover{ -1 }; // -1=无, -2=关闭按钮, >=0=倒序行索引
 	irr::core::dimension2du zone_layout_size{ 0, 0 };
 	irr::gui::CGUITTFont* zoneHdrFont{ nullptr };
 	irr::gui::CGUITTFont* zoneMiniFont{ nullptr };
+	irr::gui::CGUITTFont* zoneTagFont{ nullptr };
 	std::vector<ZoneRevealedCard> zone_revealed_cards;
+	std::vector<ZonePendingHandSource> zone_pending_hand_sources;
 
 	ZoneSummaryLayout GetZoneSummaryLayout() const;
 	std::vector<ClientCard*> GetZoneFaceupExtra(int player) const;
 	void UpdateDuelCardInfoDock(bool wantDocked);
 	void LayoutMiniControlBar();
+	void ClearZoneRevealed();
+	void ClearZonePendingHandSources();
+	void OnOpponentMoveToHand(const ClientCard* card, uint32_t code, uint32_t prevLoc, uint32_t prevPos);
+	void OnOpponentConfirmHandCard(const ClientCard* card, uint32_t code, int controler, uint32_t location);
+	void ToggleZoneRevealDrawer();
+	void CloseZoneRevealDrawer();
+	void SyncZoneDrawerMutex();
 	void ResetZoneSummary();
 	void OpenZoneFullWindow(int player, int location);
 	bool HandleDuelCardInfoEvent(const irr::SEvent& event);
 	bool HandleZoneSummaryEvent(const irr::SEvent& event);
 	void DrawDuelPanelsBack();
 	void DrawZoneSummary();
+	void DrawZoneRevealDrawer();
 	void DrawMiniControlAccents();
 	void LoadExpansions(const char* expansions_path);
 	void LoadExpansionsAll();
