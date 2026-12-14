@@ -4295,7 +4295,17 @@ void Game::LayoutMiniControlBar() {
 
 	setBtn(btnLeaveGame, topLeft);
 	setBtn(btnShuffle, topRight);
-	setBtn(btnCancelOrFinish, topRight);
+	irr::core::recti cancelRc = Resize(493, 315, 547, 339);
+	if(wPhase && btnPhaseStatus && btnPhaseStatus->getRelativePosition().getWidth() > 0) {
+		auto wp = wPhase->getRelativePosition();
+		auto m1 = btnPhaseStatus->getRelativePosition();
+		irr::s32 gap = std::max<irr::s32>(4, pxY(10));
+		irr::s32 top = wp.UpperLeftCorner.Y + m1.LowerRightCorner.Y + gap;
+		cancelRc = irr::core::recti(
+			wp.UpperLeftCorner.X + m1.UpperLeftCorner.X, top,
+			wp.UpperLeftCorner.X + m1.LowerRightCorner.X, top + m1.getHeight());
+	}
+	setBtn(btnCancelOrFinish, cancelRc);
 	setBtn(btnSpectatorSwap, topRight);
 
 	irr::s32 ins = std::max<irr::s32>(2, pxX(3));
