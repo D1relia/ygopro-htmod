@@ -1043,6 +1043,8 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 				break;
 			if(mainGame->btnM2->isVisible() && mainGame->btnM2->getAbsolutePosition().isPointInside(mousepos))
 				break;
+			if(mainGame->btnCancelOrFinish && mainGame->btnCancelOrFinish->isVisible() && mainGame->btnCancelOrFinish->getAbsolutePosition().isPointInside(mousepos))
+				break;
 			if(panel && panel->isVisible())
 				break;
 			GetHoverField(x, y);
