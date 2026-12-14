@@ -3222,7 +3222,7 @@ void Game::OnResize() {
 	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
 	irr::u32 hdrFontSize = std::max<irr::u32>(14, static_cast<irr::u32>(28.0f * zoneScale + 0.5f));
 	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(20.0f * zoneScale + 0.5f));
-	irr::u32 tagFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(14.5f * zoneScale + 0.5f));
+	irr::u32 tagFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(19.0f * zoneScale + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	irr::gui::CGUITTFont* oldZoneTag = zoneTagFont;
