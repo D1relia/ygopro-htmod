@@ -1130,9 +1130,9 @@ bool Game::Initialize() {
 	btnSpectatorSwap = env->addButton(irr::core::rect<irr::s32>(205, 100, 295, 135), 0, BUTTON_REPLAY_SWAP, dataManager.GetSysString(1346));
 	btnSpectatorSwap->setVisible(false);
 	//chain buttons
-	btnChainIgnore = env->addButton(irr::core::rect<irr::s32>(205, 100, 295, 135), 0, BUTTON_CHAIN_IGNORE, dataManager.GetSysString(1292));
-	btnChainAlways = env->addButton(irr::core::rect<irr::s32>(205, 140, 295, 175), 0, BUTTON_CHAIN_ALWAYS, dataManager.GetSysString(1293));
-	btnChainWhenAvail = env->addButton(irr::core::rect<irr::s32>(205, 180, 295, 215), 0, BUTTON_CHAIN_WHENAVAIL, dataManager.GetSysString(1294));
+	btnChainIgnore = env->addButton(irr::core::rect<irr::s32>(205, 100, 295, 135), 0, BUTTON_CHAIN_IGNORE, L"忽略");
+	btnChainAlways = env->addButton(irr::core::rect<irr::s32>(205, 140, 295, 175), 0, BUTTON_CHAIN_ALWAYS, L"全时点");
+	btnChainWhenAvail = env->addButton(irr::core::rect<irr::s32>(205, 180, 295, 215), 0, BUTTON_CHAIN_WHENAVAIL, L"可用");
 	btnChainIgnore->setIsPushButton(true);
 	btnChainAlways->setIsPushButton(true);
 	btnChainWhenAvail->setIsPushButton(true);
@@ -2747,6 +2747,8 @@ void Game::CloseGameWindow() {
 	wPosSelect->setVisible(false);
 	wQuery->setVisible(false);
 	wReplayControl->setVisible(false);
+	wReplayControl->setDrawBorder(false);
+	wReplayControl->setDrawBackground(false);
 	wReplaySave->setVisible(false);
 	stHintMsg->setVisible(false);
 	stTip->setVisible(false);
@@ -3174,21 +3176,20 @@ void Game::OnResize() {
 	ResizeChatInputWindow();
 	ResizeCmdMenu();
 
-	btnLeaveGame->setRelativePosition(Resize(205, 5, 295, 80));
-	wReplayControl->setRelativePosition(Resize(205, 143, 295, 273));
-	btnReplayStart->setRelativePosition(Resize(5, 5, 85, 25));
-	btnReplayPause->setRelativePosition(Resize(5, 5, 85, 25));
-	btnReplaySwap->setRelativePosition(Resize(5, 30, 85, 50));
-	btnReplayStep->setRelativePosition(Resize(5, 55, 85, 75));
-	btnReplayUndo->setRelativePosition(Resize(5, 80, 85, 100));
-	btnReplayExit->setRelativePosition(Resize(5, 105, 85, 125));
-
-	btnSpectatorSwap->setRelativePosition(Resize(205, 100, 295, 135));
-	btnChainAlways->setRelativePosition(Resize(205, 140, 295, 175));
-	btnChainIgnore->setRelativePosition(Resize(205, 100, 295, 135));
-	btnChainWhenAvail->setRelativePosition(Resize(205, 180, 295, 215));
-	btnShuffle->setRelativePosition(Resize(205, 230, 295, 265));
-	btnCancelOrFinish->setRelativePosition(Resize(205, 230, 295, 265));
+	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
+	irr::u32 hdrFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(19.0f * zoneScale + 0.5f));
+	irr::u32 miniFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(13.0f * zoneScale + 0.5f));
+	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
+	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
+	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, hdrFontSize))
+		zoneHdrFont = f;
+	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, miniFontSize))
+		zoneMiniFont = f;
+	LayoutMiniControlBar();
+	if(oldZoneHdr && oldZoneHdr != zoneHdrFont)
+		oldZoneHdr->drop();
+	if(oldZoneMini && oldZoneMini != zoneMiniFont)
+		oldZoneMini->drop();
 
 	btnBigCardOriginalSize->setRelativePosition(Resize(205, 100, 295, 135));
 	btnBigCardZoomIn->setRelativePosition(Resize(205, 140, 295, 175));
@@ -3998,6 +3999,400 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 				return true;
 			}
 		}
+	}
+	return false;
+}
+Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
+	ZoneSummaryLayout L;
+	float sx = std::max(1u, window_size.Width) / 2560.0f;
+	float sy = std::max(1u, window_size.Height) / 1440.0f;
+	float s = std::min(sx, sy);
+	auto pxX = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sx + 0.5f); };
+	auto pxY = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sy + 0.5f); };
+	auto pxS = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * s + 0.5f); };
+
+	L.panelRad = std::max<irr::s32>(6, pxS(14));
+	L.btnRad = std::max<irr::s32>(4, pxS(8));
+	L.iconSize = std::max<irr::s32>(12, pxS(24));
+	L.hoverLift = std::max<irr::s32>(2, pxS(6));
+
+	// 顶部迷你操作条（齐平血条）
+	L.ctrlFull = irr::core::recti(pxX(468), pxY(14), pxX(784), pxY(125));
+	irr::s32 cPadX = std::max<irr::s32>(6, pxX(12));
+	irr::s32 cPadY = std::max<irr::s32>(5, pxY(12));
+	irr::s32 cRowGap = std::max<irr::s32>(4, pxY(9));
+	irr::s32 cRowH = std::max<irr::s32>(14, (L.ctrlFull.getHeight() - cPadY * 2 - cRowGap) / 2);
+	L.ctrlCompact = irr::core::recti(
+		L.ctrlFull.UpperLeftCorner.X, L.ctrlFull.UpperLeftCorner.Y,
+		L.ctrlFull.LowerRightCorner.X, L.ctrlFull.UpperLeftCorner.Y + cPadY * 2 + cRowH);
+	L.segTrack = irr::core::recti(
+		L.ctrlFull.UpperLeftCorner.X + cPadX,
+		L.ctrlFull.UpperLeftCorner.Y + cPadY + cRowH + cRowGap,
+		L.ctrlFull.LowerRightCorner.X - cPadX,
+		L.ctrlFull.LowerRightCorner.Y - cPadY);
+
+	// 3 块展示简报区（上 1 下 2 不对称）
+	L.reveal.panel = irr::core::recti(pxX(468), pxY(141), pxX(1056), pxY(327));
+	L.banish.panel = irr::core::recti(pxX(468), pxY(339), pxX(688), pxY(613));
+	L.grave.panel = irr::core::recti(pxX(700), pxY(339), pxX(1056), pxY(613));
+
+	irr::s32 headerH = std::max<irr::s32>(22, pxY(47));
+	irr::s32 hPad = std::max<irr::s32>(5, pxX(10));
+	irr::s32 badgeH = std::max<irr::s32>(15, pxY(24));
+	irr::s32 badgeW = std::max<irr::s32>(20, pxX(36));
+	auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
+	irr::s32 oppTextW = mf ? static_cast<irr::s32>(mf->getDimension(L"对手").Width) : pxX(24);
+	irr::s32 halfW = std::max<irr::s32>(pxX(34), oppTextW + std::max<irr::s32>(2, pxX(6)));
+	irr::s32 tGap = std::max<irr::s32>(3, pxX(6));
+
+	auto setupHeader = [&](ZonePanelMetrics& m, bool hasToggle) {
+		m.header = irr::core::recti(m.panel.UpperLeftCorner.X, m.panel.UpperLeftCorner.Y,
+			m.panel.LowerRightCorner.X, m.panel.UpperLeftCorner.Y + headerH);
+		irr::s32 cy = (m.header.UpperLeftCorner.Y + m.header.LowerRightCorner.Y) / 2;
+		m.countBadge = irr::core::recti(
+			m.panel.LowerRightCorner.X - hPad - badgeW, cy - badgeH / 2,
+			m.panel.LowerRightCorner.X - hPad, cy + badgeH / 2);
+		if(hasToggle) {
+			irr::s32 tRight = m.countBadge.UpperLeftCorner.X - tGap;
+			irr::s32 tLeft = tRight - (halfW * 2 + 4);
+			irr::s32 innerT = cy - badgeH / 2 + 2;
+			irr::s32 innerB = cy + badgeH / 2 - 2;
+			m.toggleMe = irr::core::recti(tLeft + 2, innerT, tLeft + 2 + halfW, innerB);
+			m.toggleOpp = irr::core::recti(tLeft + 2 + halfW, innerT, tRight - 2, innerB);
+		} else {
+			m.toggleMe = irr::core::recti();
+			m.toggleOpp = irr::core::recti();
+		}
+	};
+
+	auto setupGrid = [&](ZonePanelMetrics& m, int cols, int rows, irr::s32 cw, irr::s32 ch, irr::s32 gapX, irr::s32 gapY) {
+		m.cols = cols;
+		m.rows = rows;
+		m.cardW = cw;
+		m.cardH = ch;
+		m.gapX = gapX;
+		m.gapY = gapY;
+		irr::s32 gridW = cols * cw + (cols - 1) * gapX;
+		irr::s32 gridH = rows * ch + (rows - 1) * gapY;
+		irr::s32 bodyTop = m.header.LowerRightCorner.Y;
+		irr::s32 bodyH = m.panel.LowerRightCorner.Y - bodyTop;
+		m.gridX = m.panel.UpperLeftCorner.X + (m.panel.getWidth() - gridW) / 2;
+		m.gridY = bodyTop + (bodyH - gridH) / 2;
+	};
+
+	setupHeader(L.reveal, false);
+	setupHeader(L.banish, true);
+	setupHeader(L.grave, true);
+
+	// 已展示：单行 7 格
+	{
+		irr::s32 rPadX = std::max<irr::s32>(7, pxX(14));
+		irr::s32 rPadY = std::max<irr::s32>(6, pxY(14));
+		irr::s32 rGapX = std::max<irr::s32>(3, pxX(7));
+		irr::s32 maxW = (L.reveal.panel.getWidth() - rPadX * 2 - rGapX * 6) / 7;
+		irr::s32 maxH = L.reveal.panel.getHeight() - headerH - rPadY * 2;
+		irr::s32 ch = std::min(maxH, static_cast<irr::s32>(maxW * 254.0f / 177.0f + 0.5f));
+		irr::s32 cw = std::min(maxW, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
+		setupGrid(L.reveal, 7, 1, std::max<irr::s32>(16, cw), std::max<irr::s32>(22, ch), rGapX, 0);
+	}
+
+	// 除外（3×2）与墓地（5×2）共用同一套零重叠卡图尺寸
+	{
+		irr::s32 gPadX = std::max<irr::s32>(5, pxX(10));
+		irr::s32 gPadY = std::max<irr::s32>(6, pxY(12));
+		irr::s32 gGapX = std::max<irr::s32>(2, pxX(4));
+		irr::s32 gGapY = std::max<irr::s32>(4, pxY(10));
+		irr::s32 maxWb = (L.banish.panel.getWidth() - gPadX * 2 - gGapX * 2) / 3;
+		irr::s32 maxWg = (L.grave.panel.getWidth() - gPadX * 2 - gGapX * 4) / 5;
+		irr::s32 maxW = std::min(maxWb, maxWg);
+		irr::s32 maxH = (L.banish.panel.getHeight() - headerH - gPadY * 2 - gGapY) / 2;
+		irr::s32 ch = std::min(maxH, static_cast<irr::s32>(maxW * 254.0f / 177.0f + 0.5f));
+		irr::s32 cw = std::min(maxW, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
+		cw = std::max<irr::s32>(16, cw);
+		ch = std::max<irr::s32>(22, ch);
+		setupGrid(L.banish, 3, 2, cw, ch, gGapX, gGapY);
+		setupGrid(L.grave, 5, 2, cw, ch, gGapX, gGapY);
+	}
+	return L;
+}
+
+void Game::LayoutMiniControlBar() {
+	zone_layout_size = window_size;
+	ZoneSummaryLayout L = GetZoneSummaryLayout();
+	float sx = std::max(1u, window_size.Width) / 2560.0f;
+	float sy = std::max(1u, window_size.Height) / 1440.0f;
+	auto pxX = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sx + 0.5f); };
+	auto pxY = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sy + 0.5f); };
+
+	irr::s32 ctrlL = L.ctrlFull.UpperLeftCorner.X;
+	irr::s32 ctrlT = L.ctrlFull.UpperLeftCorner.Y;
+	irr::s32 ctrlR = L.ctrlFull.LowerRightCorner.X;
+	irr::s32 ctrlW = L.ctrlFull.getWidth();
+	irr::s32 ctrlH = L.ctrlFull.getHeight();
+	irr::s32 padX = std::max<irr::s32>(6, pxX(12));
+	irr::s32 padY = std::max<irr::s32>(5, pxY(12));
+	irr::s32 rowGap = std::max<irr::s32>(4, pxY(9));
+	irr::s32 rowH = std::max<irr::s32>(14, (ctrlH - padY * 2 - rowGap) / 2);
+
+	irr::s32 r1T = ctrlT + padY;
+	irr::s32 r1B = r1T + rowH;
+	irr::s32 g2 = std::max<irr::s32>(4, pxX(10));
+	irr::s32 w2 = (ctrlW - padX * 2 - g2) / 2;
+	irr::core::recti topLeft(ctrlL + padX, r1T, ctrlL + padX + w2, r1B);
+	irr::core::recti topRight(ctrlL + padX + w2 + g2, r1T, ctrlR - padX, r1B);
+
+	auto setBtn = [&](irr::gui::IGUIButton* btn, const irr::core::recti& rc, const wchar_t* text = nullptr) {
+		if(!btn)
+			return;
+		btn->setRelativePosition(rc);
+		btn->setOverrideFont(zoneHdrFont);
+		if(text)
+			btn->setText(text);
+	};
+
+	setBtn(btnLeaveGame, topLeft);
+	setBtn(btnShuffle, topRight);
+	setBtn(btnCancelOrFinish, topRight);
+	setBtn(btnSpectatorSwap, topRight);
+
+	irr::s32 ins = std::max<irr::s32>(2, pxX(3));
+	irr::s32 sg = std::max<irr::s32>(1, pxX(2));
+	irr::s32 inL = L.segTrack.UpperLeftCorner.X + ins;
+	irr::s32 inR = L.segTrack.LowerRightCorner.X - ins;
+	irr::s32 inT = L.segTrack.UpperLeftCorner.Y + ins;
+	irr::s32 inB = L.segTrack.LowerRightCorner.Y - ins;
+	irr::s32 sw = std::max<irr::s32>(10, (inR - inL - sg * 2) / 3);
+	setBtn(btnChainIgnore, irr::core::recti(inL, inT, inL + sw, inB), L"忽略");
+	setBtn(btnChainWhenAvail, irr::core::recti(inL + sw + sg, inT, inL + sw * 2 + sg, inB), L"可用");
+	setBtn(btnChainAlways, irr::core::recti(inL + (sw + sg) * 2, inT, inR, inB), L"全时点");
+
+	if(wReplayControl) {
+		wReplayControl->setRelativePosition(L.ctrlFull);
+		wReplayControl->setDrawBorder(false);
+		wReplayControl->setDrawBackground(false);
+		irr::s32 rr1T = padY;
+		irr::s32 rr1B = padY + rowH;
+		irr::s32 rr2T = rr1B + rowGap;
+		irr::s32 rr2B = ctrlH - padY;
+		irr::s32 g3 = std::max<irr::s32>(3, pxX(6));
+		irr::s32 w3 = std::max<irr::s32>(10, (ctrlW - padX * 2 - g3 * 2) / 3);
+		irr::s32 rg2 = std::max<irr::s32>(4, pxX(8));
+		irr::s32 rw2 = std::max<irr::s32>(10, (ctrlW - padX * 2 - rg2) / 2);
+		setBtn(btnReplayStart, irr::core::recti(padX, rr1T, padX + w3, rr1B));
+		setBtn(btnReplayPause, irr::core::recti(padX, rr1T, padX + w3, rr1B));
+		setBtn(btnReplaySwap, irr::core::recti(padX + w3 + g3, rr1T, padX + w3 * 2 + g3, rr1B));
+		setBtn(btnReplayExit, irr::core::recti(padX + (w3 + g3) * 2, rr1T, ctrlW - padX, rr1B));
+		setBtn(btnReplayUndo, irr::core::recti(padX, rr2T, padX + rw2, rr2B));
+		setBtn(btnReplayStep, irr::core::recti(padX + rw2 + rg2, rr2T, ctrlW - padX, rr2B));
+	}
+}
+
+void Game::ResetZoneSummary() {
+	if(!zone_summary_active)
+		return;
+	zone_summary_active = false;
+	zone_banish_player = 1;
+	zone_grave_player = 1;
+	zone_hover_panel = -1;
+	zone_hover_slot = -1;
+	zone_hover_part = 0;
+	zone_revealed_cards.clear();
+}
+
+void Game::OpenZoneFullWindow(int player, int location) {
+	if(!dInfo.isStarted || is_building)
+		return;
+	if(player != 0 && player != 1)
+		return;
+	if((dField.panel && dField.panel->isVisible())
+		|| (wCardSelect && wCardSelect->isVisible())
+		|| (wCardDisplay && wCardDisplay->isVisible()))
+		return;
+	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
+	if(location == LOCATION_GRAVE && dField.cant_check_grave && !isViewer)
+		return;
+	if(!isViewer) {
+		if(dInfo.curMsg != MSG_WAITING
+			&& dInfo.curMsg != MSG_SELECT_BATTLECMD
+			&& dInfo.curMsg != MSG_SELECT_IDLECMD
+			&& dInfo.curMsg != MSG_SELECT_CHAIN)
+			return;
+	}
+	const auto& vec = (location == LOCATION_GRAVE) ? dField.grave[player] : dField.remove[player];
+	if(vec.empty())
+		return;
+	if(wCmdMenu && wCmdMenu->isVisible())
+		dField.HideMenu();
+	dField.command_controler = player;
+	dField.command_location = location;
+	dField.command_sequence = 0;
+	dField.selectable_cards.assign(vec.rbegin(), vec.rend());
+	wchar_t formatBuffer[128];
+	int sysId = (location == LOCATION_GRAVE) ? 1004 : 1005;
+	myswprintf(formatBuffer, L"%ls(%zu)", dataManager.GetSysString(sysId), vec.size());
+	wCardSelect->setText(formatBuffer);
+	if(!isViewer)
+		dField.list_command = COMMAND_LIST;
+	dField.ShowSelectCard(true);
+}
+
+bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
+	if(!dInfo.isStarted || is_building) {
+		ResetZoneSummary();
+		return false;
+	}
+	if(wBigCard && wBigCard->isVisible())
+		return false;
+	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
+		return false;
+
+	auto ev = event.MouseInput.Event;
+	if(ev != irr::EMIE_MOUSE_MOVED
+		&& ev != irr::EMIE_LMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_LMOUSE_LEFT_UP
+		&& ev != irr::EMIE_RMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_RMOUSE_LEFT_UP
+		&& ev != irr::EMIE_MOUSE_WHEEL)
+		return false;
+
+	irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+	auto hitVisible = [&](irr::gui::IGUIElement* el) {
+		return el && el->isVisible() && el->getAbsolutePosition().isPointInside(mousepos);
+	};
+	if(hitVisible(dField.panel) || hitVisible(wCardSelect) || hitVisible(wCardDisplay)
+		|| hitVisible(wCmdMenu) || hitVisible(wSurrender) || hitVisible(wOptions)
+		|| hitVisible(wMessage) || hitVisible(wQuery) || hitVisible(wACMessage)) {
+		zone_hover_panel = -1;
+		zone_hover_slot = -1;
+		zone_hover_part = 0;
+		return false;
+	}
+
+	ZoneSummaryLayout L = GetZoneSummaryLayout();
+	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
+
+	auto previewCard = [&](uint32_t code, bool clicked) {
+		if(!code)
+			return;
+		if(clicked) {
+			if(wInfos && wInfos->isVisible())
+				wInfos->setActiveTab(0);
+			soundManager.PlaySoundEffect(SOUND_BUTTON);
+		}
+		ShowCardInfo(static_cast<int>(code));
+	};
+
+	auto handleReveal = [&]() -> bool {
+		if(!L.reveal.panel.isPointInside(mousepos))
+			return false;
+		if(stTip && stTip->isVisible())
+			stTip->setVisible(false);
+		zone_hover_panel = 0;
+		zone_hover_slot = -1;
+		zone_hover_part = 0;
+		int total = static_cast<int>(zone_revealed_cards.size());
+		int maxSlots = L.reveal.cols * L.reveal.rows;
+		bool hasOverflow = total > maxSlots;
+		int shown = hasOverflow ? (maxSlots - 1) : total;
+		for(int i = 0; i < shown; ++i) {
+			if(L.reveal.GetSlotRect(i).isPointInside(mousepos)) {
+				const auto& item = zone_revealed_cards[total - 1 - i];
+				if(item.code) {
+					zone_hover_slot = i;
+					zone_hover_part = 1;
+					if(ev == irr::EMIE_MOUSE_MOVED)
+						previewCard(item.code, false);
+					else if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN)
+						previewCard(item.code, true);
+				}
+				break;
+			}
+		}
+		return true;
+	};
+
+	auto handlePile = [&](int panelIdx, const ZonePanelMetrics& m, int& player, int location) -> bool {
+		if(!m.panel.isPointInside(mousepos))
+			return false;
+		if(stTip && stTip->isVisible())
+			stTip->setVisible(false);
+		zone_hover_panel = panelIdx;
+		zone_hover_slot = -1;
+		zone_hover_part = 0;
+
+		if(m.toggleMe.isPointInside(mousepos)) {
+			zone_hover_part = 2;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && player != 0) {
+				player = 0;
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+			}
+			return true;
+		}
+		if(m.toggleOpp.isPointInside(mousepos)) {
+			zone_hover_part = 3;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && player != 1) {
+				player = 1;
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+			}
+			return true;
+		}
+		if(m.countBadge.isPointInside(mousepos)) {
+			zone_hover_part = 4;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				OpenZoneFullWindow(player, location);
+			}
+			return true;
+		}
+
+		if(location == LOCATION_GRAVE && dField.cant_check_grave && !isViewer)
+			return true;
+
+		const auto& vec = (location == LOCATION_GRAVE) ? dField.grave[player] : dField.remove[player];
+		int total = static_cast<int>(vec.size());
+		int maxSlots = m.cols * m.rows;
+		bool hasOverflow = total > maxSlots;
+		int shown = hasOverflow ? (maxSlots - 1) : total;
+		int slotCount = hasOverflow ? maxSlots : shown;
+		for(int i = 0; i < slotCount; ++i) {
+			if(!m.GetSlotRect(i).isPointInside(mousepos))
+				continue;
+			if(hasOverflow && i == maxSlots - 1) {
+				zone_hover_slot = i;
+				zone_hover_part = 1;
+				if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+					soundManager.PlaySoundEffect(SOUND_BUTTON);
+					OpenZoneFullWindow(player, location);
+				}
+			} else {
+				ClientCard* card = vec[total - 1 - i];
+				bool isFacedown = card && (card->position & POS_FACEDOWN) != 0;
+				bool hidden = !card || card->code == 0 || (isFacedown && player == 1 && !dInfo.isReplay);
+				if(!hidden) {
+					zone_hover_slot = i;
+					zone_hover_part = 1;
+					if(ev == irr::EMIE_MOUSE_MOVED)
+						previewCard(card->code, false);
+					else if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN)
+						previewCard(card->code, true);
+				}
+			}
+			break;
+		}
+		return true;
+	};
+
+	if(handleReveal())
+		return true;
+	if(handlePile(1, L.banish, zone_banish_player, LOCATION_REMOVED))
+		return true;
+	if(handlePile(2, L.grave, zone_grave_player, LOCATION_GRAVE))
+		return true;
+
+	if(ev == irr::EMIE_MOUSE_MOVED) {
+		zone_hover_panel = -1;
+		zone_hover_slot = -1;
+		zone_hover_part = 0;
 	}
 	return false;
 }
