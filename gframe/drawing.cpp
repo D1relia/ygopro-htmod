@@ -1576,8 +1576,15 @@ void Game::DrawGUI() {
 	if(!dInfo.isStarted || is_building) {
 		if(setcode_drawer_open)
 			CloseSetcodeDrawer();
-	} else if(setcode_drawer_open && !(wBigCard && wBigCard->isVisible())) {
-		DrawSetcodeDrawer();
+		CloseZoneRevealDrawer();
+	} else {
+		SyncZoneDrawerMutex();
+		if(!(wBigCard && wBigCard->isVisible())) {
+			if(setcode_drawer_open)
+				DrawSetcodeDrawer();
+			else if(zone_reveal_drawer_open)
+				DrawZoneRevealDrawer();
+		}
 	}
 }
 void Game::DrawCardTextSearchLinks() {
@@ -2924,9 +2931,10 @@ void Game::DrawZoneSummary() {
 			miniFont->drawUstring(L"查看全部", botRc, subCol, true, true, &rc);
 	};
 
-	// 2. 第 1 行：已展示（固定盯对手）
+	// 2. 第 1 行：已展示（固定盯对手，方案 A 整局只读历史）
 	{
 		const auto& m = L.reveal;
+		auto* tagFont = zoneTagFont ? zoneTagFont : miniFont;
 		ZoneDrawRoundedFill(driver, m.panel, L.panelRad, irr::video::SColor(232, 19, 29, 48));
 		irr::s32 cy = (m.header.UpperLeftCorner.Y + m.header.LowerRightCorner.Y) / 2;
 		irr::core::recti iconRc(m.panel.UpperLeftCorner.X + hPad, cy - L.iconSize / 2,
@@ -2949,13 +2957,16 @@ void Game::DrawZoneSummary() {
 		if(miniFont)
 			miniFont->drawUstring(L"对手", oppTag, irr::video::SColor(255, 253, 214, 222), true, true, &oppTag);
 
-		bool revEmpty = zone_revealed_cards.empty();
+		size_t dispCount = isViewer ? 0 : zone_revealed_cards.size();
+		bool revEmpty = (dispCount == 0);
+		bool cntHover = !revEmpty && ((zone_hover_panel == 0 && zone_hover_part == 4) || zone_reveal_drawer_open);
 		wchar_t cntBuf[16];
-		myswprintf(cntBuf, L"%zu", zone_revealed_cards.size());
+		myswprintf(cntBuf, L"%zu", dispCount);
 		ZoneDrawRoundedFill(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1),
 			revEmpty ? irr::video::SColor(215, 26, 35, 52) : irr::video::SColor(238, 48, 40, 32));
 		ZoneDrawRoundedBorder(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1),
-			revEmpty ? irr::video::SColor(115, 82, 96, 122) : irr::video::SColor(170, 196, 158, 76));
+			revEmpty ? irr::video::SColor(115, 82, 96, 122)
+				: (cntHover ? irr::video::SColor(255, 245, 208, 138) : irr::video::SColor(175, 196, 158, 76)));
 		if(hdrFont)
 			hdrFont->drawUstring(cntBuf, m.countBadge,
 				revEmpty ? irr::video::SColor(175, 148, 163, 184) : irr::video::SColor(255, 252, 222, 146),
@@ -2965,26 +2976,67 @@ void Game::DrawZoneSummary() {
 			irr::core::recti(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y,
 				m.panel.LowerRightCorner.X - hPad, m.header.LowerRightCorner.Y + 1));
 
-		int total = static_cast<int>(zone_revealed_cards.size());
-		if(total == 0) {
+		if(revEmpty) {
 			irr::core::recti emptyRc(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y + 2,
 				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
 			if(miniFont)
-				miniFont->drawUstring(L"暂无已展示手卡", emptyRc, irr::video::SColor(150, 138, 154, 180), true, true, &emptyRc);
+				miniFont->drawUstring(isViewer ? L"回放/观战中不启用本功能" : L"暂无已展示手卡",
+					emptyRc, irr::video::SColor(135, 138, 154, 180), true, true, &emptyRc);
 		} else {
+			int total = static_cast<int>(zone_revealed_cards.size());
 			int maxSlots = m.cols * m.rows;
 			bool hasOverflow = total > maxSlots;
 			int shown = hasOverflow ? (maxSlots - 1) : total;
+			auto drawRevPill = [&](const wchar_t* text, bool topLeft, const irr::core::recti& cardRc,
+				irr::video::SColor bg, irr::video::SColor bd, irr::video::SColor fg) {
+				if(!text || !text[0] || !tagFont || cardRc.getWidth() < 28)
+					return;
+				auto d = tagFont->getDimension(text);
+				irr::s32 padX = std::max<irr::s32>(3, static_cast<irr::s32>(std::max(1u, window_size.Width) * 6.0f / 2560.0f + 0.5f));
+				irr::s32 tw = std::min<irr::s32>(cardRc.getWidth() - 4, static_cast<irr::s32>(d.Width) + padX);
+				irr::s32 th = std::max<irr::s32>(11, static_cast<irr::s32>(d.Height) + (cardRc.getHeight() >= 80 ? 2 : 0));
+				irr::core::recti tr = topLeft
+					? irr::core::recti(cardRc.UpperLeftCorner.X + 2, cardRc.UpperLeftCorner.Y + 2,
+						cardRc.UpperLeftCorner.X + 2 + tw, cardRc.UpperLeftCorner.Y + 2 + th)
+					: irr::core::recti(cardRc.LowerRightCorner.X - tw - 2, cardRc.LowerRightCorner.Y - th - 2,
+						cardRc.LowerRightCorner.X - 2, cardRc.LowerRightCorner.Y - 2);
+				ZoneDrawRoundedFill(driver, tr, 3, bg);
+				ZoneDrawRoundedBorder(driver, tr, 3, bd);
+				tagFont->drawUstring(text, tr, fg, true, true, &tr);
+			};
 			auto drawRevAt = [&](int i, bool hov) {
 				const auto& item = zone_revealed_cards[total - 1 - i];
-				const wchar_t* tag = item.uncertain ? L"?" : (item.tag == 1 ? L"展示" : (item.tag == 2 ? L"回收" : L"检索"));
-				irr::video::SColor tBg = (item.tag == 1 || item.uncertain)
-					? irr::video::SColor(232, 120, 72, 14)
-					: (item.tag == 2 ? irr::video::SColor(232, 15, 98, 92) : irr::video::SColor(232, 12, 86, 116));
-				irr::video::SColor tBd = (item.tag == 1 || item.uncertain)
+				bool isCurTurn = (dInfo.turn > 0 && item.turn == dInfo.turn);
+				irr::core::recti baseRc = m.GetSlotRect(i);
+				drawCardTile(imageManager.GetTextureThumb(item.code), baseRc, hov, false, nullptr,
+					irr::video::SColor(0, 0, 0, 0), irr::video::SColor(0, 0, 0, 0));
+				irr::core::recti rc = baseRc;
+				if(hov) {
+					rc.UpperLeftCorner.Y -= L.hoverLift;
+					rc.LowerRightCorner.Y -= L.hoverLift;
+				} else if(!isCurTurn) {
+					driver->draw2DRectangle(irr::video::SColor(56, 8, 13, 24), rc);
+				}
+				if(item.turn > 0) {
+					wchar_t turnBuf[16];
+					myswprintf(turnBuf, L"T%d", item.turn);
+					irr::video::SColor tbBg = isCurTurn ? irr::video::SColor(238, 22, 36, 58) : irr::video::SColor(208, 14, 21, 34);
+					irr::video::SColor tbBd = isCurTurn ? irr::video::SColor(240, 245, 208, 138) : irr::video::SColor(130, 88, 104, 130);
+					irr::video::SColor tbFg = isCurTurn ? irr::video::SColor(255, 255, 250, 232) : irr::video::SColor(205, 156, 170, 192);
+					drawRevPill(turnBuf, true, rc, tbBg, tbBd, tbFg);
+				}
+				const wchar_t* srcTag = (item.tag == 1) ? L"展示" : (item.tag == 2 ? L"回收" : L"检索");
+				irr::u32 bgA = (isCurTurn || hov) ? 235 : 206;
+				irr::video::SColor sBg = (item.tag == 1)
+					? irr::video::SColor(bgA, 122, 72, 14)
+					: (item.tag == 2 ? irr::video::SColor(bgA, 14, 98, 90) : irr::video::SColor(bgA, 12, 86, 118));
+				irr::video::SColor sBd = (item.tag == 1)
 					? irr::video::SColor(220, 245, 200, 96)
 					: (item.tag == 2 ? irr::video::SColor(220, 94, 214, 198) : irr::video::SColor(220, 56, 189, 248));
-				drawCardTile(imageManager.GetTextureThumb(item.code), m.GetSlotRect(i), hov, item.uncertain, tag, tBg, tBd);
+				irr::video::SColor sFg = (item.tag == 1)
+					? irr::video::SColor(255, 255, 246, 214)
+					: (item.tag == 2 ? irr::video::SColor(255, 226, 252, 248) : irr::video::SColor(255, 232, 248, 255));
+				drawRevPill(srcTag, false, rc, sBg, sBd, sFg);
 			};
 			int hoveredIdx = (zone_hover_panel == 0 && zone_hover_part == 1) ? zone_hover_slot : -1;
 			for(int i = 0; i < shown; ++i) {
@@ -2993,7 +3045,8 @@ void Game::DrawZoneSummary() {
 			}
 			if(hasOverflow) {
 				const auto& under = zone_revealed_cards[total - 1 - shown];
-				drawOverflowTile(imageManager.GetTextureThumb(under.code), m.GetSlotRect(maxSlots - 1), total - shown, false, true);
+				bool ovHover = (hoveredIdx == maxSlots - 1) || zone_reveal_drawer_open;
+				drawOverflowTile(imageManager.GetTextureThumb(under.code), m.GetSlotRect(maxSlots - 1), total - shown, ovHover, true);
 			}
 			if(hoveredIdx >= 0 && hoveredIdx < shown)
 				drawRevAt(hoveredIdx, true);
@@ -3148,5 +3201,196 @@ void Game::DrawMiniControlAccents() {
 			ZoneDrawRoundedBorder(driver, rc, std::max<irr::s32>(3, rad - 1), irr::video::SColor(245, 56, 189, 248));
 		}
 	}
+}
+void Game::DrawZoneRevealDrawer() {
+	if(!zone_reveal_drawer_open || !dInfo.isStarted || is_building)
+		return;
+	if(dInfo.isReplay || dInfo.player_type == 7 || zone_revealed_cards.empty())
+		return;
+	if((wBigCard && wBigCard->isVisible())
+		|| (dField.panel && dField.panel->isVisible())
+		|| (wCardSelect && wCardSelect->isVisible())
+		|| (wCardDisplay && wCardDisplay->isVisible()))
+		return;
+
+	ZoneSummaryLayout L = GetZoneSummaryLayout();
+	const auto& dr = L.revealDrawer;
+	auto* hdrFont = zoneHdrFont ? zoneHdrFont : guiFont;
+	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
+	auto* tagFont = zoneTagFont ? zoneTagFont : miniFont;
+
+	float sx = std::max(1u, window_size.Width) / 2560.0f;
+	float sy = std::max(1u, window_size.Height) / 1440.0f;
+	irr::s32 drHdrH = std::max<irr::s32>(26, static_cast<irr::s32>(52.0f * sy + 0.5f));
+	irr::s32 drPad = std::max<irr::s32>(5, static_cast<irr::s32>(10.0f * sx + 0.5f));
+	irr::s32 drRowH = std::max<irr::s32>(52, static_cast<irr::s32>(104.0f * sy + 0.5f));
+	irr::s32 drRowGap = std::max<irr::s32>(4, static_cast<irr::s32>(8.0f * sy + 0.5f));
+	irr::s32 drStep = drRowH + drRowGap;
+	irr::s32 drSbW = std::max<irr::s32>(6, static_cast<irr::s32>(9.0f * sx + 0.5f));
+	irr::s32 drCloseSz = std::max<irr::s32>(16, drHdrH - drPad * 2);
+	irr::s32 drCy = dr.UpperLeftCorner.Y + drHdrH / 2;
+
+	ZoneDrawRoundedFill(driver, dr, L.panelRad, irr::video::SColor(246, 15, 23, 38));
+
+	// 标题栏
+	irr::core::recti iconRc(dr.UpperLeftCorner.X + drPad, drCy - L.iconSize / 2,
+		dr.UpperLeftCorner.X + drPad + L.iconSize, drCy + L.iconSize / 2);
+	ZoneDrawHeaderIcon(driver, iconRc, 0, irr::video::SColor(255, 245, 208, 138));
+	irr::core::recti drCloseRc(dr.LowerRightCorner.X - drPad - drCloseSz, drCy - drCloseSz / 2,
+		dr.LowerRightCorner.X - drPad, drCy + drCloseSz / 2);
+	irr::core::recti titleRc(iconRc.LowerRightCorner.X + std::max<irr::s32>(4, drPad * 3 / 5),
+		dr.UpperLeftCorner.Y, drCloseRc.UpperLeftCorner.X - 6, dr.UpperLeftCorner.Y + drHdrH);
+
+	int drTotal = static_cast<int>(zone_revealed_cards.size());
+	wchar_t hdrBuf[64];
+	myswprintf(hdrBuf, L"已展示历史 (%d)", drTotal);
+	if(hdrFont)
+		hdrFont->drawUstring(hdrBuf, titleRc, irr::video::SColor(255, 248, 250, 252), false, true, &titleRc);
+
+	bool closeHover = (zone_reveal_drawer_hover == -2);
+	ZoneDrawRoundedFill(driver, drCloseRc, std::max<irr::s32>(4, L.btnRad - 2),
+		closeHover ? irr::video::SColor(225, 112, 34, 54) : irr::video::SColor(180, 28, 40, 62));
+	ZoneDrawRoundedBorder(driver, drCloseRc, std::max<irr::s32>(4, L.btnRad - 2),
+		closeHover ? irr::video::SColor(240, 244, 114, 132) : irr::video::SColor(145, 82, 104, 140));
+	irr::s32 ccx = (drCloseRc.UpperLeftCorner.X + drCloseRc.LowerRightCorner.X) / 2;
+	irr::s32 ccy = (drCloseRc.UpperLeftCorner.Y + drCloseRc.LowerRightCorner.Y) / 2;
+	irr::s32 cr = std::max<irr::s32>(3, drCloseSz / 4);
+	irr::video::SColor xCol = closeHover ? irr::video::SColor(255, 255, 236, 241) : irr::video::SColor(230, 198, 210, 226);
+	driver->draw2DLine(irr::core::position2di(ccx - cr, ccy - cr), irr::core::position2di(ccx + cr, ccy + cr), xCol);
+	driver->draw2DLine(irr::core::position2di(ccx - cr + 1, ccy - cr), irr::core::position2di(ccx + cr, ccy + cr - 1), xCol);
+	driver->draw2DLine(irr::core::position2di(ccx - cr, ccy + cr), irr::core::position2di(ccx + cr, ccy - cr), xCol);
+	driver->draw2DLine(irr::core::position2di(ccx - cr + 1, ccy + cr), irr::core::position2di(ccx + cr, ccy - cr + 1), xCol);
+
+	driver->draw2DRectangle(irr::video::SColor(68, 86, 112, 148),
+		irr::core::recti(dr.UpperLeftCorner.X + drPad, dr.UpperLeftCorner.Y + drHdrH,
+			dr.LowerRightCorner.X - drPad, dr.UpperLeftCorner.Y + drHdrH + 1));
+
+	// 列表区（倒序：最新在最上）
+	irr::core::recti drListRc(dr.UpperLeftCorner.X + drPad, dr.UpperLeftCorner.Y + drHdrH + drPad / 2,
+		dr.LowerRightCorner.X - drPad - drSbW - 4, dr.LowerRightCorner.Y - drPad);
+	irr::core::recti drTrackRc(dr.LowerRightCorner.X - drPad - drSbW, drListRc.UpperLeftCorner.Y,
+		dr.LowerRightCorner.X - drPad, drListRc.LowerRightCorner.Y);
+
+	irr::s32 viewH = std::max<irr::s32>(1, drListRc.getHeight());
+	irr::s32 contentH = drTotal * drRowH + (drTotal - 1) * drRowGap;
+	irr::s32 maxScroll = std::max<irr::s32>(0, contentH - viewH);
+	zone_reveal_drawer_scroll = std::max<irr::s32>(0, std::min<irr::s32>(maxScroll, zone_reveal_drawer_scroll));
+
+	auto drawClippedText = [&](irr::gui::CGUITTFont* fnt, const wchar_t* txt, const irr::core::recti& rc,
+		irr::video::SColor col, bool hcenter, bool vcenter) {
+		if(!fnt || !txt || !txt[0])
+			return;
+		irr::core::recti clip = rc;
+		clip.clipAgainst(drListRc);
+		if(clip.isValid() && clip.getWidth() > 0 && clip.getHeight() > 0)
+			fnt->drawUstring(txt, rc, col, hcenter, vcenter, &clip);
+	};
+
+	irr::s32 rowPad = std::max<irr::s32>(4, static_cast<irr::s32>(8.0f * sy + 0.5f));
+	irr::s32 rowRad = std::max<irr::s32>(4, L.btnRad - 1);
+	irr::s32 thumbH = std::max<irr::s32>(24, drRowH - rowPad * 2);
+	irr::s32 thumbW = std::max<irr::s32>(16, static_cast<irr::s32>(thumbH * 177.0f / 254.0f + 0.5f));
+	irr::s32 gapX = std::max<irr::s32>(6, static_cast<irr::s32>(12.0f * sx + 0.5f));
+	irr::s32 pillPadX = std::max<irr::s32>(5, static_cast<irr::s32>(10.0f * sx + 0.5f));
+	irr::s32 pillGap = std::max<irr::s32>(4, static_cast<irr::s32>(7.0f * sx + 0.5f));
+
+	for(int row = 0; row < drTotal; ++row) {
+		irr::s32 rowY = drListRc.UpperLeftCorner.Y + row * drStep - zone_reveal_drawer_scroll;
+		if(rowY + drRowH <= drListRc.UpperLeftCorner.Y)
+			continue;
+		if(rowY >= drListRc.LowerRightCorner.Y)
+			break;
+
+		const auto& item = zone_revealed_cards[drTotal - 1 - row];
+		int seqNo = drTotal - row;
+		bool hov = (zone_reveal_drawer_hover == row);
+		bool isCurTurn = (dInfo.turn > 0 && item.turn == dInfo.turn);
+		irr::core::recti rowRc(drListRc.UpperLeftCorner.X, rowY, drListRc.LowerRightCorner.X, rowY + drRowH);
+
+		irr::video::SColor rowBg = hov
+			? irr::video::SColor(242, 30, 48, 76)
+			: (isCurTurn ? irr::video::SColor(226, 24, 36, 58) : irr::video::SColor(198, 19, 28, 45));
+		irr::video::SColor rowBd = hov
+			? irr::video::SColor(245, 245, 208, 138)
+			: (isCurTurn ? irr::video::SColor(165, 96, 122, 158) : irr::video::SColor(110, 66, 86, 118));
+		ZoneDrawRoundedFill(driver, rowRc, rowRad, rowBg, &drListRc);
+
+		irr::core::recti thumbRc(rowRc.UpperLeftCorner.X + rowPad, rowY + rowPad,
+			rowRc.UpperLeftCorner.X + rowPad + thumbW, rowY + rowPad + thumbH);
+		if(auto* tex = imageManager.GetTextureThumb(item.code)) {
+			auto sz = tex->getOriginalSize();
+			driver->draw2DImage(tex, thumbRc,
+				irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
+				&drListRc, 0, true);
+		} else {
+			driver->draw2DRectangle(irr::video::SColor(220, 26, 38, 58), thumbRc, &drListRc);
+		}
+		if(!hov && !isCurTurn)
+			driver->draw2DRectangle(irr::video::SColor(48, 8, 13, 24), thumbRc, &drListRc);
+		ZoneDrawRoundedBorder(driver, thumbRc, 0, irr::video::SColor(180, 12, 18, 30), &drListRc);
+
+		irr::s32 textL = thumbRc.LowerRightCorner.X + gapX;
+		irr::s32 textR = rowRc.LowerRightCorner.X - rowPad;
+		irr::s32 midY = rowY + drRowH * 52 / 100;
+		irr::core::recti nameRc(textL, rowY + rowPad, textR, midY);
+		drawClippedText(miniFont, dataManager.GetName(item.code), nameRc,
+			(hov || isCurTurn) ? irr::video::SColor(255, 244, 248, 252) : irr::video::SColor(220, 190, 202, 218),
+			false, true);
+
+		// 下排：回合号胶囊 + 来源胶囊 + 序号
+		irr::s32 curX = textL;
+		irr::s32 botCy = (midY + rowRc.LowerRightCorner.Y - rowPad) / 2;
+		auto drawInlinePill = [&](const wchar_t* text, irr::video::SColor bg, irr::video::SColor bd, irr::video::SColor fg) {
+			if(!text || !text[0] || !tagFont)
+				return;
+			auto d = tagFont->getDimension(text);
+			irr::s32 pw = static_cast<irr::s32>(d.Width) + pillPadX;
+			irr::s32 ph = std::max<irr::s32>(14, static_cast<irr::s32>(d.Height) + 4);
+			if(curX + pw > textR)
+				return;
+			irr::core::recti pr(curX, botCy - ph / 2, curX + pw, botCy + ph / 2);
+			ZoneDrawRoundedFill(driver, pr, 4, bg, &drListRc);
+			ZoneDrawRoundedBorder(driver, pr, 4, bd, &drListRc);
+			drawClippedText(tagFont, text, pr, fg, true, true);
+			curX += pw + pillGap;
+		};
+		if(item.turn > 0) {
+			wchar_t turnBuf[16];
+			myswprintf(turnBuf, L"T%d", item.turn);
+			drawInlinePill(turnBuf,
+				isCurTurn ? irr::video::SColor(238, 22, 36, 58) : irr::video::SColor(205, 14, 21, 34),
+				isCurTurn ? irr::video::SColor(240, 245, 208, 138) : irr::video::SColor(135, 88, 104, 130),
+				isCurTurn ? irr::video::SColor(255, 255, 250, 232) : irr::video::SColor(210, 156, 170, 192));
+		}
+		const wchar_t* srcTag = (item.tag == 1) ? L"展示" : (item.tag == 2 ? L"回收" : L"检索");
+		drawInlinePill(srcTag,
+			(item.tag == 1) ? irr::video::SColor(232, 122, 72, 14) : (item.tag == 2 ? irr::video::SColor(232, 14, 98, 90) : irr::video::SColor(232, 12, 86, 118)),
+			(item.tag == 1) ? irr::video::SColor(220, 245, 200, 96) : (item.tag == 2 ? irr::video::SColor(220, 94, 214, 198) : irr::video::SColor(220, 56, 189, 248)),
+			(item.tag == 1) ? irr::video::SColor(255, 255, 246, 214) : (item.tag == 2 ? irr::video::SColor(255, 226, 252, 248) : irr::video::SColor(255, 232, 248, 255)));
+
+		if(tagFont && curX + 16 < textR) {
+			wchar_t seqBuf[16];
+			myswprintf(seqBuf, L"#%d", seqNo);
+			irr::s32 sw = static_cast<irr::s32>(tagFont->getDimension(seqBuf).Width) + 2;
+			irr::core::recti seqRc(std::max<irr::s32>(curX, textR - sw), midY, textR, rowRc.LowerRightCorner.Y - rowPad);
+			drawClippedText(tagFont, seqBuf, seqRc, irr::video::SColor(165, 138, 154, 180), false, true);
+		}
+		ZoneDrawRoundedBorder(driver, rowRc, rowRad, rowBd, &drListRc);
+	}
+
+	if(maxScroll > 0) {
+		irr::s32 trackRad = std::max<irr::s32>(2, drSbW / 2);
+		ZoneDrawRoundedFill(driver, drTrackRc, trackRad, irr::video::SColor(130, 26, 39, 60));
+		irr::s32 trackH = std::max<irr::s32>(1, drTrackRc.getHeight());
+		irr::s32 sbThumbH = std::max<irr::s32>(20, trackH * viewH / std::max<irr::s32>(1, contentH));
+		irr::s32 travel = std::max<irr::s32>(0, trackH - sbThumbH);
+		irr::s32 sbThumbY = drTrackRc.UpperLeftCorner.Y + (travel > 0
+			? static_cast<irr::s32>(static_cast<long long>(travel) * zone_reveal_drawer_scroll / maxScroll) : 0);
+		irr::core::recti drThumbRc(drTrackRc.UpperLeftCorner.X, sbThumbY, drTrackRc.LowerRightCorner.X, sbThumbY + sbThumbH);
+		ZoneDrawRoundedFill(driver, drThumbRc, trackRad,
+			zone_reveal_drawer_dragging ? irr::video::SColor(238, 245, 208, 138) : irr::video::SColor(195, 120, 146, 182));
+	}
+
+	ZoneDrawRoundedBorder(driver, dr, L.panelRad, irr::video::SColor(205, 184, 148, 86));
 }
 }
