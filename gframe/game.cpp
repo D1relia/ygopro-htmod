@@ -2442,30 +2442,31 @@ void Game::ShowCardInfo(int code, bool resize) {
 		stSetName->setOverrideColor(0xff67c3b8);  // 系列名：柔和青碧
 		stText->setOverrideColor(0xffe2e8f0);     // 效果正文：护眼冷白
 	}
-	if((int)guiFont->getDimension(formatBuffer).Width > stName->getRelativePosition().getWidth() - gameConf.textfontsize)
-		stName->setToolTipText(formatBuffer);
-	else
-		stName->setToolTipText(nullptr);
 	float uiScale = std::min(xScale, yScale);
 	float sx = std::max(1u, window_size.Width) / 2560.0f;
 	float sy = std::max(1u, window_size.Height) / 1440.0f;
 	bool docked = duel_cardinfo_docked && wDuelCardInfo;
 	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
-	irr::s32 lineH = docked ? std::max<irr::s32>(20, fontH + 3) : std::max<irr::s32>(23, fontH + 6);
+	irr::s32 lineH = docked ? std::max<irr::s32>(18, fontH) : std::max<irr::s32>(23, fontH + 6);
 	irr::s32 infoW = docked ? wDuelCardInfo->getRelativePosition().getWidth() : wInfos->getRelativePosition().getWidth();
 	irr::s32 padX = docked ? std::max<irr::s32>(8, static_cast<irr::s32>(14 * sx + 0.5f))
 		: std::max<irr::s32>(10, stName->getRelativePosition().UpperLeftCorner.X);
-	irr::s32 padTop = docked ? std::max<irr::s32>(7, static_cast<irr::s32>(12 * sy + 0.5f))
+	irr::s32 padTop = docked ? std::max<irr::s32>(5, static_cast<irr::s32>(9 * sy + 0.5f))
 		: stName->getRelativePosition().UpperLeftCorner.Y;
 	if(docked) {
-		irr::s32 nameH = std::max<irr::s32>(24, fontH + 12);
+		irr::s32 nameH = std::max<irr::s32>(22, fontH + 8);
 		stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, infoW - padX, padTop + nameH));
 	}
+	if((int)guiFont->getDimension(formatBuffer).Width > stName->getRelativePosition().getWidth() - gameConf.textfontsize)
+		stName->setToolTipText(formatBuffer);
+	else
+		stName->setToolTipText(nullptr);
 	irr::s32 rightX = infoW - padX;
 	irr::s32 infoTop = stName->getRelativePosition().LowerRightCorner.Y
 		+ std::max<irr::s32>(docked ? 5 : 8, static_cast<irr::s32>((docked ? 5 : 8) * uiScale + 0.5f));
-	irr::s32 sepGap = std::max<irr::s32>(docked ? 5 : 10, static_cast<irr::s32>((docked ? 5 : 7) * uiScale + 0.5f));
+	irr::s32 sepGap = std::max<irr::s32>(docked ? 4 : 10, static_cast<irr::s32>((docked ? 4 : 7) * uiScale + 0.5f));
 	irr::s32 sbW = std::max<irr::s32>(docked ? 18 : 16, env->getSkin()->getSize(irr::gui::EGDS_SCROLLBAR_SIZE));
+	irr::s32 textRight = std::max<irr::s32>(padX + 1, rightX - sbW - 4);
 	irr::s32 textBot = docked
 		? (wDuelCardInfo->getRelativePosition().getHeight() - padTop)
 		: (wInfos->getRelativePosition().getHeight() - wInfos->getTabHeight() - padX - 4);
@@ -2546,7 +2547,8 @@ void Game::ShowCardInfo(int code, bool resize) {
 			btnSetcodeDrawer->setVisible(show_drawer_btn);
 			if(show_drawer_btn)
 				btnSetcodeDrawer->setRelativePosition(irr::core::rect<irr::s32>(rightX - drawerBtnW, y2, rightX, y2 + offset));
-		}		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, rightX - sbW - 4, textBot));
+		}
+		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, textRight, textBot));
 		scrCardText->setRelativePosition(irr::core::rect<irr::s32>(rightX - sbW, textTop, rightX, textBot));
 	}
 	else {
@@ -2569,8 +2571,18 @@ void Game::ShowCardInfo(int code, bool resize) {
 			if(show_drawer_btn)
 				btnSetcodeDrawer->setRelativePosition(irr::core::rect<irr::s32>(rightX - drawerBtnW, y1, rightX, y1 + offset));
 		}
-		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, rightX - sbW - 4, textBot));
+		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, textRight, textBot));
 		scrCardText->setRelativePosition(irr::core::rect<irr::s32>(rightX - sbW, textTop, rightX, textBot));
+	}
+	if(docked && fontH > 0 && stText && scrCardText) {
+		auto stRect = stText->getRelativePosition();
+		irr::s32 lines = std::max<irr::s32>(1, stRect.getHeight() / fontH);
+		irr::s32 finalTextBot = stRect.UpperLeftCorner.Y + lines * fontH;
+		stRect.LowerRightCorner.Y = finalTextBot;
+		stText->setRelativePosition(stRect);
+		auto sbRect = scrCardText->getRelativePosition();
+		sbRect.LowerRightCorner.Y = finalTextBot;
+		scrCardText->setRelativePosition(sbRect);
 	}
 	showingcode = code;
 	showingtext = dataManager.GetText(code);
@@ -3208,8 +3220,8 @@ void Game::OnResize() {
 	ResizeCmdMenu();
 
 	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
-	irr::u32 hdrFontSize = std::max<irr::u32>(12, static_cast<irr::u32>(24.0f * zoneScale + 0.5f));
-	irr::u32 miniFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(16.5f * zoneScale + 0.5f));
+	irr::u32 hdrFontSize = std::max<irr::u32>(14, static_cast<irr::u32>(28.0f * zoneScale + 0.5f));
+	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(20.0f * zoneScale + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, hdrFontSize))
@@ -4047,7 +4059,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 
 	L.panelRad = std::max<irr::s32>(6, pxS(12));
 	L.btnRad = std::max<irr::s32>(4, pxS(8));
-	L.iconSize = std::max<irr::s32>(12, pxS(22));
+	L.iconSize = std::max<irr::s32>(12, pxS(24));
 	L.hoverLift = std::max<irr::s32>(2, pxS(5));
 
 	// 顶部迷你操作条
@@ -4081,9 +4093,9 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
 
 	// 页签栏最右：全局 [我方 | 对手] 切换胶囊
-	irr::s32 oppTextW = mf ? static_cast<irr::s32>(mf->getDimension(L"对手").Width) : pxX(32);
-	irr::s32 gtHalfW = std::max<irr::s32>(pxX(66), oppTextW + std::max<irr::s32>(10, pxX(24)));
-	irr::s32 gtH = std::max<irr::s32>(18, std::min<irr::s32>(tabH - 6, pxY(38)));
+	irr::s32 oppTextW = hf ? static_cast<irr::s32>(hf->getDimension(L"对手").Width) : pxX(54);
+	irr::s32 gtHalfW = std::max<irr::s32>(pxX(76), oppTextW + std::max<irr::s32>(10, pxX(26)));
+	irr::s32 gtH = std::max<irr::s32>(18, std::min<irr::s32>(tabH - 4, pxY(42)));
 	irr::s32 gtCy = wiRect.UpperLeftCorner.Y + tabH / 2;
 	irr::s32 gtRight = wiRect.LowerRightCorner.X - std::max<irr::s32>(3, pxX(5));
 	irr::s32 gtLeft = gtRight - (gtHalfW * 2 + 4);
@@ -4102,7 +4114,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	irr::s32 innerW = std::max<irr::s32>(120, innerR - innerL);
 	irr::s32 innerH = std::max<irr::s32>(160, innerB - innerT);
 
-	irr::s32 hdrH = std::max<irr::s32>(24, pxY(46));
+	irr::s32 hdrH = std::max<irr::s32>(25, pxY(48));
 	irr::s32 pPadX = std::max<irr::s32>(3, pxX(6));
 	irr::s32 pPadY = std::max<irr::s32>(4, pxY(10));
 	irr::s32 cGapX = std::max<irr::s32>(2, pxX(4));
@@ -4131,9 +4143,9 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	L.grave.panel = irr::core::recti(innerL, r3T, innerR, innerB);
 
 	irr::s32 hPad = std::max<irr::s32>(4, pxX(8));
-	irr::s32 badgeH = std::max<irr::s32>(16, pxY(28));
-	irr::s32 twoDigitW = hf ? static_cast<irr::s32>(hf->getDimension(L"99").Width) : pxX(26);
-	irr::s32 badgeW = std::max<irr::s32>(pxX(34), twoDigitW + std::max<irr::s32>(6, pxX(12)));
+	irr::s32 badgeH = std::max<irr::s32>(17, pxY(32));
+	irr::s32 twoDigitW = hf ? static_cast<irr::s32>(hf->getDimension(L"99").Width) : pxX(32);
+	irr::s32 badgeW = std::max<irr::s32>(pxX(38), twoDigitW + std::max<irr::s32>(6, pxX(14)));
 
 	auto setupZone = [&](ZonePanelMetrics& m, int cols, int rows) {
 		m.header = irr::core::recti(m.panel.UpperLeftCorner.X, m.panel.UpperLeftCorner.Y,
