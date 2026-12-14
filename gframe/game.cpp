@@ -3178,8 +3178,8 @@ void Game::OnResize() {
 	ResizeCmdMenu();
 
 	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
-	irr::u32 hdrFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(19.0f * zoneScale + 0.5f));
-	irr::u32 miniFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(13.0f * zoneScale + 0.5f));
+	irr::u32 hdrFontSize = std::max<irr::u32>(13, static_cast<irr::u32>(25.0f * zoneScale + 0.5f));
+	irr::u32 miniFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(17.5f * zoneScale + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, hdrFontSize))
@@ -4014,14 +4014,14 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 
 	L.panelRad = std::max<irr::s32>(6, pxS(14));
 	L.btnRad = std::max<irr::s32>(4, pxS(8));
-	L.iconSize = std::max<irr::s32>(12, pxS(24));
+	L.iconSize = std::max<irr::s32>(12, pxS(20));
 	L.hoverLift = std::max<irr::s32>(2, pxS(6));
 
-	// 顶部迷你操作条（齐平血条）
-	L.ctrlFull = irr::core::recti(pxX(468), pxY(14), pxX(784), pxY(125));
-	irr::s32 cPadX = std::max<irr::s32>(6, pxX(12));
-	irr::s32 cPadY = std::max<irr::s32>(5, pxY(12));
-	irr::s32 cRowGap = std::max<irr::s32>(4, pxY(9));
+	// 顶部迷你操作条（紧贴大图框右缘与血条左缘）
+	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(792), pxY(125));
+	irr::s32 cPadX = std::max<irr::s32>(5, pxX(10));
+	irr::s32 cPadY = std::max<irr::s32>(4, pxY(8));
+	irr::s32 cRowGap = std::max<irr::s32>(3, pxY(6));
 	irr::s32 cRowH = std::max<irr::s32>(14, (L.ctrlFull.getHeight() - cPadY * 2 - cRowGap) / 2);
 	L.ctrlCompact = irr::core::recti(
 		L.ctrlFull.UpperLeftCorner.X, L.ctrlFull.UpperLeftCorner.Y,
@@ -4032,21 +4032,32 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 		L.ctrlFull.LowerRightCorner.X - cPadX,
 		L.ctrlFull.LowerRightCorner.Y - cPadY);
 
-	// 3 块展示简报区（上 1 下 2 不对称）
-	L.reveal.panel = irr::core::recti(pxX(468), pxY(141), pxX(1056), pxY(327));
-	L.banish.panel = irr::core::recti(pxX(468), pxY(339), pxX(688), pxY(613));
-	L.grave.panel = irr::core::recti(pxX(700), pxY(339), pxX(1056), pxY(613));
+	// 3 块展示简报区（上 1 下 2 不对称，扩满安全净空）
+	L.reveal.panel = irr::core::recti(pxX(456), pxY(133), pxX(1066), pxY(313));
+	irr::s32 pGap = std::max<irr::s32>(4, pxX(8));
+	irr::s32 banW = pxX(248);
+	irr::s32 r2T = pxY(321);
+	irr::s32 r2B = pxY(620);
+	L.banish.panel = irr::core::recti(
+		L.reveal.panel.UpperLeftCorner.X, r2T,
+		L.reveal.panel.UpperLeftCorner.X + banW, r2B);
+	L.grave.panel = irr::core::recti(
+		L.banish.panel.LowerRightCorner.X + pGap, r2T,
+		L.reveal.panel.LowerRightCorner.X, r2B);
 
-	irr::s32 headerH = std::max<irr::s32>(22, pxY(47));
-	irr::s32 hPad = std::max<irr::s32>(5, pxX(10));
-	irr::s32 badgeH = std::max<irr::s32>(15, pxY(24));
-	irr::s32 badgeW = std::max<irr::s32>(20, pxX(36));
+	irr::s32 headerH = std::max<irr::s32>(26, pxY(52));
+	irr::s32 hPad = std::max<irr::s32>(4, pxX(8));
+	irr::s32 badgeH = std::max<irr::s32>(17, pxY(32));
+	auto* hf = zoneHdrFont ? zoneHdrFont : guiFont;
 	auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
-	irr::s32 oppTextW = mf ? static_cast<irr::s32>(mf->getDimension(L"对手").Width) : pxX(24);
-	irr::s32 halfW = std::max<irr::s32>(pxX(34), oppTextW + std::max<irr::s32>(2, pxX(6)));
+	irr::s32 twoDigitW = hf ? static_cast<irr::s32>(hf->getDimension(L"99").Width) : pxX(26);
+	irr::s32 badgeW = std::max<irr::s32>(pxX(36), twoDigitW + std::max<irr::s32>(6, pxX(14)));
+	irr::s32 oppTextW = mf ? static_cast<irr::s32>(mf->getDimension(L"对手").Width) : pxX(32);
+	irr::s32 baseHalfW = std::max<irr::s32>(pxX(40), oppTextW + std::max<irr::s32>(4, pxX(8)));
 	irr::s32 tGap = std::max<irr::s32>(3, pxX(6));
+	irr::s32 titleGap = std::max<irr::s32>(3, pxX(4));
 
-	auto setupHeader = [&](ZonePanelMetrics& m, bool hasToggle) {
+	auto setupHeader = [&](ZonePanelMetrics& m, bool hasToggle, const wchar_t* titleText) {
 		m.header = irr::core::recti(m.panel.UpperLeftCorner.X, m.panel.UpperLeftCorner.Y,
 			m.panel.LowerRightCorner.X, m.panel.UpperLeftCorner.Y + headerH);
 		irr::s32 cy = (m.header.UpperLeftCorner.Y + m.header.LowerRightCorner.Y) / 2;
@@ -4054,7 +4065,11 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 			m.panel.LowerRightCorner.X - hPad - badgeW, cy - badgeH / 2,
 			m.panel.LowerRightCorner.X - hPad, cy + badgeH / 2);
 		if(hasToggle) {
+			irr::s32 titleW = (hf && titleText) ? static_cast<irr::s32>(hf->getDimension(titleText).Width) : 0;
+			irr::s32 minLeft = m.panel.UpperLeftCorner.X + hPad + L.iconSize + titleGap + titleW + titleGap;
 			irr::s32 tRight = m.countBadge.UpperLeftCorner.X - tGap;
+			irr::s32 maxHalfW = (tRight - minLeft - 4) / 2;
+			irr::s32 halfW = std::min<irr::s32>(baseHalfW, std::max<irr::s32>(12, std::max<irr::s32>(oppTextW + 2, maxHalfW)));
 			irr::s32 tLeft = tRight - (halfW * 2 + 4);
 			irr::s32 innerT = cy - badgeH / 2 + 2;
 			irr::s32 innerB = cy + badgeH / 2 - 2;
@@ -4081,38 +4096,38 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 		m.gridY = bodyTop + (bodyH - gridH) / 2;
 	};
 
-	setupHeader(L.reveal, false);
-	setupHeader(L.banish, true);
-	setupHeader(L.grave, true);
+	setupHeader(L.reveal, false, L"已展示");
+	setupHeader(L.banish, true, L"除外");
+	setupHeader(L.grave, true, L"墓地");
 
-	// 已展示：单行 7 格
+	// 已展示：单行 7 格零重叠
 	{
-		irr::s32 rPadX = std::max<irr::s32>(7, pxX(14));
-		irr::s32 rPadY = std::max<irr::s32>(6, pxY(14));
-		irr::s32 rGapX = std::max<irr::s32>(3, pxX(7));
+		irr::s32 rPadX = std::max<irr::s32>(5, pxX(10));
+		irr::s32 rPadY = std::max<irr::s32>(4, pxY(8));
+		irr::s32 rGapX = std::max<irr::s32>(3, pxX(6));
 		irr::s32 maxW = (L.reveal.panel.getWidth() - rPadX * 2 - rGapX * 6) / 7;
 		irr::s32 maxH = L.reveal.panel.getHeight() - headerH - rPadY * 2;
-		irr::s32 ch = std::min(maxH, static_cast<irr::s32>(maxW * 254.0f / 177.0f + 0.5f));
-		irr::s32 cw = std::min(maxW, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
+		irr::s32 ch = std::min<irr::s32>(maxH, static_cast<irr::s32>(maxW * 254.0f / 177.0f + 0.5f));
+		irr::s32 cw = std::min<irr::s32>(maxW, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
 		setupGrid(L.reveal, 7, 1, std::max<irr::s32>(16, cw), std::max<irr::s32>(22, ch), rGapX, 0);
 	}
 
-	// 除外（3×2）与墓地（5×2）共用同一套零重叠卡图尺寸
+	// 除外（3×2 零重叠）与墓地（5×2 约 14% 轻微左叠）共用同一放大卡图尺寸
 	{
-		irr::s32 gPadX = std::max<irr::s32>(5, pxX(10));
-		irr::s32 gPadY = std::max<irr::s32>(6, pxY(12));
-		irr::s32 gGapX = std::max<irr::s32>(2, pxX(4));
-		irr::s32 gGapY = std::max<irr::s32>(4, pxY(10));
-		irr::s32 maxWb = (L.banish.panel.getWidth() - gPadX * 2 - gGapX * 2) / 3;
-		irr::s32 maxWg = (L.grave.panel.getWidth() - gPadX * 2 - gGapX * 4) / 5;
-		irr::s32 maxW = std::min(maxWb, maxWg);
-		irr::s32 maxH = (L.banish.panel.getHeight() - headerH - gPadY * 2 - gGapY) / 2;
-		irr::s32 ch = std::min(maxH, static_cast<irr::s32>(maxW * 254.0f / 177.0f + 0.5f));
-		irr::s32 cw = std::min(maxW, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
-		cw = std::max<irr::s32>(16, cw);
-		ch = std::max<irr::s32>(22, ch);
-		setupGrid(L.banish, 3, 2, cw, ch, gGapX, gGapY);
-		setupGrid(L.grave, 5, 2, cw, ch, gGapX, gGapY);
+		irr::s32 gPadX = std::max<irr::s32>(4, pxX(8));
+		irr::s32 gPadY = std::max<irr::s32>(4, pxY(9));
+		irr::s32 banGapX = std::max<irr::s32>(1, pxX(2));
+		irr::s32 gGapY = std::max<irr::s32>(3, pxY(7));
+		irr::s32 maxCh = (L.banish.panel.getHeight() - headerH - gPadY * 2 - gGapY) / 2;
+		irr::s32 cwByH = static_cast<irr::s32>(maxCh * 177.0f / 254.0f + 0.5f);
+		irr::s32 cwBanFit = (L.banish.panel.getWidth() - gPadX * 2 - banGapX * 2) / 3;
+		irr::s32 cw = std::max<irr::s32>(16, std::min<irr::s32>(cwByH, cwBanFit));
+		irr::s32 ch = std::max<irr::s32>(22, static_cast<irr::s32>(cw * 254.0f / 177.0f + 0.5f));
+		irr::s32 gySpan = L.grave.panel.getWidth() - gPadX * 2;
+		irr::s32 gyStepX = std::max<irr::s32>(8, (gySpan - cw) / 4);
+		irr::s32 gyGapX = std::min<irr::s32>(banGapX, gyStepX - cw);
+		setupGrid(L.banish, 3, 2, cw, ch, banGapX, gGapY);
+		setupGrid(L.grave, 5, 2, cw, ch, gyGapX, gGapY);
 	}
 	return L;
 }
@@ -4130,14 +4145,14 @@ void Game::LayoutMiniControlBar() {
 	irr::s32 ctrlR = L.ctrlFull.LowerRightCorner.X;
 	irr::s32 ctrlW = L.ctrlFull.getWidth();
 	irr::s32 ctrlH = L.ctrlFull.getHeight();
-	irr::s32 padX = std::max<irr::s32>(6, pxX(12));
-	irr::s32 padY = std::max<irr::s32>(5, pxY(12));
-	irr::s32 rowGap = std::max<irr::s32>(4, pxY(9));
+	irr::s32 padX = std::max<irr::s32>(5, pxX(10));
+	irr::s32 padY = std::max<irr::s32>(4, pxY(8));
+	irr::s32 rowGap = std::max<irr::s32>(3, pxY(6));
 	irr::s32 rowH = std::max<irr::s32>(14, (ctrlH - padY * 2 - rowGap) / 2);
 
 	irr::s32 r1T = ctrlT + padY;
 	irr::s32 r1B = r1T + rowH;
-	irr::s32 g2 = std::max<irr::s32>(4, pxX(10));
+	irr::s32 g2 = std::max<irr::s32>(4, pxX(8));
 	irr::s32 w2 = (ctrlW - padX * 2 - g2) / 2;
 	irr::core::recti topLeft(ctrlL + padX, r1T, ctrlL + padX + w2, r1B);
 	irr::core::recti topRight(ctrlL + padX + w2 + g2, r1T, ctrlR - padX, r1B);
@@ -4176,13 +4191,14 @@ void Game::LayoutMiniControlBar() {
 		irr::s32 rr2T = rr1B + rowGap;
 		irr::s32 rr2B = ctrlH - padY;
 		irr::s32 g3 = std::max<irr::s32>(3, pxX(6));
-		irr::s32 w3 = std::max<irr::s32>(10, (ctrlW - padX * 2 - g3 * 2) / 3);
+		irr::s32 wSwap = static_cast<irr::s32>((ctrlW - padX * 2 - g3 * 2) * 0.44f + 0.5f);
+		irr::s32 wSide = std::max<irr::s32>(10, (ctrlW - padX * 2 - g3 * 2 - wSwap) / 2);
 		irr::s32 rg2 = std::max<irr::s32>(4, pxX(8));
 		irr::s32 rw2 = std::max<irr::s32>(10, (ctrlW - padX * 2 - rg2) / 2);
-		setBtn(btnReplayStart, irr::core::recti(padX, rr1T, padX + w3, rr1B));
-		setBtn(btnReplayPause, irr::core::recti(padX, rr1T, padX + w3, rr1B));
-		setBtn(btnReplaySwap, irr::core::recti(padX + w3 + g3, rr1T, padX + w3 * 2 + g3, rr1B));
-		setBtn(btnReplayExit, irr::core::recti(padX + (w3 + g3) * 2, rr1T, ctrlW - padX, rr1B));
+		setBtn(btnReplayStart, irr::core::recti(padX, rr1T, padX + wSide, rr1B));
+		setBtn(btnReplayPause, irr::core::recti(padX, rr1T, padX + wSide, rr1B));
+		setBtn(btnReplaySwap, irr::core::recti(padX + wSide + g3, rr1T, padX + wSide + g3 + wSwap, rr1B));
+		setBtn(btnReplayExit, irr::core::recti(padX + wSide + g3 * 2 + wSwap, rr1T, ctrlW - padX, rr1B));
 		setBtn(btnReplayUndo, irr::core::recti(padX, rr2T, padX + rw2, rr2B));
 		setBtn(btnReplayStep, irr::core::recti(padX + rw2 + rg2, rr2T, ctrlW - padX, rr2B));
 	}
@@ -4355,7 +4371,7 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		bool hasOverflow = total > maxSlots;
 		int shown = hasOverflow ? (maxSlots - 1) : total;
 		int slotCount = hasOverflow ? maxSlots : shown;
-		for(int i = 0; i < slotCount; ++i) {
+		for(int i = slotCount - 1; i >= 0; --i) {
 			if(!m.GetSlotRect(i).isPointInside(mousepos))
 				continue;
 			if(hasOverflow && i == maxSlots - 1) {
