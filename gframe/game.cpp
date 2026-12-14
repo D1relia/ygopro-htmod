@@ -502,6 +502,10 @@ bool Game::Initialize() {
 	scrCardText->setVisible(false);
 	btnSetcodeDrawer = env->addButton(irr::core::rect<irr::s32>(240, 83, 296, 106), tabInfo, BUTTON_SETCODE_DRAWER, L"系列");
 	btnSetcodeDrawer->setVisible(false);
+	wDuelCardInfo = env->addStaticText(L"", irr::core::rect<irr::s32>(0, 0, 100, 100), false, false, 0, -1, false);
+	wDuelCardInfo->setVisible(false);
+	if(auto* root = wDuelCardInfo->getParent())
+		root->sendToBack(wDuelCardInfo);
 	//log
 	irr::gui::IGUITab* tabLog = wInfos->addTab(dataManager.GetSysString(1271));
 	lstLog = env->addListBox(irr::core::rect<irr::s32>(10, 10, 290, 290), tabLog, LISTBOX_LOG, false);
@@ -1560,15 +1564,21 @@ void Game::RefreshCardTextSearchLinks() {
 }
 
 bool Game::ShouldShowCardTextSearchLinks() const {
-	if(!stText || !wInfos || !wInfos->isVisible() || wInfos->getActiveTab() != 0)
+	if(!stText)
 		return false;
 	if(wBigCard && wBigCard->isVisible())
 		return false;
 	if(is_building && !is_siding) {
-		return !wQuery->isVisible() && !wCategories->isVisible() && !wLinkMarks->isVisible()
+		return wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0
+			&& !wQuery->isVisible() && !wCategories->isVisible() && !wLinkMarks->isVisible()
 			&& !wDeckManage->isVisible() && !wDMQuery->isVisible() && !wDeckCode->isVisible();
 	}
-	return dInfo.isStarted && !is_building;
+	if(dInfo.isStarted && !is_building) {
+		if(duel_cardinfo_docked)
+			return wDuelCardInfo && wDuelCardInfo->isVisible() && stText->isVisible();
+		return wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0;
+	}
+	return false;
 }
 
 void Game::CollectCardTextSearchSegments(std::vector<CardTextSearchSegment>& segments) const {
@@ -2437,17 +2447,32 @@ void Game::ShowCardInfo(int code, bool resize) {
 	else
 		stName->setToolTipText(nullptr);
 	float uiScale = std::min(xScale, yScale);
+	float sx = std::max(1u, window_size.Width) / 2560.0f;
+	float sy = std::max(1u, window_size.Height) / 1440.0f;
+	bool docked = duel_cardinfo_docked && wDuelCardInfo;
 	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
-	irr::s32 lineH = std::max<irr::s32>(23, fontH + 6);
-	irr::s32 infoW = wInfos->getRelativePosition().getWidth();
-	irr::s32 padX = std::max<irr::s32>(10, stName->getRelativePosition().UpperLeftCorner.X);
+	irr::s32 lineH = docked ? std::max<irr::s32>(20, fontH + 3) : std::max<irr::s32>(23, fontH + 6);
+	irr::s32 infoW = docked ? wDuelCardInfo->getRelativePosition().getWidth() : wInfos->getRelativePosition().getWidth();
+	irr::s32 padX = docked ? std::max<irr::s32>(8, static_cast<irr::s32>(14 * sx + 0.5f))
+		: std::max<irr::s32>(10, stName->getRelativePosition().UpperLeftCorner.X);
+	irr::s32 padTop = docked ? std::max<irr::s32>(7, static_cast<irr::s32>(12 * sy + 0.5f))
+		: stName->getRelativePosition().UpperLeftCorner.Y;
+	if(docked) {
+		irr::s32 nameH = std::max<irr::s32>(24, fontH + 12);
+		stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, infoW - padX, padTop + nameH));
+	}
 	irr::s32 rightX = infoW - padX;
-	irr::s32 infoTop = stName->getRelativePosition().LowerRightCorner.Y + std::max<irr::s32>(8, static_cast<irr::s32>(8 * uiScale + 0.5f));
-	irr::s32 sepGap = std::max<irr::s32>(10, static_cast<irr::s32>(7 * uiScale + 0.5f));
-	irr::s32 sbW = std::max<irr::s32>(16, env->getSkin()->getSize(irr::gui::EGDS_SCROLLBAR_SIZE));
-	irr::s32 textBot = wInfos->getRelativePosition().getHeight() - wInfos->getTabHeight() - padX - 4;
-	if(textBot < infoTop + lineH * 3)
+	irr::s32 infoTop = stName->getRelativePosition().LowerRightCorner.Y
+		+ std::max<irr::s32>(docked ? 5 : 8, static_cast<irr::s32>((docked ? 5 : 8) * uiScale + 0.5f));
+	irr::s32 sepGap = std::max<irr::s32>(docked ? 5 : 10, static_cast<irr::s32>((docked ? 5 : 7) * uiScale + 0.5f));
+	irr::s32 sbW = std::max<irr::s32>(docked ? 18 : 16, env->getSkin()->getSize(irr::gui::EGDS_SCROLLBAR_SIZE));
+	irr::s32 textBot = docked
+		? (wDuelCardInfo->getRelativePosition().getHeight() - padTop)
+		: (wInfos->getRelativePosition().getHeight() - wInfos->getTabHeight() - padX - 4);
+	if(!docked && textBot < infoTop + lineH * 3)
 		textBot = static_cast<irr::s32>(324 * yScale);
+	else if(docked && textBot < infoTop + lineH)
+		textBot = infoTop + lineH;
 	int offset = 0;
 	if (is_valid && !gameConf.hide_setname) {
 		auto& cd = cit->second;
@@ -2552,6 +2577,11 @@ void Game::ShowCardInfo(int code, bool resize) {
 	RefreshCardTextSearchLinks();
 	const auto& tsize = stText->getRelativePosition();
 	InitStaticText(stText, tsize.getWidth(), tsize.getHeight(), guiFont, showingtext);
+	if(scrCardText && scrCardText->isVisible()) {
+		irr::s32 visLines = std::max<irr::s32>(2, tsize.getHeight() / std::max<irr::s32>(1, fontH));
+		scrCardText->setSmallStep(1);
+		scrCardText->setLargeStep(std::max<irr::s32>(2, visLines - 1));
+	}
 }
 void Game::ClearCardInfo(int player) {
 	imgCard->setImage(imageManager.tCover[player]);
@@ -3178,8 +3208,8 @@ void Game::OnResize() {
 	ResizeCmdMenu();
 
 	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
-	irr::u32 hdrFontSize = std::max<irr::u32>(13, static_cast<irr::u32>(25.0f * zoneScale + 0.5f));
-	irr::u32 miniFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(17.5f * zoneScale + 0.5f));
+	irr::u32 hdrFontSize = std::max<irr::u32>(12, static_cast<irr::u32>(24.0f * zoneScale + 0.5f));
+	irr::u32 miniFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(16.5f * zoneScale + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, hdrFontSize))
@@ -3992,7 +4022,10 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 				return true;
 			}
 		}
-		if(stSetName && wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0) {
+		bool setNameVisible = stSetName && stSetName->isVisible() && (duel_cardinfo_docked
+			? (wDuelCardInfo && wDuelCardInfo->isVisible())
+			: (wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0));
+		if(setNameVisible) {
 			const wchar_t* stxt = stSetName->getText();
 			if(stxt && stxt[0] && stSetName->getAbsolutePosition().isPointInside(mousepos)) {
 				soundManager.PlaySoundEffect(SOUND_BUTTON);
@@ -4012,12 +4045,12 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	auto pxY = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sy + 0.5f); };
 	auto pxS = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * s + 0.5f); };
 
-	L.panelRad = std::max<irr::s32>(6, pxS(14));
+	L.panelRad = std::max<irr::s32>(6, pxS(12));
 	L.btnRad = std::max<irr::s32>(4, pxS(8));
-	L.iconSize = std::max<irr::s32>(12, pxS(20));
-	L.hoverLift = std::max<irr::s32>(2, pxS(6));
+	L.iconSize = std::max<irr::s32>(12, pxS(22));
+	L.hoverLift = std::max<irr::s32>(2, pxS(5));
 
-	// 顶部迷你操作条（紧贴大图框右缘与血条左缘）
+	// 顶部迷你操作条
 	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(792), pxY(125));
 	irr::s32 cPadX = std::max<irr::s32>(5, pxX(10));
 	irr::s32 cPadY = std::max<irr::s32>(4, pxY(8));
@@ -4032,104 +4065,177 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 		L.ctrlFull.LowerRightCorner.X - cPadX,
 		L.ctrlFull.LowerRightCorner.Y - cPadY);
 
-	// 3 块展示简报区（上 1 下 2 不对称，扩满安全净空）
-	L.reveal.panel = irr::core::recti(pxX(456), pxY(133), pxX(1066), pxY(313));
-	irr::s32 pGap = std::max<irr::s32>(4, pxX(8));
-	irr::s32 banW = pxX(248);
-	irr::s32 r2T = pxY(321);
-	irr::s32 r2B = pxY(620);
-	L.banish.panel = irr::core::recti(
-		L.reveal.panel.UpperLeftCorner.X, r2T,
-		L.reveal.panel.UpperLeftCorner.X + banW, r2B);
-	L.grave.panel = irr::core::recti(
-		L.banish.panel.LowerRightCorner.X + pGap, r2T,
-		L.reveal.panel.LowerRightCorner.X, r2B);
+	// 上方常驻「卡片信息」框（底边齐平左侧大图框）
+	L.cardInfo = irr::core::recti(pxX(456), pxY(133), pxX(1066), pxY(614));
 
-	irr::s32 headerH = std::max<irr::s32>(26, pxY(52));
-	irr::s32 hPad = std::max<irr::s32>(4, pxX(8));
-	irr::s32 badgeH = std::max<irr::s32>(17, pxY(32));
+	// 下方 wInfos 页签区与内容区
+	irr::core::recti wiRect = wInfos
+		? wInfos->getAbsolutePosition()
+		: irr::core::recti(0, pxY(619), pxX(752), static_cast<irr::s32>(window_size.Height));
+	irr::s32 tabH = wInfos ? wInfos->getTabHeight() : std::max<irr::s32>(20, pxY(54));
+	L.infoBody = irr::core::recti(
+		wiRect.UpperLeftCorner.X, wiRect.UpperLeftCorner.Y + tabH + 2,
+		wiRect.LowerRightCorner.X, wiRect.LowerRightCorner.Y);
+
 	auto* hf = zoneHdrFont ? zoneHdrFont : guiFont;
 	auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
-	irr::s32 twoDigitW = hf ? static_cast<irr::s32>(hf->getDimension(L"99").Width) : pxX(26);
-	irr::s32 badgeW = std::max<irr::s32>(pxX(36), twoDigitW + std::max<irr::s32>(6, pxX(14)));
-	irr::s32 oppTextW = mf ? static_cast<irr::s32>(mf->getDimension(L"对手").Width) : pxX(32);
-	irr::s32 baseHalfW = std::max<irr::s32>(pxX(40), oppTextW + std::max<irr::s32>(4, pxX(8)));
-	irr::s32 tGap = std::max<irr::s32>(3, pxX(6));
-	irr::s32 titleGap = std::max<irr::s32>(3, pxX(4));
 
-	auto setupHeader = [&](ZonePanelMetrics& m, bool hasToggle, const wchar_t* titleText) {
+	// 页签栏最右：全局 [我方 | 对手] 切换胶囊
+	irr::s32 oppTextW = mf ? static_cast<irr::s32>(mf->getDimension(L"对手").Width) : pxX(32);
+	irr::s32 gtHalfW = std::max<irr::s32>(pxX(66), oppTextW + std::max<irr::s32>(10, pxX(24)));
+	irr::s32 gtH = std::max<irr::s32>(18, std::min<irr::s32>(tabH - 6, pxY(38)));
+	irr::s32 gtCy = wiRect.UpperLeftCorner.Y + tabH / 2;
+	irr::s32 gtRight = wiRect.LowerRightCorner.X - std::max<irr::s32>(3, pxX(5));
+	irr::s32 gtLeft = gtRight - (gtHalfW * 2 + 4);
+	L.globalToggleMe = irr::core::recti(gtLeft + 2, gtCy - gtH / 2 + 2, gtLeft + 2 + gtHalfW, gtCy + gtH / 2 - 2);
+	L.globalToggleOpp = irr::core::recti(gtLeft + 2 + gtHalfW, gtCy - gtH / 2 + 2, gtRight - 2, gtCy + gtH / 2 - 2);
+
+	// 信息面板三行：已展示(8×1) / 表侧额外(3×1 固定) + 除外(5×1 固定) / 墓地(8×2)
+	irr::s32 outPadX = std::max<irr::s32>(5, pxX(10));
+	irr::s32 outPadY = std::max<irr::s32>(5, pxY(10));
+	irr::s32 rowGap = std::max<irr::s32>(4, pxY(10));
+	irr::s32 colGap = std::max<irr::s32>(4, pxX(8));
+	irr::s32 innerL = L.infoBody.UpperLeftCorner.X + outPadX;
+	irr::s32 innerT = L.infoBody.UpperLeftCorner.Y + outPadY;
+	irr::s32 innerR = L.infoBody.LowerRightCorner.X - outPadX;
+	irr::s32 innerB = L.infoBody.LowerRightCorner.Y - outPadY;
+	irr::s32 innerW = std::max<irr::s32>(120, innerR - innerL);
+	irr::s32 innerH = std::max<irr::s32>(160, innerB - innerT);
+
+	irr::s32 hdrH = std::max<irr::s32>(24, pxY(46));
+	irr::s32 pPadX = std::max<irr::s32>(3, pxX(6));
+	irr::s32 pPadY = std::max<irr::s32>(4, pxY(10));
+	irr::s32 cGapX = std::max<irr::s32>(2, pxX(4));
+	irr::s32 cGapY = std::max<irr::s32>(4, pxY(10));
+
+	irr::s32 avail2W = innerW - colGap - pPadX * 4 - cGapX * 6;
+	irr::s32 cw = std::max<irr::s32>(16, avail2W / 8);
+	irr::s32 ch = std::max<irr::s32>(22, static_cast<irr::s32>(cw * 254.0f / 177.0f + 0.5f));
+	irr::s32 maxChV = (innerH - rowGap * 2 - hdrH * 3 - pPadY * 6 - cGapY) / 4;
+	if(ch > maxChV) {
+		ch = std::max<irr::s32>(22, maxChV);
+		cw = std::max<irr::s32>(16, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
+	}
+
+	irr::s32 spareH = innerH - (rowGap * 2 + hdrH * 3 + pPadY * 6 + ch * 4 + cGapY);
+	irr::s32 extraPerRow = std::max<irr::s32>(0, spareH / 4);
+	irr::s32 r1H = hdrH + pPadY * 2 + ch + extraPerRow;
+	irr::s32 r2H = hdrH + pPadY * 2 + ch + extraPerRow;
+	irr::s32 r2T = innerT + r1H + rowGap;
+	irr::s32 r3T = r2T + r2H + rowGap;
+
+	irr::s32 exW = pPadX * 2 + cw * 3 + cGapX * 2;
+	L.reveal.panel = irr::core::recti(innerL, innerT, innerR, innerT + r1H);
+	L.extra.panel = irr::core::recti(innerL, r2T, innerL + exW, r2T + r2H);
+	L.banish.panel = irr::core::recti(innerL + exW + colGap, r2T, innerR, r2T + r2H);
+	L.grave.panel = irr::core::recti(innerL, r3T, innerR, innerB);
+
+	irr::s32 hPad = std::max<irr::s32>(4, pxX(8));
+	irr::s32 badgeH = std::max<irr::s32>(16, pxY(28));
+	irr::s32 twoDigitW = hf ? static_cast<irr::s32>(hf->getDimension(L"99").Width) : pxX(26);
+	irr::s32 badgeW = std::max<irr::s32>(pxX(34), twoDigitW + std::max<irr::s32>(6, pxX(12)));
+
+	auto setupZone = [&](ZonePanelMetrics& m, int cols, int rows) {
 		m.header = irr::core::recti(m.panel.UpperLeftCorner.X, m.panel.UpperLeftCorner.Y,
-			m.panel.LowerRightCorner.X, m.panel.UpperLeftCorner.Y + headerH);
+			m.panel.LowerRightCorner.X, m.panel.UpperLeftCorner.Y + hdrH);
 		irr::s32 cy = (m.header.UpperLeftCorner.Y + m.header.LowerRightCorner.Y) / 2;
 		m.countBadge = irr::core::recti(
 			m.panel.LowerRightCorner.X - hPad - badgeW, cy - badgeH / 2,
 			m.panel.LowerRightCorner.X - hPad, cy + badgeH / 2);
-		if(hasToggle) {
-			irr::s32 titleW = (hf && titleText) ? static_cast<irr::s32>(hf->getDimension(titleText).Width) : 0;
-			irr::s32 minLeft = m.panel.UpperLeftCorner.X + hPad + L.iconSize + titleGap + titleW + titleGap;
-			irr::s32 tRight = m.countBadge.UpperLeftCorner.X - tGap;
-			irr::s32 maxHalfW = (tRight - minLeft - 4) / 2;
-			irr::s32 halfW = std::min<irr::s32>(baseHalfW, std::max<irr::s32>(12, std::max<irr::s32>(oppTextW + 2, maxHalfW)));
-			irr::s32 tLeft = tRight - (halfW * 2 + 4);
-			irr::s32 innerT = cy - badgeH / 2 + 2;
-			irr::s32 innerB = cy + badgeH / 2 - 2;
-			m.toggleMe = irr::core::recti(tLeft + 2, innerT, tLeft + 2 + halfW, innerB);
-			m.toggleOpp = irr::core::recti(tLeft + 2 + halfW, innerT, tRight - 2, innerB);
-		} else {
-			m.toggleMe = irr::core::recti();
-			m.toggleOpp = irr::core::recti();
-		}
-	};
-
-	auto setupGrid = [&](ZonePanelMetrics& m, int cols, int rows, irr::s32 cw, irr::s32 ch, irr::s32 gapX, irr::s32 gapY) {
 		m.cols = cols;
 		m.rows = rows;
 		m.cardW = cw;
 		m.cardH = ch;
-		m.gapX = gapX;
-		m.gapY = gapY;
-		irr::s32 gridW = cols * cw + (cols - 1) * gapX;
-		irr::s32 gridH = rows * ch + (rows - 1) * gapY;
+		irr::s32 fitGapX = (cols > 1) ? ((m.panel.getWidth() - pPadX * 2 - cols * cw) / (cols - 1)) : 0;
+		m.gapX = std::max<irr::s32>(1, fitGapX);
+		m.gapY = (rows > 1) ? cGapY : 0;
+		irr::s32 gridW = cols * cw + (cols - 1) * m.gapX;
+		irr::s32 gridH = rows * ch + (rows - 1) * m.gapY;
 		irr::s32 bodyTop = m.header.LowerRightCorner.Y;
 		irr::s32 bodyH = m.panel.LowerRightCorner.Y - bodyTop;
 		m.gridX = m.panel.UpperLeftCorner.X + (m.panel.getWidth() - gridW) / 2;
 		m.gridY = bodyTop + (bodyH - gridH) / 2;
 	};
 
-	setupHeader(L.reveal, false, L"已展示");
-	setupHeader(L.banish, true, L"除外");
-	setupHeader(L.grave, true, L"墓地");
-
-	// 已展示：单行 7 格零重叠
-	{
-		irr::s32 rPadX = std::max<irr::s32>(5, pxX(10));
-		irr::s32 rPadY = std::max<irr::s32>(4, pxY(8));
-		irr::s32 rGapX = std::max<irr::s32>(3, pxX(6));
-		irr::s32 maxW = (L.reveal.panel.getWidth() - rPadX * 2 - rGapX * 6) / 7;
-		irr::s32 maxH = L.reveal.panel.getHeight() - headerH - rPadY * 2;
-		irr::s32 ch = std::min<irr::s32>(maxH, static_cast<irr::s32>(maxW * 254.0f / 177.0f + 0.5f));
-		irr::s32 cw = std::min<irr::s32>(maxW, static_cast<irr::s32>(ch * 177.0f / 254.0f + 0.5f));
-		setupGrid(L.reveal, 7, 1, std::max<irr::s32>(16, cw), std::max<irr::s32>(22, ch), rGapX, 0);
-	}
-
-	// 除外（3×2 零重叠）与墓地（5×2 约 14% 轻微左叠）共用同一放大卡图尺寸
-	{
-		irr::s32 gPadX = std::max<irr::s32>(4, pxX(8));
-		irr::s32 gPadY = std::max<irr::s32>(4, pxY(9));
-		irr::s32 banGapX = std::max<irr::s32>(1, pxX(2));
-		irr::s32 gGapY = std::max<irr::s32>(3, pxY(7));
-		irr::s32 maxCh = (L.banish.panel.getHeight() - headerH - gPadY * 2 - gGapY) / 2;
-		irr::s32 cwByH = static_cast<irr::s32>(maxCh * 177.0f / 254.0f + 0.5f);
-		irr::s32 cwBanFit = (L.banish.panel.getWidth() - gPadX * 2 - banGapX * 2) / 3;
-		irr::s32 cw = std::max<irr::s32>(16, std::min<irr::s32>(cwByH, cwBanFit));
-		irr::s32 ch = std::max<irr::s32>(22, static_cast<irr::s32>(cw * 254.0f / 177.0f + 0.5f));
-		irr::s32 gySpan = L.grave.panel.getWidth() - gPadX * 2;
-		irr::s32 gyStepX = std::max<irr::s32>(8, (gySpan - cw) / 4);
-		irr::s32 gyGapX = std::min<irr::s32>(banGapX, gyStepX - cw);
-		setupGrid(L.banish, 3, 2, cw, ch, banGapX, gGapY);
-		setupGrid(L.grave, 5, 2, cw, ch, gyGapX, gGapY);
-	}
+	setupZone(L.reveal, 8, 1);
+	setupZone(L.extra, 3, 1);
+	setupZone(L.banish, 5, 1);
+	setupZone(L.grave, 8, 2);
 	return L;
+}
+
+std::vector<ClientCard*> Game::GetZoneFaceupExtra(int player) const {
+	std::vector<ClientCard*> res;
+	if(player != 0 && player != 1)
+		return res;
+	for(ClientCard* card : dField.extra[player]) {
+		if(card && (card->position & POS_FACEUP))
+			res.push_back(card);
+	}
+	return res;
+}
+
+void Game::UpdateDuelCardInfoDock(bool wantDocked) {
+	if(!wDuelCardInfo || !wInfos)
+		return;
+	auto* tab0 = wInfos->getTab(0);
+	auto reparent = [](irr::gui::IGUIElement* child, irr::gui::IGUIElement* target) {
+		if(!child || !target || child->getParent() == target)
+			return;
+		child->grab();
+		target->addChild(child);
+		child->drop();
+	};
+	irr::gui::IGUIElement* children[] = {
+		stName, stInfo, stDataInfo, stSetName, stText, scrCardText, btnSetcodeDrawer
+	};
+
+	if(wantDocked != duel_cardinfo_docked) {
+		float sx = std::max(1u, window_size.Width) / 2560.0f;
+		float sy = std::max(1u, window_size.Height) / 1440.0f;
+		float uiScale = std::min(xScale, yScale);
+		if(wantDocked) {
+			ZoneSummaryLayout L = GetZoneSummaryLayout();
+			wDuelCardInfo->setRelativePosition(L.cardInfo);
+			if(auto* root = wDuelCardInfo->getParent())
+				root->sendToBack(wDuelCardInfo);
+			for(auto* ch : children)
+				reparent(ch, wDuelCardInfo);
+			if(tab0)
+				tab0->setText(L"信息面板");
+			duel_cardinfo_docked = true;
+			if(stName) {
+				irr::s32 fontH = guiFont ? static_cast<irr::s32>(guiFont->getDimension(L"A").Height) : 16;
+				irr::s32 cPadX = std::max<irr::s32>(8, static_cast<irr::s32>(14 * sx + 0.5f));
+				irr::s32 cPadY = std::max<irr::s32>(7, static_cast<irr::s32>(12 * sy + 0.5f));
+				irr::s32 nameH = std::max<irr::s32>(24, fontH + 12);
+				stName->setRelativePosition(irr::core::recti(cPadX, cPadY, L.cardInfo.getWidth() - cPadX, cPadY + nameH));
+			}
+			if(showingcode)
+				ShowCardInfo(showingcode, true);
+		} else {
+			for(auto* ch : children)
+				reparent(ch, tab0);
+			if(tab0)
+				tab0->setText(dataManager.GetSysString(1270));
+			if(btnSetcodeDrawer)
+				btnSetcodeDrawer->setVisible(false);
+			duel_cardinfo_docked = false;
+			if(stName) {
+				irr::core::recti infoBox = wInfos->getRelativePosition();
+				irr::s32 infoPadX = std::max<irr::s32>(10, static_cast<irr::s32>(10 * uiScale + 0.5f));
+				irr::s32 infoPadTop = std::max<irr::s32>(10, static_cast<irr::s32>(10 * uiScale + 0.5f));
+				irr::s32 nameH = std::max<irr::s32>(26, static_cast<irr::s32>(26 * uiScale + 0.5f));
+				stName->setRelativePosition(irr::core::recti(infoPadX, infoPadTop, infoBox.getWidth() - infoPadX, infoPadTop + nameH));
+			}
+			if(showingcode)
+				ShowCardInfo(showingcode, true);
+		}
+	}
+
+	bool showDocked = duel_cardinfo_docked && wInfos->isVisible() && !(wBigCard && wBigCard->isVisible());
+	if(wDuelCardInfo->isVisible() != showDocked)
+		wDuelCardInfo->setVisible(showDocked);
 }
 
 void Game::LayoutMiniControlBar() {
@@ -4202,14 +4308,28 @@ void Game::LayoutMiniControlBar() {
 		setBtn(btnReplayUndo, irr::core::recti(padX, rr2T, padX + rw2, rr2B));
 		setBtn(btnReplayStep, irr::core::recti(padX + rw2 + rg2, rr2T, ctrlW - padX, rr2B));
 	}
+
+	if(wDuelCardInfo) {
+		wDuelCardInfo->setRelativePosition(L.cardInfo);
+		if(duel_cardinfo_docked && stName) {
+			irr::s32 fontH = guiFont ? static_cast<irr::s32>(guiFont->getDimension(L"A").Height) : 16;
+			irr::s32 cPadX = std::max<irr::s32>(8, pxX(14));
+			irr::s32 cPadY = std::max<irr::s32>(7, pxY(12));
+			irr::s32 nameH = std::max<irr::s32>(24, fontH + 12);
+			stName->setRelativePosition(irr::core::recti(cPadX, cPadY, L.cardInfo.getWidth() - cPadX, cPadY + nameH));
+			if(showingcode)
+				ShowCardInfo(showingcode, true);
+		}
+	}
 }
 
 void Game::ResetZoneSummary() {
+	if(duel_cardinfo_docked)
+		UpdateDuelCardInfoDock(false);
 	if(!zone_summary_active)
 		return;
 	zone_summary_active = false;
-	zone_banish_player = 1;
-	zone_grave_player = 1;
+	zone_view_player = 1;
 	zone_hover_panel = -1;
 	zone_hover_slot = -1;
 	zone_hover_part = 0;
@@ -4235,22 +4355,84 @@ void Game::OpenZoneFullWindow(int player, int location) {
 			&& dInfo.curMsg != MSG_SELECT_CHAIN)
 			return;
 	}
-	const auto& vec = (location == LOCATION_GRAVE) ? dField.grave[player] : dField.remove[player];
-	if(vec.empty())
+	std::vector<ClientCard*> cards;
+	int sysId = 1004;
+	if(location == LOCATION_GRAVE) {
+		cards = dField.grave[player];
+		sysId = 1004;
+	} else if(location == LOCATION_REMOVED) {
+		cards = dField.remove[player];
+		sysId = 1005;
+	} else if(location == LOCATION_EXTRA) {
+		cards = GetZoneFaceupExtra(player);
+		sysId = 1006;
+	} else {
+		return;
+	}
+	if(cards.empty())
 		return;
 	if(wCmdMenu && wCmdMenu->isVisible())
 		dField.HideMenu();
 	dField.command_controler = player;
 	dField.command_location = location;
 	dField.command_sequence = 0;
-	dField.selectable_cards.assign(vec.rbegin(), vec.rend());
+	dField.selectable_cards.assign(cards.rbegin(), cards.rend());
 	wchar_t formatBuffer[128];
-	int sysId = (location == LOCATION_GRAVE) ? 1004 : 1005;
-	myswprintf(formatBuffer, L"%ls(%zu)", dataManager.GetSysString(sysId), vec.size());
+	if(location == LOCATION_EXTRA)
+		myswprintf(formatBuffer, L"表侧额外(%zu)", cards.size());
+	else
+		myswprintf(formatBuffer, L"%ls(%zu)", dataManager.GetSysString(sysId), cards.size());
 	wCardSelect->setText(formatBuffer);
 	if(!isViewer)
 		dField.list_command = COMMAND_LIST;
 	dField.ShowSelectCard(true);
+}
+
+bool Game::HandleDuelCardInfoEvent(const irr::SEvent& event) {
+	if(!dInfo.isStarted || is_building || !duel_cardinfo_docked)
+		return false;
+	if(!wDuelCardInfo || !wDuelCardInfo->isVisible() || (wBigCard && wBigCard->isVisible()))
+		return false;
+
+	// 拖动滚动条或点击箭头/轨道时，无论左下角停在哪个页签都实时刷新正文
+	if(event.EventType == irr::EET_GUI_EVENT
+		&& event.GUIEvent.EventType == irr::gui::EGET_SCROLL_BAR_CHANGED
+		&& event.GUIEvent.Caller == scrCardText) {
+		if(stText && showingtext) {
+			const auto& tsize = stText->getRelativePosition();
+			irr::u32 pos = static_cast<irr::u32>(std::max<irr::s32>(0, scrCardText->getPos()));
+			SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), guiFont, showingtext, pos);
+		}
+		return true;
+	}
+
+	// 鼠标悬停在上方卡片信息框内任意位置时，直接滚轮翻页（2 行/格）
+	if(event.EventType == irr::EET_MOUSE_INPUT_EVENT && event.MouseInput.Event == irr::EMIE_MOUSE_WHEEL) {
+		irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+		if(!wDuelCardInfo->getAbsolutePosition().isPointInside(mousepos))
+			return false;
+		auto hitVisible = [&](irr::gui::IGUIElement* el) {
+			return el && el->isVisible() && el->getAbsolutePosition().isPointInside(mousepos);
+		};
+		if(hitVisible(dField.panel) || hitVisible(wCardSelect) || hitVisible(wCardDisplay)
+			|| hitVisible(wCmdMenu) || hitVisible(wSurrender) || hitVisible(wOptions)
+			|| hitVisible(wMessage) || hitVisible(wQuery) || hitVisible(wACMessage))
+			return false;
+		if(event.MouseInput.Wheel != 0.0f && stText && showingtext
+			&& scrCardText && scrCardText->isVisible() && scrCardText->getMax() > 0) {
+			irr::s32 curPos = scrCardText->getPos();
+			irr::s32 maxPos = scrCardText->getMax();
+			irr::s32 delta = (event.MouseInput.Wheel > 0.0f) ? -2 : 2;
+			irr::s32 nextPos = std::max<irr::s32>(0, std::min<irr::s32>(maxPos, curPos + delta));
+			if(nextPos != curPos) {
+				scrCardText->setPos(nextPos);
+				const auto& tsize = stText->getRelativePosition();
+				SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), guiFont, showingtext, static_cast<irr::u32>(nextPos));
+			}
+		}
+		return true;
+	}
+	return false;
 }
 
 bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
@@ -4285,23 +4467,73 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		return false;
 	}
 
+	auto isOrChildOf = [](irr::gui::IGUIElement* el, irr::gui::IGUIElement* root) {
+		for(auto* p = el; p; p = p->getParent()) {
+			if(p == root)
+				return true;
+		}
+		return false;
+	};
 	ZoneSummaryLayout L = GetZoneSummaryLayout();
-	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
 
+	// 拦截上方卡片信息框空白处的点击穿透（放行滚动条与「系列」按钮以及悬停提示）
+	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible()
+		&& L.cardInfo.isPointInside(mousepos)) {
+		if(ev == irr::EMIE_MOUSE_MOVED) {
+			zone_hover_panel = -1;
+			zone_hover_slot = -1;
+			zone_hover_part = 0;
+			return false;
+		}
+		auto* focused = env ? env->getFocus() : nullptr;
+		if(isOrChildOf(focused, scrCardText) || isOrChildOf(focused, btnSetcodeDrawer)
+			|| hitVisible(scrCardText) || hitVisible(btnSetcodeDrawer))
+			return false;
+		return true;
+	}
+
+	if(!wInfos || !wInfos->isVisible() || wInfos->getActiveTab() != 0) {
+		if(ev == irr::EMIE_MOUSE_MOVED) {
+			zone_hover_panel = -1;
+			zone_hover_slot = -1;
+			zone_hover_part = 0;
+		}
+		return false;
+	}
+
+	// 页签栏右侧：全局 [我方 | 对手] 切换胶囊
+	if(L.globalToggleMe.isPointInside(mousepos)) {
+		zone_hover_panel = 4;
+		zone_hover_slot = -1;
+		zone_hover_part = 2;
+		if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && zone_view_player != 0) {
+			zone_view_player = 0;
+			soundManager.PlaySoundEffect(SOUND_BUTTON);
+		}
+		return true;
+	}
+	if(L.globalToggleOpp.isPointInside(mousepos)) {
+		zone_hover_panel = 4;
+		zone_hover_slot = -1;
+		zone_hover_part = 3;
+		if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && zone_view_player != 1) {
+			zone_view_player = 1;
+			soundManager.PlaySoundEffect(SOUND_BUTTON);
+		}
+		return true;
+	}
+
+	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
 	auto previewCard = [&](uint32_t code, bool clicked) {
 		if(!code)
 			return;
-		if(clicked) {
-			if(wInfos && wInfos->isVisible())
-				wInfos->setActiveTab(0);
+		if(clicked)
 			soundManager.PlaySoundEffect(SOUND_BUTTON);
-		}
 		ShowCardInfo(static_cast<int>(code));
 	};
 
-	auto handleReveal = [&]() -> bool {
-		if(!L.reveal.panel.isPointInside(mousepos))
-			return false;
+	// 第 1 行：已展示
+	if(L.reveal.panel.isPointInside(mousepos)) {
 		if(stTip && stTip->isVisible())
 			stTip->setVisible(false);
 		zone_hover_panel = 0;
@@ -4311,7 +4543,7 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		int maxSlots = L.reveal.cols * L.reveal.rows;
 		bool hasOverflow = total > maxSlots;
 		int shown = hasOverflow ? (maxSlots - 1) : total;
-		for(int i = 0; i < shown; ++i) {
+		for(int i = shown - 1; i >= 0; --i) {
 			if(L.reveal.GetSlotRect(i).isPointInside(mousepos)) {
 				const auto& item = zone_revealed_cards[total - 1 - i];
 				if(item.code) {
@@ -4326,9 +4558,10 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 			}
 		}
 		return true;
-	};
+	}
 
-	auto handlePile = [&](int panelIdx, const ZonePanelMetrics& m, int& player, int location) -> bool {
+	// 第 2、3 行：表侧额外(3) / 除外(5) / 墓地(8×2)
+	auto handlePile = [&](int panelIdx, const ZonePanelMetrics& m, int location) -> bool {
 		if(!m.panel.isPointInside(mousepos))
 			return false;
 		if(stTip && stTip->isVisible())
@@ -4337,35 +4570,28 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		zone_hover_slot = -1;
 		zone_hover_part = 0;
 
-		if(m.toggleMe.isPointInside(mousepos)) {
-			zone_hover_part = 2;
-			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && player != 0) {
-				player = 0;
-				soundManager.PlaySoundEffect(SOUND_BUTTON);
-			}
-			return true;
-		}
-		if(m.toggleOpp.isPointInside(mousepos)) {
-			zone_hover_part = 3;
-			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && player != 1) {
-				player = 1;
-				soundManager.PlaySoundEffect(SOUND_BUTTON);
-			}
-			return true;
-		}
 		if(m.countBadge.isPointInside(mousepos)) {
 			zone_hover_part = 4;
 			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
 				soundManager.PlaySoundEffect(SOUND_BUTTON);
-				OpenZoneFullWindow(player, location);
+				OpenZoneFullWindow(zone_view_player, location);
 			}
 			return true;
 		}
-
 		if(location == LOCATION_GRAVE && dField.cant_check_grave && !isViewer)
 			return true;
 
-		const auto& vec = (location == LOCATION_GRAVE) ? dField.grave[player] : dField.remove[player];
+		std::vector<ClientCard*> faceupExtra;
+		const std::vector<ClientCard*>* vecPtr = nullptr;
+		if(location == LOCATION_GRAVE)
+			vecPtr = &dField.grave[zone_view_player];
+		else if(location == LOCATION_REMOVED)
+			vecPtr = &dField.remove[zone_view_player];
+		else {
+			faceupExtra = GetZoneFaceupExtra(zone_view_player);
+			vecPtr = &faceupExtra;
+		}
+		const auto& vec = *vecPtr;
 		int total = static_cast<int>(vec.size());
 		int maxSlots = m.cols * m.rows;
 		bool hasOverflow = total > maxSlots;
@@ -4379,12 +4605,12 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 				zone_hover_part = 1;
 				if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
 					soundManager.PlaySoundEffect(SOUND_BUTTON);
-					OpenZoneFullWindow(player, location);
+					OpenZoneFullWindow(zone_view_player, location);
 				}
 			} else {
 				ClientCard* card = vec[total - 1 - i];
-				bool isFacedown = card && (card->position & POS_FACEDOWN) != 0;
-				bool hidden = !card || card->code == 0 || (isFacedown && player == 1 && !dInfo.isReplay);
+				bool isFd = card && (card->position & POS_FACEDOWN) != 0;
+				bool hidden = !card || card->code == 0 || (isFd && zone_view_player == 1 && !dInfo.isReplay);
 				if(!hidden) {
 					zone_hover_slot = i;
 					zone_hover_part = 1;
@@ -4399,11 +4625,11 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		return true;
 	};
 
-	if(handleReveal())
+	if(handlePile(1, L.extra, LOCATION_EXTRA))
 		return true;
-	if(handlePile(1, L.banish, zone_banish_player, LOCATION_REMOVED))
+	if(handlePile(2, L.banish, LOCATION_REMOVED))
 		return true;
-	if(handlePile(2, L.grave, zone_grave_player, LOCATION_GRAVE))
+	if(handlePile(3, L.grave, LOCATION_GRAVE))
 		return true;
 
 	if(ev == irr::EMIE_MOUSE_MOVED) {
