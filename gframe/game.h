@@ -262,6 +262,67 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	void CloseSetcodeDrawer();
 	bool HandleSetcodeDrawerEvent(const irr::SEvent& event);
 	void DrawSetcodeDrawer();
+
+	struct ZoneRevealedCard {
+		uint32_t code{ 0 };
+		uint8_t tag{ 0 };       // 0=检索, 1=展示, 2=回收（第二步接入）
+		bool uncertain{ false };
+	};
+	struct ZonePanelMetrics {
+		irr::core::recti panel;
+		irr::core::recti header;
+		irr::core::recti countBadge;
+		irr::core::recti toggleMe;
+		irr::core::recti toggleOpp;
+		irr::s32 cols{ 0 };
+		irr::s32 rows{ 0 };
+		irr::s32 cardW{ 0 };
+		irr::s32 cardH{ 0 };
+		irr::s32 gapX{ 0 };
+		irr::s32 gapY{ 0 };
+		irr::s32 gridX{ 0 };
+		irr::s32 gridY{ 0 };
+		irr::core::recti GetSlotRect(int idx) const {
+			if(cols <= 0)
+				return irr::core::recti();
+			int r = idx / cols;
+			int c = idx % cols;
+			irr::s32 x = gridX + c * (cardW + gapX);
+			irr::s32 y = gridY + r * (cardH + gapY);
+			return irr::core::recti(x, y, x + cardW, y + cardH);
+		}
+	};
+	struct ZoneSummaryLayout {
+		irr::core::recti ctrlFull;
+		irr::core::recti ctrlCompact;
+		irr::core::recti segTrack;
+		ZonePanelMetrics reveal;
+		ZonePanelMetrics banish;
+		ZonePanelMetrics grave;
+		irr::s32 panelRad{ 10 };
+		irr::s32 btnRad{ 6 };
+		irr::s32 iconSize{ 20 };
+		irr::s32 hoverLift{ 5 };
+	};
+
+	int zone_banish_player{ 1 };      // 默认对手（1=对手红, 0=我方蓝）
+	int zone_grave_player{ 1 };       // 默认对手（1=对手红, 0=我方蓝）
+	int zone_hover_panel{ -1 };       // 0=已展示, 1=除外, 2=墓地
+	int zone_hover_slot{ -1 };
+	int zone_hover_part{ 0 };         // 0=无, 1=卡槽/溢出格, 2=我方, 3=对手, 4=计数气泡
+	bool zone_summary_active{ false };
+	irr::core::dimension2du zone_layout_size{ 0, 0 };
+	irr::gui::CGUITTFont* zoneHdrFont{ nullptr };
+	irr::gui::CGUITTFont* zoneMiniFont{ nullptr };
+	std::vector<ZoneRevealedCard> zone_revealed_cards;
+
+	ZoneSummaryLayout GetZoneSummaryLayout() const;
+	void LayoutMiniControlBar();
+	void ResetZoneSummary();
+	void OpenZoneFullWindow(int player, int location);
+	bool HandleZoneSummaryEvent(const irr::SEvent& event);
+	void DrawZoneSummary();
+	void DrawMiniControlAccents();
 	void LoadExpansions(const char* expansions_path);
 	void LoadExpansionsAll();
 	std::vector<std::wstring> GetExpansionsList(const wchar_t * suffix = nullptr);
