@@ -15,6 +15,8 @@
 namespace ygo {
 
 bool ClientField::OnEvent(const irr::SEvent& event) {
+	if(mainGame->HandleDuelCardInfoEvent(event))
+		return true;
 	if(OnCommonEvent(event))
 		return false;
 	if(mainGame->HandleSetcodeDrawerEvent(event))
