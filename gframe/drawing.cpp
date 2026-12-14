@@ -2763,7 +2763,7 @@ void Game::DrawZoneSummary() {
 	auto* hdrFont = zoneHdrFont ? zoneHdrFont : guiFont;
 	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
-	irr::s32 hPad = std::max<irr::s32>(5, L.iconSize * 5 / 12);
+	irr::s32 hPad = std::max<irr::s32>(4, static_cast<irr::s32>(std::max(1u, window_size.Width) * 8.0f / 2560.0f + 0.5f));
 
 	// 1. 顶部迷你操作条底板
 	bool showDuelCtrl = btnLeaveGame && btnLeaveGame->isVisible();
@@ -2789,7 +2789,8 @@ void Game::DrawZoneSummary() {
 	};
 
 	auto drawCardTile = [&](irr::video::ITexture* tex, const irr::core::recti& baseRc, bool hovered,
-		bool dimFacedown, const wchar_t* cornerTag, irr::video::SColor tagBg, irr::video::SColor tagBorder) {
+		bool dimFacedown, const wchar_t* cornerTag, irr::video::SColor tagBg, irr::video::SColor tagBorder,
+		bool leftShadow = false) {
 		irr::core::recti rc = baseRc;
 		if(hovered) {
 			rc.UpperLeftCorner.Y -= L.hoverLift;
@@ -2797,6 +2798,11 @@ void Game::DrawZoneSummary() {
 			irr::core::recti glow(rc.UpperLeftCorner.X - 2, rc.UpperLeftCorner.Y - 2,
 				rc.LowerRightCorner.X + 2, rc.LowerRightCorner.Y + 2);
 			ZoneDrawRoundedBorder(driver, glow, 3, irr::video::SColor(145, 250, 216, 89));
+		} else if(leftShadow) {
+			irr::s32 sw = std::max<irr::s32>(2, rc.getWidth() / 24);
+			driver->draw2DRectangle(irr::video::SColor(150, 4, 8, 16),
+				irr::core::recti(rc.UpperLeftCorner.X - sw, rc.UpperLeftCorner.Y + 1,
+					rc.UpperLeftCorner.X, rc.LowerRightCorner.Y));
 		}
 		if(tex) {
 			drawTexFit(tex, rc);
@@ -2849,7 +2855,7 @@ void Game::DrawZoneSummary() {
 			rc.LowerRightCorner.X, rc.UpperLeftCorner.Y + h * 84 / 100);
 		if(hdrFont)
 			hdrFont->drawUstring(moreBuf, topRc, irr::video::SColor(255, 242, 249, 255), true, true, &rc);
-		if(miniFont && rc.getWidth() >= 38)
+		if(miniFont && rc.getWidth() >= 34)
 			miniFont->drawUstring(L"查看全部", botRc, subCol, true, true, &rc);
 	};
 
@@ -2861,16 +2867,20 @@ void Game::DrawZoneSummary() {
 		irr::core::recti iconRc(m.panel.UpperLeftCorner.X + hPad, cy - L.iconSize / 2,
 			m.panel.UpperLeftCorner.X + hPad + L.iconSize, cy + L.iconSize / 2);
 		ZoneDrawHeaderIcon(driver, iconRc, 0, irr::video::SColor(255, 245, 208, 138));
+
+		// 先按实际字宽算出「对手」小标签位置，再让左侧标题右边界留出 6px 间距
+		irr::s32 oppTxtW = miniFont ? static_cast<irr::s32>(miniFont->getDimension(L"对手").Width) : m.countBadge.getWidth();
+		irr::s32 tagW = std::max<irr::s32>(m.countBadge.getWidth() + 4, oppTxtW + std::max<irr::s32>(6, hPad * 2));
+		irr::s32 tagGap = std::max<irr::s32>(4, hPad / 2);
+		irr::core::recti oppTag(m.countBadge.UpperLeftCorner.X - tagW - tagGap,
+			m.countBadge.UpperLeftCorner.Y, m.countBadge.UpperLeftCorner.X - tagGap,
+			m.countBadge.LowerRightCorner.Y);
 		irr::core::recti titleRc(iconRc.LowerRightCorner.X + std::max<irr::s32>(4, hPad * 3 / 5),
-			m.header.UpperLeftCorner.Y, m.countBadge.UpperLeftCorner.X - 40, m.header.LowerRightCorner.Y);
+			m.header.UpperLeftCorner.Y, oppTag.UpperLeftCorner.X - 6, m.header.LowerRightCorner.Y);
 		if(hdrFont)
 			hdrFont->drawUstring(L"已展示", titleRc, irr::video::SColor(255, 244, 248, 252), false, true, &titleRc);
 
 		// 「对手」小标签 + 琥珀计数气泡
-		irr::s32 tagW = std::max<irr::s32>(28, m.countBadge.getWidth() + 6);
-		irr::core::recti oppTag(m.countBadge.UpperLeftCorner.X - tagW - std::max<irr::s32>(4, hPad / 2),
-			m.countBadge.UpperLeftCorner.Y, m.countBadge.UpperLeftCorner.X - std::max<irr::s32>(4, hPad / 2),
-			m.countBadge.LowerRightCorner.Y);
 		ZoneDrawRoundedFill(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(200, 76, 30, 44));
 		ZoneDrawRoundedBorder(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(170, 212, 102, 124));
 		if(miniFont)
@@ -3028,13 +3038,22 @@ void Game::DrawZoneSummary() {
 				continue;
 			bool dimFd = false;
 			auto* tex = resolveCardTex(vec[total - 1 - i], dimFd);
+			bool hasLeftShadow = (m.gapX < 0) && ((i % m.cols) > 0);
 			drawCardTile(tex, m.GetSlotRect(i), false, dimFd,
-				dimFd ? L"里" : nullptr, irr::video::SColor(225, 30, 41, 59), irr::video::SColor(200, 148, 163, 184));
+				dimFd ? L"里" : nullptr, irr::video::SColor(225, 30, 41, 59), irr::video::SColor(200, 148, 163, 184),
+				hasLeftShadow);
 		}
 		if(hasOverflow) {
 			bool dimFd = false;
 			auto* underTex = resolveCardTex(vec[total - 1 - shown], dimFd);
-			drawOverflowTile(underTex, m.GetSlotRect(maxSlots - 1), total - shown, hoveredIdx == maxSlots - 1, isOpp);
+			auto ovRc = m.GetSlotRect(maxSlots - 1);
+			if(m.gapX < 0) {
+				irr::s32 sw = std::max<irr::s32>(2, ovRc.getWidth() / 24);
+				driver->draw2DRectangle(irr::video::SColor(150, 4, 8, 16),
+					irr::core::recti(ovRc.UpperLeftCorner.X - sw, ovRc.UpperLeftCorner.Y + 1,
+						ovRc.UpperLeftCorner.X, ovRc.LowerRightCorner.Y));
+			}
+			drawOverflowTile(underTex, ovRc, total - shown, hoveredIdx == maxSlots - 1, isOpp);
 		}
 		if(hoveredIdx >= 0 && hoveredIdx < shown) {
 			bool dimFd = false;
