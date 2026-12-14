@@ -1487,6 +1487,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->showcard = 0;
 		mainGame->gMutex.lock();
 		mainGame->dField.Clear();
+ 		mainGame->ClearZoneRevealed();
 		mainGame->dInfo.isInDuel = true;
 		int playertype = BufferIO::Read<uint8_t>(pbuf);
 		mainGame->dInfo.isFirst =  (playertype & 0xf) ? false : true;
@@ -2440,6 +2441,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			mainGame->gMutex.lock();
 			myswprintf(textBuffer, L"*[%ls]", dataManager.GetName(code));
 			mainGame->AddLog(textBuffer, code);
+			mainGame->OnOpponentConfirmHandCard(pcard, code, c, l);
 			mainGame->gMutex.unlock();
 			if (l & 0x41 || l == 0) {
 				if(count == 1 && l != 0) {
@@ -2575,6 +2577,11 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_SHUFFLE_HAND: {
 		int player = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
 		int count = BufferIO::Read<uint8_t>(pbuf);
+		if(player == 1) {
+ 		mainGame->gMutex.lock();
+ 		mainGame->ClearZonePendingHandSources();
+ 		mainGame->gMutex.unlock();
+ 		}
 		if(!mainGame->dInfo.isReplaySkiping) {
 			if(count > 1)
 				soundManager.PlaySoundEffect(SOUND_SHUFFLE);
@@ -2939,6 +2946,8 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 					mainGame->dField.RemoveCard(pc, pl, ps);
 					pcard->position = cp;
 					mainGame->dField.AddCard(pcard, cc, cl, cs);
+					if(cc == 1 && cl == LOCATION_HAND && pl != LOCATION_HAND)
+   							mainGame->OnOpponentMoveToHand(pcard, code ? code : pcard->code, pl, pp);
 					mainGame->gMutex.unlock();
 					if (pl == cl && pc == cc && (cl & 0x71)) {
 						pcard->dPos = irr::core::vector3df(-0.3f, 0, 0);
@@ -3032,6 +3041,8 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 					pcard->position = cp;
 					mainGame->dField.AddCard(pcard, cc, cl, cs);
 					mainGame->dField.overlay_cards.erase(pcard);
+					if(cc == 1 && cl == LOCATION_HAND)
+   							mainGame->OnOpponentMoveToHand(pcard, code ? code : pcard->code, pl, 0);
 					for (size_t i = 0; i < olcard->overlayed.size(); ++i) {
 						olcard->overlayed[i]->sequence = (unsigned char)i;
 						mainGame->dField.MoveCard(olcard->overlayed[i], 2);
