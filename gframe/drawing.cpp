@@ -2813,6 +2813,13 @@ void Game::DrawDuelPanelsBack() {
 		}
 		ZoneDrawRoundedBorder(driver, L.cardInfo, L.panelRad, irr::video::SColor(200, 72, 92, 122));
 	}
+	
+	// 3. 牌桌 M1 下方「取消操作 / 完成选择」深色垫底（防亮色透空场地卡图吃字）
+	if(btnCancelOrFinish && btnCancelOrFinish->isVisible()) {
+		auto rc = btnCancelOrFinish->getAbsolutePosition();
+		irr::s32 rad = std::max<irr::s32>(3, L.btnRad - 1);
+		ZoneDrawRoundedFill(driver, rc, rad, irr::video::SColor(232, 20, 28, 42));
+	}
 }
 
 void Game::DrawZoneSummary() {
@@ -3190,8 +3197,26 @@ void Game::DrawMiniControlAccents() {
 	}
 	if(btnCancelOrFinish && btnCancelOrFinish->isVisible()) {
 		auto rc = btnCancelOrFinish->getAbsolutePosition();
-		ZoneDrawRoundedFill(driver, rc, rad, irr::video::SColor(26, 245, 196, 81));
-		ZoneDrawRoundedBorder(driver, rc, rad, irr::video::SColor(235, 245, 196, 81));
+		irr::gui::IGUIElement* blockers[] = {
+			dField.panel, wCardSelect, wCardDisplay, wPosSelect,
+			wANNumber, wANCard, wANAttribute, wANRace,
+			wOptions, wQuery, wMessage, wACMessage, wSurrender,
+			wCmdMenu, stTip
+		};
+		bool covered = false;
+		for(auto* el : blockers) {
+			if(el && el->isVisible() && el->getAbsolutePosition().isRectCollided(rc)) {
+				covered = true;
+				break;
+			}
+		}
+		if(!covered) {
+			irr::core::recti halo(rc.UpperLeftCorner.X - 1, rc.UpperLeftCorner.Y - 1,
+				rc.LowerRightCorner.X + 1, rc.LowerRightCorner.Y + 1);
+			ZoneDrawRoundedBorder(driver, halo, rad + 1, irr::video::SColor(95, 245, 196, 81));
+			ZoneDrawRoundedFill(driver, rc, rad, irr::video::SColor(32, 245, 196, 81));
+			ZoneDrawRoundedBorder(driver, rc, rad, irr::video::SColor(245, 245, 196, 81));
+		}
 	}
 	irr::gui::IGUIButton* chainBtns[] = { btnChainIgnore, btnChainWhenAvail, btnChainAlways };
 	for(auto* btn : chainBtns) {
