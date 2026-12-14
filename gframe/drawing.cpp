@@ -2841,11 +2841,11 @@ void Game::DrawZoneSummary() {
 			if(meHover)
 				ZoneDrawRoundedFill(driver, L.globalToggleMe, pillRad, irr::video::SColor(135, 22, 60, 96));
 		}
-		if(miniFont) {
-			miniFont->drawUstring(L"我方", L.globalToggleMe,
+		if(hdrFont) {
+			hdrFont->drawUstring(L"我方", L.globalToggleMe,
 				!isOpp ? irr::video::SColor(255, 240, 249, 255) : (meHover ? irr::video::SColor(245, 203, 224, 242) : irr::video::SColor(235, 148, 163, 184)),
 				true, true, &L.globalToggleMe);
-			miniFont->drawUstring(L"对手", L.globalToggleOpp,
+			hdrFont->drawUstring(L"对手", L.globalToggleOpp,
 				isOpp ? irr::video::SColor(255, 255, 236, 241) : (oppHover ? irr::video::SColor(245, 242, 205, 214) : irr::video::SColor(235, 148, 163, 184)),
 				true, true, &L.globalToggleOpp);
 		}
@@ -2949,12 +2949,17 @@ void Game::DrawZoneSummary() {
 		if(miniFont)
 			miniFont->drawUstring(L"对手", oppTag, irr::video::SColor(255, 253, 214, 222), true, true, &oppTag);
 
+		bool revEmpty = zone_revealed_cards.empty();
 		wchar_t cntBuf[16];
 		myswprintf(cntBuf, L"%zu", zone_revealed_cards.size());
-		ZoneDrawRoundedFill(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1), irr::video::SColor(238, 48, 40, 32));
-		ZoneDrawRoundedBorder(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1), irr::video::SColor(170, 196, 158, 76));
+		ZoneDrawRoundedFill(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1),
+			revEmpty ? irr::video::SColor(215, 26, 35, 52) : irr::video::SColor(238, 48, 40, 32));
+		ZoneDrawRoundedBorder(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1),
+			revEmpty ? irr::video::SColor(115, 82, 96, 122) : irr::video::SColor(170, 196, 158, 76));
 		if(hdrFont)
-			hdrFont->drawUstring(cntBuf, m.countBadge, irr::video::SColor(255, 252, 222, 146), true, true, &m.countBadge);
+			hdrFont->drawUstring(cntBuf, m.countBadge,
+				revEmpty ? irr::video::SColor(175, 148, 163, 184) : irr::video::SColor(255, 252, 222, 146),
+				true, true, &m.countBadge);
 
 		driver->draw2DRectangle(irr::video::SColor(58, 86, 112, 148),
 			irr::core::recti(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y,
@@ -3034,16 +3039,21 @@ void Game::DrawZoneSummary() {
 		}
 		const auto& vec = *vecPtr;
 
-		bool cntHover = (zone_hover_panel == panelIdx && zone_hover_part == 4);
-		irr::video::SColor badgeBorder = isOpp
-			? (cntHover ? irr::video::SColor(255, 244, 114, 132) : irr::video::SColor(192, 224, 96, 120))
-			: (cntHover ? irr::video::SColor(255, 56, 189, 248) : irr::video::SColor(192, 68, 152, 212));
+		bool isEmpty = vec.empty();
+		bool cntHover = !isEmpty && (zone_hover_panel == panelIdx && zone_hover_part == 4);
+		irr::video::SColor curBadgeBg = isEmpty ? irr::video::SColor(215, 26, 35, 52) : badgeBg;
+		irr::video::SColor curBadgeFg = isEmpty ? irr::video::SColor(175, 148, 163, 184) : badgeFg;
+		irr::video::SColor badgeBorder = isEmpty
+			? irr::video::SColor(115, 82, 96, 122)
+			: (isOpp
+				? (cntHover ? irr::video::SColor(255, 244, 114, 132) : irr::video::SColor(192, 224, 96, 120))
+				: (cntHover ? irr::video::SColor(255, 56, 189, 248) : irr::video::SColor(192, 68, 152, 212)));
 		wchar_t cntBuf[16];
 		myswprintf(cntBuf, L"%zu", vec.size());
-		ZoneDrawRoundedFill(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1), badgeBg);
+		ZoneDrawRoundedFill(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1), curBadgeBg);
 		ZoneDrawRoundedBorder(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1), badgeBorder);
 		if(hdrFont)
-			hdrFont->drawUstring(cntBuf, m.countBadge, badgeFg, true, true, &m.countBadge);
+			hdrFont->drawUstring(cntBuf, m.countBadge, curBadgeFg, true, true, &m.countBadge);
 
 		driver->draw2DRectangle(irr::video::SColor(58, 86, 112, 148),
 			irr::core::recti(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y,
@@ -3059,6 +3069,14 @@ void Game::DrawZoneSummary() {
 		}
 
 		int total = static_cast<int>(vec.size());
+		if(total == 0) {
+			irr::core::recti emptyRc(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y + 2,
+				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
+			if(miniFont)
+				miniFont->drawUstring(L"暂无", emptyRc, irr::video::SColor(120, 138, 154, 180), true, true, &emptyRc);
+			ZoneDrawRoundedBorder(driver, m.panel, L.panelRad, panelBorder);
+			return;
+		}
 		int maxSlots = m.cols * m.rows;
 		bool hasOverflow = total > maxSlots;
 		int shown = hasOverflow ? (maxSlots - 1) : total;
@@ -3128,37 +3146,6 @@ void Game::DrawMiniControlAccents() {
 			auto rc = btn->getAbsolutePosition();
 			ZoneDrawRoundedFill(driver, rc, std::max<irr::s32>(3, rad - 1), irr::video::SColor(42, 56, 189, 248));
 			ZoneDrawRoundedBorder(driver, rc, std::max<irr::s32>(3, rad - 1), irr::video::SColor(245, 56, 189, 248));
-		}
-	}
-
-	// 上方效果文未滚到底部时，底部右侧给出轻量提示胶囊
-	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible()
-		&& stText && stText->isVisible() && scrCardText && scrCardText->isVisible()
-		&& scrCardText->getMax() > 0 && scrCardText->getPos() < scrCardText->getMax()) {
-		auto tr = stText->getAbsolutePosition();
-		driver->draw2DRectangle(irr::video::SColor(95, 56, 189, 248),
-			irr::core::recti(tr.UpperLeftCorner.X, tr.LowerRightCorner.Y - 1, tr.LowerRightCorner.X, tr.LowerRightCorner.Y));
-		auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
-		if(mf) {
-			const wchar_t* hint = L"滚轮下翻";
-			auto dim = mf->getDimension(hint);
-			irr::s32 chevW = std::max<irr::s32>(7, static_cast<irr::s32>(dim.Height) / 2);
-			irr::s32 padX = 6;
-			irr::s32 pw = static_cast<irr::s32>(dim.Width) + chevW + padX * 2 + 4;
-			irr::s32 ph = std::max<irr::s32>(15, static_cast<irr::s32>(dim.Height) + 4);
-			irr::core::recti pill(tr.LowerRightCorner.X - pw - 2, tr.LowerRightCorner.Y - ph - 3,
-				tr.LowerRightCorner.X - 2, tr.LowerRightCorner.Y - 3);
-			ZoneDrawRoundedFill(driver, pill, std::max<irr::s32>(4, ph / 3), irr::video::SColor(218, 17, 36, 58));
-			ZoneDrawRoundedBorder(driver, pill, std::max<irr::s32>(4, ph / 3), irr::video::SColor(195, 56, 189, 248));
-			irr::s32 cx = pill.UpperLeftCorner.X + padX + chevW / 2;
-			irr::s32 cy = (pill.UpperLeftCorner.Y + pill.LowerRightCorner.Y) / 2;
-			irr::s32 cr = std::max<irr::s32>(2, chevW / 3);
-			irr::video::SColor cc(245, 125, 211, 252);
-			driver->draw2DLine(irr::core::position2di(cx - cr, cy - cr / 2), irr::core::position2di(cx, cy + cr), cc);
-			driver->draw2DLine(irr::core::position2di(cx, cy + cr), irr::core::position2di(cx + cr, cy - cr / 2), cc);
-			irr::core::recti textRc(pill.UpperLeftCorner.X + padX + chevW + 3, pill.UpperLeftCorner.Y,
-				pill.LowerRightCorner.X - padX, pill.LowerRightCorner.Y);
-			mf->drawUstring(hint, textRc, irr::video::SColor(245, 224, 242, 254), false, true, &textRc);
 		}
 	}
 }
