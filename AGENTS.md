@@ -6,6 +6,10 @@
 - 可以按需排查或修改 `.github/workflows/` 下的云编译配置。
 - 修改涉及跨文件符号（如 `Game::ShowCardInfo`、`cntBuf`、类成员或结构体字段）时，动手前必须先全库检索头文件声明与引用，静态核对前置声明和类型完整定义，避免推送后触发云端 MSVC `C2027` 等编译错误。
 
+## 云编译监控与排错（GitHub CLI）
+- 推送代码到 GitHub 后，使用 `gh run list -L 3` 获取最新一次构建的 RUN_ID，然后运行 `gh run watch RUN_ID --exit-status` 等待云编译完成。
+- 若云编译失败，运行 `gh run view RUN_ID --log-failed` 拉取失败日志；若输出过长，用 PowerShell 过滤核心报错（例如 `gh run view RUN_ID --log-failed | Select-String -Pattern "error C|error LNK|fatal error"`）定位具体的 MSVC 报错代码、文件路径与行号，修复并完成头文件核对后汇报给我。
+
 ## 上游同步与合并冲突规范
 - 所有『解决合并冲突』的任务，使用 3-way diff 法判定争议点如何处理。
 - 面对高争议改动，停下来询问我的意见，不要自行裁决。
