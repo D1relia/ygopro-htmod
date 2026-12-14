@@ -265,17 +265,15 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 
 	struct ZoneRevealedCard {
 		uint32_t code{ 0 };
-		uint8_t tag{ 0 };       // 0=检索, 1=展示, 2=回收（第二步接入）
+		uint8_t tag{ 0 };       // 0=检索, 1=展示, 2=回收（后续接协议）
 		bool uncertain{ false };
 	};
 	struct ZonePanelMetrics {
 		irr::core::recti panel;
 		irr::core::recti header;
 		irr::core::recti countBadge;
-		irr::core::recti toggleMe;
-		irr::core::recti toggleOpp;
-		irr::s32 cols{ 0 };
-		irr::s32 rows{ 0 };
+		int cols{ 0 };
+		int rows{ 0 };
 		irr::s32 cardW{ 0 };
 		irr::s32 cardH{ 0 };
 		irr::s32 gapX{ 0 };
@@ -296,7 +294,12 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 		irr::core::recti ctrlFull;
 		irr::core::recti ctrlCompact;
 		irr::core::recti segTrack;
+		irr::core::recti cardInfo;
+		irr::core::recti infoBody;
+		irr::core::recti globalToggleMe;
+		irr::core::recti globalToggleOpp;
 		ZonePanelMetrics reveal;
+		ZonePanelMetrics extra;
 		ZonePanelMetrics banish;
 		ZonePanelMetrics grave;
 		irr::s32 panelRad{ 10 };
@@ -305,9 +308,10 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 		irr::s32 hoverLift{ 5 };
 	};
 
-	int zone_banish_player{ 1 };      // 默认对手（1=对手红, 0=我方蓝）
-	int zone_grave_player{ 1 };       // 默认对手（1=对手红, 0=我方蓝）
-	int zone_hover_panel{ -1 };       // 0=已展示, 1=除外, 2=墓地
+	irr::gui::IGUIStaticText* wDuelCardInfo{ nullptr };
+	bool duel_cardinfo_docked{ false };
+	int zone_view_player{ 1 };        // 全局视角：默认对手（1=对手红, 0=我方蓝）
+	int zone_hover_panel{ -1 };       // 0=已展示, 1=表侧额外, 2=除外, 3=墓地, 4=全局切换
 	int zone_hover_slot{ -1 };
 	int zone_hover_part{ 0 };         // 0=无, 1=卡槽/溢出格, 2=我方, 3=对手, 4=计数气泡
 	bool zone_summary_active{ false };
@@ -317,10 +321,14 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	std::vector<ZoneRevealedCard> zone_revealed_cards;
 
 	ZoneSummaryLayout GetZoneSummaryLayout() const;
+	std::vector<ClientCard*> GetZoneFaceupExtra(int player) const;
+	void UpdateDuelCardInfoDock(bool wantDocked);
 	void LayoutMiniControlBar();
 	void ResetZoneSummary();
 	void OpenZoneFullWindow(int player, int location);
+	bool HandleDuelCardInfoEvent(const irr::SEvent& event);
 	bool HandleZoneSummaryEvent(const irr::SEvent& event);
+	void DrawDuelPanelsBack();
 	void DrawZoneSummary();
 	void DrawMiniControlAccents();
 	void LoadExpansions(const char* expansions_path);
