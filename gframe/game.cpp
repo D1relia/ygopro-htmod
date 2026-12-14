@@ -3222,17 +3222,23 @@ void Game::OnResize() {
 	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
 	irr::u32 hdrFontSize = std::max<irr::u32>(14, static_cast<irr::u32>(28.0f * zoneScale + 0.5f));
 	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(20.0f * zoneScale + 0.5f));
+	irr::u32 tagFontSize = std::max<irr::u32>(9, static_cast<irr::u32>(14.5f * zoneScale + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
+	irr::gui::CGUITTFont* oldZoneTag = zoneTagFont;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, hdrFontSize))
 		zoneHdrFont = f;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, miniFontSize))
 		zoneMiniFont = f;
+	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, tagFontSize))
+		zoneTagFont = f;
 	LayoutMiniControlBar();
 	if(oldZoneHdr && oldZoneHdr != zoneHdrFont)
 		oldZoneHdr->drop();
 	if(oldZoneMini && oldZoneMini != zoneMiniFont)
 		oldZoneMini->drop();
+	if(oldZoneTag && oldZoneTag != zoneTagFont)
+		oldZoneTag->drop();
 
 	btnBigCardOriginalSize->setRelativePosition(Resize(205, 100, 295, 135));
 	btnBigCardZoomIn->setRelativePosition(Resize(205, 140, 295, 175));
@@ -4088,6 +4094,9 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	L.infoBody = irr::core::recti(
 		wiRect.UpperLeftCorner.X, wiRect.UpperLeftCorner.Y + tabH + 2,
 		wiRect.LowerRightCorner.X, wiRect.LowerRightCorner.Y);
+	irr::s32 drLeft = L.infoBody.LowerRightCorner.X + std::max<irr::s32>(4, pxX(9));
+	irr::s32 drRight = std::max<irr::s32>(drLeft + 140, static_cast<irr::s32>(486.0f * xScale + 0.5f));
+	L.revealDrawer = irr::core::recti(drLeft, L.infoBody.UpperLeftCorner.Y, drRight, L.infoBody.LowerRightCorner.Y);
 
 	auto* hf = zoneHdrFont ? zoneHdrFont : guiFont;
 	auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
@@ -4335,17 +4344,121 @@ void Game::LayoutMiniControlBar() {
 	}
 }
 
+void Game::ClearZonePendingHandSources() {
+	zone_pending_hand_sources.clear();
+}
+
+void Game::CloseZoneRevealDrawer() {
+	zone_reveal_drawer_open = false;
+	zone_reveal_drawer_dragging = false;
+	zone_reveal_drawer_hover = -1;
+}
+
+void Game::SyncZoneDrawerMutex() {
+	if(setcode_drawer_open && !zone_last_setcode_open && zone_reveal_drawer_open)
+		CloseZoneRevealDrawer();
+	zone_last_setcode_open = setcode_drawer_open;
+}
+
+void Game::ToggleZoneRevealDrawer() {
+	if(!dInfo.isStarted || is_building || dInfo.isReplay || dInfo.player_type == 7 || zone_revealed_cards.empty()) {
+		CloseZoneRevealDrawer();
+		return;
+	}
+	if(zone_reveal_drawer_open) {
+		CloseZoneRevealDrawer();
+		return;
+	}
+	if(setcode_drawer_open)
+		CloseSetcodeDrawer();
+	zone_last_setcode_open = false;
+	zone_reveal_drawer_open = true;
+	zone_reveal_drawer_dragging = false;
+	zone_reveal_drawer_scroll = 0;
+	zone_reveal_drawer_hover = -1;
+}
+
+void Game::ClearZoneRevealed() {
+	zone_revealed_cards.clear();
+	zone_pending_hand_sources.clear();
+	zone_view_player = 1;
+	CloseZoneRevealDrawer();
+	zone_reveal_drawer_scroll = 0;
+}
+
+void Game::OnOpponentMoveToHand(const ClientCard* card, uint32_t code, uint32_t prevLoc, uint32_t prevPos) {
+	if(!card || dInfo.isReplay || dInfo.player_type == 7)
+		return;
+	int curTurn = dInfo.turn;
+	for(int i = static_cast<int>(zone_pending_hand_sources.size()) - 1; i >= 0; --i) {
+		if(zone_pending_hand_sources[i].turn != curTurn || zone_pending_hand_sources[i].card == card)
+			zone_pending_hand_sources.erase(zone_pending_hand_sources.begin() + i);
+	}
+	if(prevLoc & LOCATION_OVERLAY) {
+		if(code != 0) {
+			zone_revealed_cards.emplace_back(code, static_cast<uint8_t>(2), curTurn);
+			zone_pending_hand_sources.emplace_back(card, code, static_cast<uint8_t>(2), curTurn, true);
+		} else {
+			zone_pending_hand_sources.emplace_back(card, 0u, static_cast<uint8_t>(2), curTurn, false);
+		}
+		return;
+	}
+	if(prevLoc == LOCATION_DECK || (prevLoc == LOCATION_EXTRA && !(prevPos & POS_FACEUP))) {
+		zone_pending_hand_sources.emplace_back(card, 0u, static_cast<uint8_t>(0), curTurn, false);
+		return;
+	}
+	bool isPublicRecover = (prevLoc == LOCATION_GRAVE)
+		|| ((prevLoc == LOCATION_REMOVED || prevLoc == LOCATION_EXTRA || (prevLoc & LOCATION_ONFIELD))
+			&& (prevPos & POS_FACEUP));
+	if(isPublicRecover) {
+		if(code != 0) {
+			zone_revealed_cards.emplace_back(code, static_cast<uint8_t>(2), curTurn);
+			zone_pending_hand_sources.emplace_back(card, code, static_cast<uint8_t>(2), curTurn, true);
+		} else {
+			zone_pending_hand_sources.emplace_back(card, 0u, static_cast<uint8_t>(2), curTurn, false);
+		}
+		return;
+	}
+	if(prevLoc == LOCATION_REMOVED && !(prevPos & POS_FACEUP)) {
+		zone_pending_hand_sources.emplace_back(card, 0u, static_cast<uint8_t>(2), curTurn, false);
+	}
+}
+
+void Game::OnOpponentConfirmHandCard(const ClientCard* card, uint32_t code, int controler, uint32_t location) {
+	if(!card || code == 0 || controler != 1 || location != LOCATION_HAND)
+		return;
+	if(dInfo.isReplay || dInfo.player_type == 7)
+		return;
+	int curTurn = dInfo.turn;
+	for(int i = static_cast<int>(zone_pending_hand_sources.size()) - 1; i >= 0; --i) {
+		if(zone_pending_hand_sources[i].turn != curTurn)
+			zone_pending_hand_sources.erase(zone_pending_hand_sources.begin() + i);
+	}
+	uint8_t tag = 1; // 默认：展示
+	for(int i = static_cast<int>(zone_pending_hand_sources.size()) - 1; i >= 0; --i) {
+		if(zone_pending_hand_sources[i].card == card) {
+			bool skipDup = zone_pending_hand_sources[i].alreadyRecorded && (zone_pending_hand_sources[i].code == code);
+			tag = zone_pending_hand_sources[i].tag;
+			zone_pending_hand_sources.erase(zone_pending_hand_sources.begin() + i);
+			if(skipDup)
+				return;
+			break;
+		}
+	}
+	zone_revealed_cards.emplace_back(code, tag, curTurn);
+}
+
 void Game::ResetZoneSummary() {
 	if(duel_cardinfo_docked)
 		UpdateDuelCardInfoDock(false);
 	if(!zone_summary_active)
 		return;
 	zone_summary_active = false;
-	zone_view_player = 1;
 	zone_hover_panel = -1;
 	zone_hover_slot = -1;
 	zone_hover_part = 0;
-	zone_revealed_cards.clear();
+	zone_last_setcode_open = false;
+	ClearZoneRevealed();
 }
 
 void Game::OpenZoneFullWindow(int player, int location) {
@@ -4454,6 +4567,10 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 	}
 	if(wBigCard && wBigCard->isVisible())
 		return false;
+	SyncZoneDrawerMutex();
+	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
+	if(isViewer || zone_revealed_cards.empty())
+		CloseZoneRevealDrawer();
 	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
 		return false;
 
@@ -4476,7 +4593,116 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		zone_hover_panel = -1;
 		zone_hover_slot = -1;
 		zone_hover_part = 0;
+		zone_reveal_drawer_hover = -1;
+		zone_reveal_drawer_dragging = false;
 		return false;
+	}
+
+	auto previewCard = [&](uint32_t code, bool clicked) {
+		if(!code)
+			return;
+		if(clicked)
+			soundManager.PlaySoundEffect(SOUND_BUTTON);
+		ShowCardInfo(static_cast<int>(code));
+	};
+
+	ZoneSummaryLayout L = GetZoneSummaryLayout();
+
+	// 已展示完整历史只读侧栏交互
+	if(zone_reveal_drawer_open) {
+		const auto& dr = L.revealDrawer;
+		float sx = std::max(1u, window_size.Width) / 2560.0f;
+		float sy = std::max(1u, window_size.Height) / 1440.0f;
+		irr::s32 drHdrH = std::max<irr::s32>(26, static_cast<irr::s32>(52.0f * sy + 0.5f));
+		irr::s32 drPad = std::max<irr::s32>(5, static_cast<irr::s32>(10.0f * sx + 0.5f));
+		irr::s32 drRowH = std::max<irr::s32>(52, static_cast<irr::s32>(104.0f * sy + 0.5f));
+		irr::s32 drRowGap = std::max<irr::s32>(4, static_cast<irr::s32>(8.0f * sy + 0.5f));
+		irr::s32 drStep = drRowH + drRowGap;
+		irr::s32 drSbW = std::max<irr::s32>(6, static_cast<irr::s32>(9.0f * sx + 0.5f));
+		irr::s32 drCloseSz = std::max<irr::s32>(16, drHdrH - drPad * 2);
+		irr::s32 drCy = dr.UpperLeftCorner.Y + drHdrH / 2;
+		irr::core::recti drCloseRc(dr.LowerRightCorner.X - drPad - drCloseSz, drCy - drCloseSz / 2,
+			dr.LowerRightCorner.X - drPad, drCy + drCloseSz / 2);
+		irr::core::recti drListRc(dr.UpperLeftCorner.X + drPad, dr.UpperLeftCorner.Y + drHdrH + drPad / 2,
+			dr.LowerRightCorner.X - drPad - drSbW - 4, dr.LowerRightCorner.Y - drPad);
+		irr::core::recti drTrackRc(dr.LowerRightCorner.X - drPad - drSbW, drListRc.UpperLeftCorner.Y,
+			dr.LowerRightCorner.X - drPad, drListRc.LowerRightCorner.Y);
+
+		int drTotal = static_cast<int>(zone_revealed_cards.size());
+		irr::s32 viewH = std::max<irr::s32>(1, drListRc.getHeight());
+		irr::s32 contentH = (drTotal > 0) ? (drTotal * drRowH + (drTotal - 1) * drRowGap) : 0;
+		irr::s32 maxScroll = std::max<irr::s32>(0, contentH - viewH);
+		zone_reveal_drawer_scroll = std::max<irr::s32>(0, std::min<irr::s32>(maxScroll, zone_reveal_drawer_scroll));
+		irr::s32 trackH = std::max<irr::s32>(1, drTrackRc.getHeight());
+		irr::s32 thumbH = (maxScroll > 0) ? std::max<irr::s32>(20, trackH * viewH / std::max<irr::s32>(1, contentH)) : trackH;
+		irr::s32 travel = std::max<irr::s32>(0, trackH - thumbH);
+		irr::s32 thumbY = drTrackRc.UpperLeftCorner.Y + ((maxScroll > 0 && travel > 0)
+			? static_cast<irr::s32>(static_cast<long long>(travel) * zone_reveal_drawer_scroll / maxScroll) : 0);
+		irr::core::recti drThumbRc(drTrackRc.UpperLeftCorner.X, thumbY, drTrackRc.LowerRightCorner.X, thumbY + thumbH);
+
+		if(zone_reveal_drawer_dragging) {
+			if(ev == irr::EMIE_LMOUSE_LEFT_UP || !event.MouseInput.isLeftPressed()) {
+				zone_reveal_drawer_dragging = false;
+				return true;
+			}
+			if(ev == irr::EMIE_MOUSE_MOVED && maxScroll > 0 && travel > 0) {
+				irr::s32 relY = mousepos.Y - zone_reveal_drawer_drag_offset - drTrackRc.UpperLeftCorner.Y;
+				relY = std::max<irr::s32>(0, std::min<irr::s32>(travel, relY));
+				zone_reveal_drawer_scroll = static_cast<irr::s32>(static_cast<long long>(relY) * maxScroll / travel);
+			}
+			return true;
+		}
+		if(dr.isPointInside(mousepos)) {
+			if(stTip && stTip->isVisible())
+				stTip->setVisible(false);
+			zone_hover_panel = -1;
+			zone_hover_slot = -1;
+			zone_hover_part = 0;
+			zone_reveal_drawer_hover = -1;
+			if(ev == irr::EMIE_MOUSE_WHEEL && event.MouseInput.Wheel != 0.0f && maxScroll > 0) {
+				irr::s32 wheelStep = std::max<irr::s32>(24, drStep * 3 / 5);
+				irr::s32 delta = (event.MouseInput.Wheel > 0.0f) ? -wheelStep : wheelStep;
+				zone_reveal_drawer_scroll = std::max<irr::s32>(0, std::min<irr::s32>(maxScroll, zone_reveal_drawer_scroll + delta));
+				return true;
+			}
+			if(drCloseRc.isPointInside(mousepos)) {
+				zone_reveal_drawer_hover = -2;
+				if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+					soundManager.PlaySoundEffect(SOUND_BUTTON);
+					CloseZoneRevealDrawer();
+				}
+				return true;
+			}
+			if(maxScroll > 0 && drTrackRc.isPointInside(mousepos)) {
+				if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+					if(drThumbRc.isPointInside(mousepos)) {
+						zone_reveal_drawer_drag_offset = mousepos.Y - drThumbRc.UpperLeftCorner.Y;
+					} else if(travel > 0) {
+						zone_reveal_drawer_drag_offset = thumbH / 2;
+						irr::s32 relY = mousepos.Y - zone_reveal_drawer_drag_offset - drTrackRc.UpperLeftCorner.Y;
+						relY = std::max<irr::s32>(0, std::min<irr::s32>(travel, relY));
+						zone_reveal_drawer_scroll = static_cast<irr::s32>(static_cast<long long>(relY) * maxScroll / travel);
+					}
+					zone_reveal_drawer_dragging = true;
+				}
+				return true;
+			}
+			if(drListRc.isPointInside(mousepos)) {
+				irr::s32 localY = mousepos.Y - drListRc.UpperLeftCorner.Y + zone_reveal_drawer_scroll;
+				int row = (localY >= 0) ? (localY / drStep) : -1;
+				if(row >= 0 && row < drTotal && (localY % drStep) < drRowH) {
+					const auto& item = zone_revealed_cards[drTotal - 1 - row];
+					zone_reveal_drawer_hover = row;
+					if(ev == irr::EMIE_MOUSE_MOVED)
+						previewCard(item.code, false);
+					else if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN)
+						previewCard(item.code, true);
+				}
+			}
+			return true;
+		}
+		if(ev == irr::EMIE_MOUSE_MOVED)
+			zone_reveal_drawer_hover = -1;
 	}
 
 	auto isOrChildOf = [](irr::gui::IGUIElement* el, irr::gui::IGUIElement* root) {
@@ -4486,7 +4712,6 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		}
 		return false;
 	};
-	ZoneSummaryLayout L = GetZoneSummaryLayout();
 
 	// 拦截上方卡片信息框空白处的点击穿透（放行滚动条与「系列」按钮以及悬停提示）
 	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible()
@@ -4535,28 +4760,40 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		return true;
 	}
 
-	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
-	auto previewCard = [&](uint32_t code, bool clicked) {
-		if(!code)
-			return;
-		if(clicked)
-			soundManager.PlaySoundEffect(SOUND_BUTTON);
-		ShowCardInfo(static_cast<int>(code));
-	};
-
-	// 第 1 行：已展示
+	// 第 1 行：已展示（回放/观战中不启用；纯只读历史）
 	if(L.reveal.panel.isPointInside(mousepos)) {
 		if(stTip && stTip->isVisible())
 			stTip->setVisible(false);
 		zone_hover_panel = 0;
 		zone_hover_slot = -1;
 		zone_hover_part = 0;
+		if(isViewer)
+			return true;
+
 		int total = static_cast<int>(zone_revealed_cards.size());
+		if(total > 0 && L.reveal.countBadge.isPointInside(mousepos)) {
+			zone_hover_part = 4;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				ToggleZoneRevealDrawer();
+			}
+			return true;
+		}
 		int maxSlots = L.reveal.cols * L.reveal.rows;
 		bool hasOverflow = total > maxSlots;
 		int shown = hasOverflow ? (maxSlots - 1) : total;
-		for(int i = shown - 1; i >= 0; --i) {
-			if(L.reveal.GetSlotRect(i).isPointInside(mousepos)) {
+		int slotCount = hasOverflow ? maxSlots : shown;
+		for(int i = slotCount - 1; i >= 0; --i) {
+			if(!L.reveal.GetSlotRect(i).isPointInside(mousepos))
+				continue;
+			if(hasOverflow && i == maxSlots - 1) {
+				zone_hover_slot = i;
+				zone_hover_part = 1;
+				if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+					soundManager.PlaySoundEffect(SOUND_BUTTON);
+					ToggleZoneRevealDrawer();
+				}
+			} else {
 				const auto& item = zone_revealed_cards[total - 1 - i];
 				if(item.code) {
 					zone_hover_slot = i;
@@ -4566,8 +4803,8 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 					else if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN)
 						previewCard(item.code, true);
 				}
-				break;
 			}
+			break;
 		}
 		return true;
 	}
