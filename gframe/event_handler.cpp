@@ -19,6 +19,8 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 		return false;
 	if(mainGame->HandleSetcodeDrawerEvent(event))
 		return true;
+	if(mainGame->HandleZoneSummaryEvent(event))
+		return true;
 	switch(event.EventType) {
 	case irr::EET_GUI_EVENT: {
 		if(mainGame->fadingList.size())
