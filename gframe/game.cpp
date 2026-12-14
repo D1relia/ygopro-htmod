@@ -1,5 +1,6 @@
 #include "config.h"
 #include "game.h"
+#include "client_card.h"
 #include "CGUITTFont.h"
 #include "file_system.h"
 #include "image_manager.h"
