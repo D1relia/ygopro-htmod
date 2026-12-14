@@ -1455,17 +1455,36 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			irr::s32 x = pos.X;
 			irr::s32 y = pos.Y;
 			wchar_t formatBuffer[2048];
-			if(x < 300) {
+			if(mainGame->btnCancelOrFinish && mainGame->btnCancelOrFinish->isVisible()) {
 				irr::gui::IGUIElement* root = mainGame->env->getRootGUIElement();
-				irr::gui::IGUIElement* elem = root->getElementFromPoint(pos);
+				irr::gui::IGUIElement* elem = root ? root->getElementFromPoint(mousepos) : nullptr;
 				if(elem == mainGame->btnCancelOrFinish) {
-					should_show_tip = true;
+					if(hovered_card) {
+						if(hovered_card->location == LOCATION_HAND && !mainGame->dInfo.is_shuffling && mainGame->dInfo.curMsg != MSG_SHUFFLE_HAND) {
+							hovered_card->is_hovered = false;
+							MoveCard(hovered_card, 5);
+							if(hovered_controler == 0)
+								mainGame->hideChat = false;
+						}
+						SetShowMark(hovered_card, false);
+						hovered_card = 0;
+					}
+					hovered_location = 0;
+					hovered_player = -1;
 					myswprintf(formatBuffer, dataManager.GetSysString(1700), mainGame->btnCancelOrFinish->getText());
 					mainGame->stTip->setText(formatBuffer);
 					irr::core::dimension2d<unsigned int> dtip = mainGame->GetGUIFontDimension(formatBuffer) + irr::core::dimension2d<unsigned int>(10, 10);
-					mainGame->stTip->setRelativePosition(mainGame->Resize(x - 10 - dtip.Width, y - 10 - dtip.Height, x - 10, y - 10));
+					irr::s32 tipW = static_cast<irr::s32>(dtip.Width);
+					irr::s32 tipH = static_cast<irr::s32>(dtip.Height);
+					irr::s32 tipX = std::max<irr::s32>(4, mousepos.X - 10 - tipW);
+					irr::s32 tipY = std::max<irr::s32>(4, mousepos.Y - 10 - tipH);
+					mainGame->stTip->setRelativePosition(irr::core::recti(tipX, tipY, tipX + tipW, tipY + tipH));
+					mainGame->stTip->setVisible(true);
+					break;
 				}
-				mainGame->stTip->setVisible(should_show_tip);
+			}
+			if(x < 300) {
+				mainGame->stTip->setVisible(false);
 				break;
 			}
 			hovered_location = 0;

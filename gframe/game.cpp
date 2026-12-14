@@ -3220,9 +3220,9 @@ void Game::OnResize() {
 	ResizeCmdMenu();
 
 	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
-	irr::u32 hdrFontSize = std::max<irr::u32>(14, static_cast<irr::u32>(28.0f * zoneScale + 0.5f));
-	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(20.0f * zoneScale + 0.5f));
-	irr::u32 tagFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(19.0f * zoneScale + 0.5f));
+	irr::u32 hdrFontSize = std::max<irr::u32>(14, static_cast<irr::u32>(31.0f * zoneScale + 0.5f));
+	irr::u32 miniFontSize = std::max<irr::u32>(11, static_cast<irr::u32>(23.0f * zoneScale + 0.5f));
+	irr::u32 tagFontSize = std::max<irr::u32>(11, static_cast<irr::u32>(24.0f * zoneScale + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	irr::gui::CGUITTFont* oldZoneTag = zoneTagFont;
@@ -4123,7 +4123,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	irr::s32 innerW = std::max<irr::s32>(120, innerR - innerL);
 	irr::s32 innerH = std::max<irr::s32>(160, innerB - innerT);
 
-	irr::s32 hdrH = std::max<irr::s32>(25, pxY(48));
+	irr::s32 hdrH = std::max<irr::s32>(26, pxY(52));
 	irr::s32 pPadX = std::max<irr::s32>(3, pxX(6));
 	irr::s32 pPadY = std::max<irr::s32>(4, pxY(10));
 	irr::s32 cGapX = std::max<irr::s32>(2, pxX(4));
@@ -4152,7 +4152,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	L.grave.panel = irr::core::recti(innerL, r3T, innerR, innerB);
 
 	irr::s32 hPad = std::max<irr::s32>(4, pxX(8));
-	irr::s32 badgeH = std::max<irr::s32>(17, pxY(32));
+	irr::s32 badgeH = std::max<irr::s32>(18, pxY(36));
 	irr::s32 twoDigitW = hf ? static_cast<irr::s32>(hf->getDimension(L"99").Width) : pxX(32);
 	irr::s32 badgeW = std::max<irr::s32>(pxX(38), twoDigitW + std::max<irr::s32>(6, pxX(14)));
 
@@ -4299,11 +4299,31 @@ void Game::LayoutMiniControlBar() {
 	if(wPhase && btnPhaseStatus && btnPhaseStatus->getRelativePosition().getWidth() > 0) {
 		auto wp = wPhase->getRelativePosition();
 		auto m1 = btnPhaseStatus->getRelativePosition();
-		irr::s32 gap = std::max<irr::s32>(4, pxY(10));
+		irr::s32 gap = std::max<irr::s32>(3, pxY(8));
 		irr::s32 top = wp.UpperLeftCorner.Y + m1.LowerRightCorner.Y + gap;
-		cancelRc = irr::core::recti(
-			wp.UpperLeftCorner.X + m1.UpperLeftCorner.X, top,
-			wp.UpperLeftCorner.X + m1.LowerRightCorner.X, top + m1.getHeight());
+		irr::s32 btnW = m1.getWidth();
+		auto* cfFont = zoneHdrFont ? zoneHdrFont : guiFont;
+		if(cfFont) {
+			irr::s32 wCancel = static_cast<irr::s32>(cfFont->getDimension(dataManager.GetSysString(1295)).Width);
+			irr::s32 wFinish = static_cast<irr::s32>(cfFont->getDimension(dataManager.GetSysString(1296)).Width);
+			irr::s32 textW = std::max<irr::s32>(wCancel, wFinish) + std::max<irr::s32>(10, pxX(18));
+			btnW = std::max<irr::s32>(btnW, textW);
+		}
+		irr::s32 cx = wp.UpperLeftCorner.X + (m1.UpperLeftCorner.X + m1.LowerRightCorner.X) / 2;
+		irr::s32 left = cx - btnW / 2;
+		irr::s32 right = left + btnW;
+		irr::s32 maxRight = static_cast<irr::s32>(553.0f * xScale + 0.5f);
+		if(right > maxRight) {
+			irr::s32 shift = right - maxRight;
+			left -= shift;
+			right -= shift;
+		}
+		irr::s32 minLeft = wInfos ? (wInfos->getRelativePosition().LowerRightCorner.X + std::max<irr::s32>(4, pxX(8))) : 0;
+		if(left < minLeft) {
+			right += (minLeft - left);
+			left = minLeft;
+		}
+		cancelRc = irr::core::recti(left, top, right, top + m1.getHeight());
 	}
 	setBtn(btnCancelOrFinish, cancelRc);
 	setBtn(btnSpectatorSwap, topRight);

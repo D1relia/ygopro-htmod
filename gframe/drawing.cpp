@@ -2999,9 +2999,13 @@ void Game::DrawZoneSummary() {
 				if(!text || !text[0] || !tagFont || cardRc.getWidth() < 28)
 					return;
 				auto d = tagFont->getDimension(text);
-				irr::s32 padX = std::max<irr::s32>(3, static_cast<irr::s32>(std::max(1u, window_size.Width) * 6.0f / 2560.0f + 0.5f));
+				irr::s32 padX = (cardRc.getWidth() <= 36)
+					? 2
+					: std::max<irr::s32>(3, static_cast<irr::s32>(std::max(1u, window_size.Width) * 6.0f / 2560.0f + 0.5f));
 				irr::s32 tw = std::min<irr::s32>(cardRc.getWidth() - 4, static_cast<irr::s32>(d.Width) + padX);
-				irr::s32 th = std::max<irr::s32>(12, static_cast<irr::s32>(d.Height) * 80 / 100 + (cardRc.getHeight() >= 80 ? 2 : 1));
+				irr::s32 rawTh = static_cast<irr::s32>(d.Height) * 92 / 100 + (cardRc.getHeight() >= 80 ? 2 : 1);
+				irr::s32 maxTh = std::max<irr::s32>(12, cardRc.getHeight() * 34 / 100);
+				irr::s32 th = std::max<irr::s32>(12, std::min<irr::s32>(rawTh, maxTh));
 				irr::core::recti tr = topLeft
 					? irr::core::recti(cardRc.UpperLeftCorner.X + 2, cardRc.UpperLeftCorner.Y + 2,
 						cardRc.UpperLeftCorner.X + 2 + tw, cardRc.UpperLeftCorner.Y + 2 + th)
@@ -3370,7 +3374,8 @@ void Game::DrawZoneRevealDrawer() {
 				return;
 			auto d = tagFont->getDimension(text);
 			irr::s32 pw = static_cast<irr::s32>(d.Width) + pillPadX;
-			irr::s32 ph = std::max<irr::s32>(14, static_cast<irr::s32>(d.Height) * 82 / 100 + 2);
+			irr::s32 maxPh = std::max<irr::s32>(14, (rowRc.LowerRightCorner.Y - rowPad - midY) - 2);
+			irr::s32 ph = std::max<irr::s32>(14, std::min<irr::s32>(maxPh, static_cast<irr::s32>(d.Height) * 92 / 100 + 2));
 			if(curX + pw > textR)
 				return;
 			irr::core::recti pr(curX, botCy - ph / 2, curX + pw, botCy + ph / 2);
