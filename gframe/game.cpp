@@ -5098,13 +5098,14 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	L.sbW = std::max<irr::s32>(6, static_cast<irr::s32>(7.0f * uiScale + 0.5f));
 	const irr::s32 sbGap = std::max<irr::s32>(6, static_cast<irr::s32>(8.0f * uiScale + 0.5f));
 	L.panelRad = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
-	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(34.0f * uiScale + 0.5f), hdrTxtH + L.padY + 4);
+	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(36.0f * uiScale + 0.5f), hdrTxtH + L.padY + 6);
 	L.footerH = std::max<irr::s32>(static_cast<irr::s32>(38.0f * uiScale + 0.5f), hdrTxtH + L.padY + 10);
 	L.labelH = std::max<irr::s32>(static_cast<irr::s32>(17.0f * uiScale + 0.5f), tagTxtH + 4);
 	const irr::s32 labelGap = std::max<irr::s32>(2, static_cast<irr::s32>(3.0f * uiScale + 0.5f));
-	const irr::s32 secHdrH = std::max<irr::s32>(static_cast<irr::s32>(22.0f * uiScale + 0.5f), tagTxtH + 8);
+	const irr::s32 secHdrH = std::max<irr::s32>(static_cast<irr::s32>(24.0f * uiScale + 0.5f), hdrTxtH + 8);
 	const irr::s32 secGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
 	const irr::s32 secBodyGap = std::max<irr::s32>(4, L.gapY / 2);
+	const irr::s32 glowPad = 4;
 
 	constexpr int MAX_COLS = 8;
 	constexpr int MAX_VISIBLE_ROWS = 3;
@@ -5118,9 +5119,9 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 
 	const irr::s32 sbReserve = L.sbW + sbGap;
 	const irr::s32 maxWFromWidth = (availW - L.padX * 2 - sbReserve - L.gapX * (MAX_COLS - 1)) / MAX_COLS;
-	const irr::s32 maxViewH = std::max<irr::s32>(120, availH - L.headerH - L.footerH - L.padY * 2);
+	const irr::s32 maxViewH = std::max<irr::s32>(120, availH - L.headerH - L.footerH - L.padY * 2 + glowPad * 2);
 	const irr::s32 extraSecH = L.splitBySide ? (secHdrH * 2 + secGap + secBodyGap * 2) : 0;
-	const irr::s32 maxCellH = std::max<irr::s32>(64, (maxViewH - extraSecH - L.gapY * (MAX_VISIBLE_ROWS - 1)) / MAX_VISIBLE_ROWS);
+	const irr::s32 maxCellH = std::max<irr::s32>(64, (maxViewH - glowPad * 2 - extraSecH - L.gapY * (MAX_VISIBLE_ROWS - 1)) / MAX_VISIBLE_ROWS);
 	const irr::s32 maxCardHFromHeight = std::max<irr::s32>(48, maxCellH - L.labelH - labelGap);
 	const irr::s32 maxWFromHeight = static_cast<irr::s32>(maxCardHFromHeight * static_cast<float>(CARD_IMG_WIDTH) / CARD_IMG_HEIGHT);
 
@@ -5128,7 +5129,7 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	if(!L.splitBySide && totalRows == 1 && L.cols <= 5) {
 		irr::s32 boostW = static_cast<irr::s32>(cardW * 1.18f + 0.5f);
 		irr::s32 maxW5 = (availW - L.padX * 2 - L.gapX * 4) / 5;
-		irr::s32 maxH1 = std::max<irr::s32>(48, maxViewH - L.labelH - labelGap);
+		irr::s32 maxH1 = std::max<irr::s32>(48, maxViewH - glowPad * 2 - L.labelH - labelGap);
 		irr::s32 maxW1 = static_cast<irr::s32>(maxH1 * static_cast<float>(CARD_IMG_WIDTH) / CARD_IMG_HEIGHT);
 		cardW = std::min<irr::s32>(boostW, std::min<irr::s32>(maxW5, maxW1));
 	}
@@ -5139,31 +5140,33 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	const irr::s32 gridW = L.cols * L.cardW + std::max<irr::s32>(0, L.cols - 1) * L.gapX;
 	irr::s32 contentH = 0;
 	if(!L.splitBySide) {
-		contentH = totalRows * cellH + std::max<irr::s32>(0, totalRows - 1) * L.gapY;
+		contentH = glowPad * 2 + totalRows * cellH + std::max<irr::s32>(0, totalRows - 1) * L.gapY;
 	} else {
-		contentH = secHdrH + secBodyGap + meRows * cellH + std::max<irr::s32>(0, meRows - 1) * L.gapY
+		contentH = glowPad * 2 + secHdrH + secBodyGap + meRows * cellH + std::max<irr::s32>(0, meRows - 1) * L.gapY
 			+ secGap + secHdrH + secBodyGap + oppRows * cellH + std::max<irr::s32>(0, oppRows - 1) * L.gapY;
 	}
 	L.contentH = contentH;
 
 	const irr::s32 visibleRowsCap = std::min<irr::s32>(maxViewH,
-		MAX_VISIBLE_ROWS * cellH + (MAX_VISIBLE_ROWS - 1) * L.gapY + extraSecH);
+		glowPad * 2 + MAX_VISIBLE_ROWS * cellH + (MAX_VISIBLE_ROWS - 1) * L.gapY + extraSecH);
 	const bool needScroll = (contentH > visibleRowsCap);
-	const irr::s32 viewH = needScroll ? visibleRowsCap : std::max<irr::s32>(cellH, contentH);
+	const irr::s32 viewH = needScroll ? visibleRowsCap : std::max<irr::s32>(cellH + glowPad * 2, contentH);
 	L.maxScroll = needScroll ? std::max<irr::s32>(0, contentH - viewH) : 0;
 
-	irr::s32 titleMinW = static_cast<irr::s32>(340.0f * uiScale + 0.5f);
+	irr::s32 titleMinW = static_cast<irr::s32>(360.0f * uiScale + 0.5f);
 	if(window && hdrFont) {
 		const wchar_t* title = window->getText();
 		if(title && title[0]) {
 			irr::s32 tw = static_cast<irr::s32>(hdrFont->getDimension(title).Width);
-			irr::s32 chromeW = static_cast<irr::s32>(165.0f * uiScale + 0.5f);
+			irr::s32 chromeW = static_cast<irr::s32>(210.0f * uiScale + 0.5f);
 			titleMinW = std::max<irr::s32>(titleMinW, tw + chromeW);
 		}
 	}
-	const irr::s32 rawW = std::max<irr::s32>(titleMinW, gridW + L.padX * 2 + (needScroll ? sbReserve : 0));
+	const irr::s32 viewPadX = std::max<irr::s32>(4, L.padX - glowPad);
+	const irr::s32 viewPadY = std::max<irr::s32>(2, L.padY - glowPad);
+	const irr::s32 rawW = std::max<irr::s32>(titleMinW, gridW + glowPad * 2 + viewPadX * 2 + (needScroll ? sbReserve : 0));
 	L.winW = std::min<irr::s32>(availW, rawW);
-	L.winH = std::min<irr::s32>(availH, L.headerH + L.padY + viewH + L.padY + L.footerH);
+	L.winH = std::min<irr::s32>(availH, L.headerH + viewPadY + viewH + viewPadY + L.footerH);
 
 	if(window) {
 		L.winRect = window->getAbsolutePosition();
@@ -5184,14 +5187,14 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	L.closeBtnRect = irr::core::recti(wx + curW - L.padX - closeSz, hCy - closeSz / 2,
 		wx + curW - L.padX, hCy + closeSz / 2);
 
-	const irr::s32 viewTop = wy + L.headerH + L.padY;
-	const irr::s32 viewBot = std::max<irr::s32>(viewTop + 1, wy + curH - L.footerH - L.padY);
-	const irr::s32 viewLeft = wx + L.padX;
-	const irr::s32 viewRight = wx + curW - L.padX - (needScroll ? sbReserve : 0);
+	const irr::s32 viewTop = wy + L.headerH + viewPadY;
+	const irr::s32 viewBot = std::max<irr::s32>(viewTop + 1, wy + curH - L.footerH - viewPadY);
+	const irr::s32 viewLeft = wx + viewPadX;
+	const irr::s32 viewRight = wx + curW - viewPadX - (needScroll ? sbReserve : 0);
 	L.viewRect = irr::core::recti(viewLeft, viewTop, std::max<irr::s32>(viewLeft + 1, viewRight), viewBot);
 
 	if(needScroll) {
-		L.sbTrackRect = irr::core::recti(wx + curW - L.padX - L.sbW, viewTop, wx + curW - L.padX, viewBot);
+		L.sbTrackRect = irr::core::recti(wx + curW - L.padX - L.sbW, viewTop + glowPad, wx + curW - L.padX, std::max<irr::s32>(viewTop + glowPad + 1, viewBot - glowPad));
 		const irr::s32 actualViewH = std::max<irr::s32>(1, L.viewRect.getHeight());
 		const irr::s32 actualMaxScroll = std::max<irr::s32>(0, L.contentH - actualViewH);
 		L.maxScroll = actualMaxScroll;
@@ -5212,7 +5215,7 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	L.okBtnRect = irr::core::recti(fCx - okW / 2, fCy - okH / 2, fCx + okW / 2, fCy + okH / 2);
 
 	const irr::s32 viewW = std::max<irr::s32>(1, L.viewRect.getWidth());
-	const irr::s32 gridOffsetX = std::max<irr::s32>(0, (viewW - gridW) / 2);
+	const irr::s32 gridOffsetX = std::max<irr::s32>(glowPad, (viewW - gridW) / 2);
 
 	L.items.reserve(cards.size());
 	if(!L.splitBySide) {
@@ -5220,7 +5223,7 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 			const int r = i / L.cols;
 			const int c = i % L.cols;
 			const irr::s32 x = gridOffsetX + c * (L.cardW + L.gapX);
-			const irr::s32 y = r * (cellH + L.gapY);
+			const irr::s32 y = glowPad + r * (cellH + L.gapY);
 			CardGridItem item;
 			item.origIndex = i;
 			item.section = isCardOpp(cards[i]) ? 1 : 0;
@@ -5230,7 +5233,7 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 			L.items.push_back(item);
 		}
 	} else {
-		irr::s32 curY = 0;
+		irr::s32 curY = glowPad;
 		auto appendSection = [&](bool wantOpp) {
 			CardGridSection sec;
 			sec.isOpp = wantOpp;
