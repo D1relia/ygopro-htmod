@@ -5274,8 +5274,9 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	const irr::s32 curH = L.winRect.getHeight();
 
 	L.headerRect = irr::core::recti(wx, wy, wx + curW, wy + L.headerH);
+	const irr::s32 hdrAccentH = std::max<irr::s32>(2, static_cast<irr::s32>(2.5f * uiScale + 0.5f));
 	const irr::s32 closeSz = std::max<irr::s32>(18, L.headerH - L.padY * 2 + 2);
-	const irr::s32 hCy = wy + L.headerH / 2;
+	const irr::s32 hCy = (wy + hdrAccentH + 1 + wy + L.headerH) / 2;
 	L.closeBtnRect = irr::core::recti(wx + curW - L.padX - closeSz, hCy - closeSz / 2,
 		wx + curW - L.padX, hCy + closeSz / 2);
 
@@ -5728,8 +5729,8 @@ Game::HandSelectLayout Game::BuildHandSelectLayout() const {
 	L.padX = std::max<irr::s32>(12, static_cast<irr::s32>(16.0f * uiScale + 0.5f));
 	L.padY = std::max<irr::s32>(10, static_cast<irr::s32>(14.0f * uiScale + 0.5f));
 	L.gap = std::max<irr::s32>(10, static_cast<irr::s32>(14.0f * uiScale + 0.5f));
-	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(34.0f * uiScale + 0.5f),
-		hdrTxtH + std::max<irr::s32>(12, static_cast<irr::s32>(14.0f * uiScale + 0.5f)));
+	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(36.0f * uiScale + 0.5f),
+		hdrTxtH + std::max<irr::s32>(16, static_cast<irr::s32>(18.0f * uiScale + 0.5f)));
 	L.tileSize = std::max<irr::s32>(76, static_cast<irr::s32>(96.0f * uiScale + 0.5f));
 
 	const irr::s32 maxFieldW = std::max<irr::s32>(260, static_cast<irr::s32>(window_size.Width) - static_cast<irr::s32>(330.0f * xScale));

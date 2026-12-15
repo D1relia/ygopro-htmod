@@ -543,10 +543,63 @@ void Game::DrawBackGround() {
 			vertex = matManager.vFieldRemove[dField.hovered_controler][rule];
 		else if (dField.hovered_location == LOCATION_EXTRA)
 			vertex = matManager.vFieldExtra[dField.hovered_controler];
-		if(gameConf.modern_ui) {
-			matManager.mSelField.AmbientColor = 0xffbae6fd;
-			matManager.mSelField.DiffuseColor = 84u << 24;
-		} else {
+		if(vertex && gameConf.modern_ui) {
+			const float inset = 0.018f;
+			const float x1 = std::min(vertex[0].Pos.X, vertex[1].Pos.X) + inset;
+			const float x2 = std::max(vertex[0].Pos.X, vertex[1].Pos.X) - inset;
+			const float y1 = std::min(vertex[0].Pos.Y, vertex[2].Pos.Y) + inset;
+			const float y2 = std::max(vertex[0].Pos.Y, vertex[2].Pos.Y) - inset;
+			const float z = vertex[0].Pos.Z + 0.004f;
+			if(x2 > x1 && y2 > y1) {
+				irr::video::SMaterial glassMat;
+				glassMat.Lighting = false;
+				glassMat.ZWriteEnable = irr::video::EZW_OFF;
+				glassMat.BackfaceCulling = false;
+				glassMat.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
+				driver->setMaterial(glassMat);
+
+				// 极简亮白玻璃底面 + 轻盈内缘高光 + 清晰亮白细边框
+				const irr::video::SColor fillCol(36, 248, 250, 252);
+				irr::video::S3DVertex fillVerts[4] = {
+					irr::video::S3DVertex(x1, y1, z, 0, 0, 1, fillCol, 0, 0),
+					irr::video::S3DVertex(x2, y1, z, 0, 0, 1, fillCol, 0, 0),
+					irr::video::S3DVertex(x1, y2, z, 0, 0, 1, fillCol, 0, 0),
+					irr::video::S3DVertex(x2, y2, z, 0, 0, 1, fillCol, 0, 0)
+				};
+				driver->drawVertexPrimitiveList(fillVerts, 4, matManager.iRectangle, 2);
+
+				const float rim = 0.032f;
+				if(x2 - x1 > rim * 2.0f && y2 - y1 > rim * 2.0f) {
+					const irr::video::SColor rimCol(28, 255, 255, 255);
+					auto drawBand = [&](float bx1, float by1, float bx2, float by2) {
+						irr::video::S3DVertex bv[4] = {
+							irr::video::S3DVertex(bx1, by1, z, 0, 0, 1, rimCol, 0, 0),
+							irr::video::S3DVertex(bx2, by1, z, 0, 0, 1, rimCol, 0, 0),
+							irr::video::S3DVertex(bx1, by2, z, 0, 0, 1, rimCol, 0, 0),
+							irr::video::S3DVertex(bx2, by2, z, 0, 0, 1, rimCol, 0, 0)
+						};
+						driver->drawVertexPrimitiveList(bv, 4, matManager.iRectangle, 2);
+					};
+					drawBand(x1, y1, x2, y1 + rim);
+					drawBand(x1, y2 - rim, x2, y2);
+					drawBand(x1, y1 + rim, x1 + rim, y2 - rim);
+					drawBand(x2 - rim, y1 + rim, x2, y2 - rim);
+				}
+
+				irr::video::SMaterial lineMat = matManager.mOutLine;
+				lineMat.ZWriteEnable = irr::video::EZW_OFF;
+				driver->setMaterial(lineMat);
+				const irr::video::SColor edgeCol(218, 248, 250, 252);
+				const irr::core::vector3df p0(x1, y1, z + 0.001f);
+				const irr::core::vector3df p1(x2, y1, z + 0.001f);
+				const irr::core::vector3df p2(x2, y2, z + 0.001f);
+				const irr::core::vector3df p3(x1, y2, z + 0.001f);
+				driver->draw3DLine(p0, p1, edgeCol);
+				driver->draw3DLine(p1, p2, edgeCol);
+				driver->draw3DLine(p2, p3, edgeCol);
+				driver->draw3DLine(p3, p0, edgeCol);
+			}
+		} else if(vertex) {
 			selFieldAlpha += selFieldDAlpha;
 			if (selFieldAlpha <= 5) {
 				selFieldAlpha = 5;
@@ -558,9 +611,9 @@ void Game::DrawBackGround() {
 			}
 			matManager.mSelField.AmbientColor = 0xffffffff;
 			matManager.mSelField.DiffuseColor = (irr::u32)selFieldAlpha << 24;
+			driver->setMaterial(matManager.mSelField);
+			driver->drawVertexPrimitiveList(vertex, 4, matManager.iRectangle, 2);
 		}
-		driver->setMaterial(matManager.mSelField);
-		driver->drawVertexPrimitiveList(vertex, 4, matManager.iRectangle, 2);
 	}
 }
 void Game::DrawLinkedZones(ClientCard* pcard) {
@@ -3727,10 +3780,11 @@ void Game::DrawCardGrid() {
 			irr::core::recti(wr.UpperLeftCorner.X + 1, L.headerRect.LowerRightCorner.Y,
 				wr.LowerRightCorner.X - 1, L.headerRect.LowerRightCorner.Y + 1));
 
-		// 标题栏左侧：阵营徽章（单一阵营时） + 标题文字
+		// 标题栏左侧：阵营徽章（单一阵营时） + 标题文字（扣除顶部强调条后垂直居中）
 		irr::s32 titleLeft = wr.UpperLeftCorner.X + L.padX;
 		irr::s32 titleRight = wr.LowerRightCorner.X - L.padX;
-		const irr::s32 hCy = (L.headerRect.UpperLeftCorner.Y + L.headerRect.LowerRightCorner.Y) / 2;
+		const irr::s32 hdrContentTop = L.headerRect.UpperLeftCorner.Y + accentH + 1;
+		const irr::s32 hCy = (hdrContentTop + L.headerRect.LowerRightCorner.Y) / 2;
 
 		if(L.singleSide == 0 || L.singleSide == 1) {
 			const bool oppCamp = (L.singleSide == 1);
@@ -3797,7 +3851,7 @@ void Game::DrawCardGrid() {
 		if(hdrFont && titleRight > titleLeft + 10) {
 			const wchar_t* title = win->getText();
 			if(title && title[0]) {
-				irr::core::recti titleRc(titleLeft, L.headerRect.UpperLeftCorner.Y, titleRight, L.headerRect.LowerRightCorner.Y);
+				irr::core::recti titleRc(titleLeft, hdrContentTop, titleRight, L.headerRect.LowerRightCorner.Y);
 				hdrFont->drawUstring(title, titleRc, irr::video::SColor(255, 244, 248, 252), false, true, &titleRc);
 			}
 		}
@@ -4189,9 +4243,11 @@ void Game::DrawHandSelect() {
 		irr::core::recti(wr.UpperLeftCorner.X + 1, L.headerRect.LowerRightCorner.Y,
 			wr.LowerRightCorner.X - 1, L.headerRect.LowerRightCorner.Y + 1));
 
-	// 标题栏：左侧蓝色胶囊徽章 + 标题文字（与选卡弹窗统一字号与风格）
+	// 标题栏：左侧蓝色胶囊徽章 + 标题文字（扣除顶部强调条高度后严格垂直居中）
 	auto* hdrFont = guiFont;
-	const irr::s32 hCy = (L.headerRect.UpperLeftCorner.Y + L.headerRect.LowerRightCorner.Y) / 2;
+	const irr::s32 hdrContentTop = L.headerRect.UpperLeftCorner.Y + accentH + 1;
+	const irr::s32 hdrContentH = std::max<irr::s32>(20, L.headerRect.LowerRightCorner.Y - hdrContentTop);
+	const irr::s32 hCy = (hdrContentTop + L.headerRect.LowerRightCorner.Y) / 2;
 	irr::s32 titleLeft = wr.UpperLeftCorner.X + L.padX;
 	const irr::s32 titleRight = wr.LowerRightCorner.X - L.padX;
 	{
@@ -4199,7 +4255,7 @@ void Game::DrawHandSelect() {
 		const irr::s32 pw = hdrFont
 			? (static_cast<irr::s32>(hdrFont->getDimension(badgeTxt).Width) + std::max<irr::s32>(14, L.padX))
 			: static_cast<irr::s32>(46.0f * uiScale + 0.5f);
-		const irr::s32 ph = std::max<irr::s32>(20, L.headerH - std::max<irr::s32>(10, static_cast<irr::s32>(12.0f * uiScale + 0.5f)));
+		const irr::s32 ph = std::max<irr::s32>(20, hdrContentH - std::max<irr::s32>(10, static_cast<irr::s32>(12.0f * uiScale + 0.5f)));
 		irr::core::recti badgeRc(titleLeft, hCy - ph / 2, titleLeft + pw, hCy + ph / 2);
 		ZoneDrawRoundedFill(driver, badgeRc, 5, irr::video::SColor(242, 20, 76, 124));
 		ZoneDrawRoundedBorder(driver, badgeRc, 5, irr::video::SColor(245, 56, 189, 248));
@@ -4209,7 +4265,7 @@ void Game::DrawHandSelect() {
 	}
 	if(hdrFont && titleRight > titleLeft + 10) {
 		const wchar_t* titleTxt = (dInfo.curMsg == MSG_ROCK_PAPER_SCISSORS) ? L"请选择出拳" : L"决定先攻 / 后攻";
-		irr::core::recti titleRc(titleLeft, L.headerRect.UpperLeftCorner.Y, titleRight, L.headerRect.LowerRightCorner.Y);
+		irr::core::recti titleRc(titleLeft, hdrContentTop, titleRight, L.headerRect.LowerRightCorner.Y);
 		hdrFont->drawUstring(titleTxt, titleRc, irr::video::SColor(255, 241, 245, 249), false, true, &titleRc);
 	}
 
