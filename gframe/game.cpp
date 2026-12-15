@@ -1422,7 +1422,6 @@ void Game::InitStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cWidth, i
 			env->removeFocus(scrCardText);
 		return;
 	}
-	format_text = SetStaticText(pControl, cWidth-25, font, text);
 	irr::u32 fontheight = font->getDimension(L"A").Height + font->getKerningHeight();
 	irr::u32 step = (font->getDimension(format_text.c_str()).Height - cHeight) / fontheight + 1;
 	scrCardText->setVisible(true);
@@ -4065,11 +4064,11 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 
 	L.panelRad = std::max<irr::s32>(6, pxS(12));
 	L.btnRad = std::max<irr::s32>(4, pxS(8));
-	L.iconSize = std::max<irr::s32>(12, pxS(24));
+	L.iconSize = std::max<irr::s32>(18, pxS(34));
 	L.hoverLift = std::max<irr::s32>(2, pxS(5));
 
 	// 顶部迷你操作条
-	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(792), pxY(125));
+	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(806), pxY(125));
 	irr::s32 cPadX = std::max<irr::s32>(5, pxX(10));
 	irr::s32 cPadY = std::max<irr::s32>(4, pxY(8));
 	irr::s32 cRowGap = std::max<irr::s32>(3, pxY(6));
@@ -4083,8 +4082,8 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 		L.ctrlFull.LowerRightCorner.X - cPadX,
 		L.ctrlFull.LowerRightCorner.Y - cPadY);
 
-	// 上方常驻「卡片信息」框（底边齐平左侧大图框）
-	L.cardInfo = irr::core::recti(pxX(456), pxY(133), pxX(1066), pxY(614));
+	// 上方常驻「卡片信息」框（底边齐平左侧大图框，右侧向左收紧消除多余空白）
+	L.cardInfo = irr::core::recti(pxX(456), pxY(133), pxX(1016), pxY(614));
 
 	// 下方 wInfos 页签区与内容区
 	irr::core::recti wiRect = wInfos
@@ -4103,7 +4102,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 
 	// 页签栏最右：全局 [我方 | 对手] 切换胶囊
 	irr::s32 oppTextW = hf ? static_cast<irr::s32>(hf->getDimension(L"对手").Width) : pxX(54);
-	irr::s32 gtHalfW = std::max<irr::s32>(pxX(76), oppTextW + std::max<irr::s32>(10, pxX(26)));
+	irr::s32 gtHalfW = std::max<irr::s32>(pxX(64), oppTextW + std::max<irr::s32>(8, pxX(16)));
 	irr::s32 gtH = std::max<irr::s32>(18, std::min<irr::s32>(tabH - 4, pxY(42)));
 	irr::s32 gtCy = wiRect.UpperLeftCorner.Y + tabH / 2;
 	irr::s32 gtRight = wiRect.LowerRightCorner.X - std::max<irr::s32>(3, pxX(5));
@@ -4124,6 +4123,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	irr::s32 innerH = std::max<irr::s32>(160, innerB - innerT);
 
 	irr::s32 hdrH = std::max<irr::s32>(26, pxY(52));
+	L.iconSize = std::min<irr::s32>(L.iconSize, std::max<irr::s32>(14, hdrH - 8));
 	irr::s32 pPadX = std::max<irr::s32>(3, pxX(6));
 	irr::s32 pPadY = std::max<irr::s32>(4, pxY(10));
 	irr::s32 cGapX = std::max<irr::s32>(2, pxX(4));
@@ -4284,11 +4284,11 @@ void Game::LayoutMiniControlBar() {
 	irr::core::recti topLeft(ctrlL + padX, r1T, ctrlL + padX + w2, r1B);
 	irr::core::recti topRight(ctrlL + padX + w2 + g2, r1T, ctrlR - padX, r1B);
 
-	auto setBtn = [&](irr::gui::IGUIButton* btn, const irr::core::recti& rc, const wchar_t* text = nullptr) {
+	auto setBtn = [&](irr::gui::IGUIButton* btn, const irr::core::recti& rc, const wchar_t* text = nullptr, irr::gui::CGUITTFont* fontOverride = nullptr) {
 		if(!btn)
 			return;
 		btn->setRelativePosition(rc);
-		btn->setOverrideFont(zoneHdrFont);
+		btn->setOverrideFont(fontOverride ? fontOverride : (zoneMiniFont ? zoneMiniFont : zoneHdrFont));
 		if(text)
 			btn->setText(text);
 	};
@@ -4325,19 +4325,19 @@ void Game::LayoutMiniControlBar() {
 		}
 		cancelRc = irr::core::recti(left, top, right, top + m1.getHeight());
 	}
-	setBtn(btnCancelOrFinish, cancelRc);
+	setBtn(btnCancelOrFinish, cancelRc, nullptr, zoneHdrFont);
 	setBtn(btnSpectatorSwap, topRight);
 
-	irr::s32 ins = std::max<irr::s32>(2, pxX(3));
-	irr::s32 sg = std::max<irr::s32>(1, pxX(2));
-	irr::s32 inL = L.segTrack.UpperLeftCorner.X + ins;
-	irr::s32 inR = L.segTrack.LowerRightCorner.X - ins;
-	irr::s32 inT = L.segTrack.UpperLeftCorner.Y + ins;
-	irr::s32 inB = L.segTrack.LowerRightCorner.Y - ins;
-	irr::s32 sw = std::max<irr::s32>(10, (inR - inL - sg * 2) / 3);
-	setBtn(btnChainIgnore, irr::core::recti(inL, inT, inL + sw, inB), L"忽略");
-	setBtn(btnChainWhenAvail, irr::core::recti(inL + sw + sg, inT, inL + sw * 2 + sg, inB), L"可用");
-	setBtn(btnChainAlways, irr::core::recti(inL + (sw + sg) * 2, inT, inR, inB), L"全时点");
+	irr::s32 r2T = r1B + rowGap;
+	irr::s32 r2B = r2T + rowH;
+	irr::s32 r2L = ctrlL + padX;
+	irr::s32 r2R = ctrlR - padX;
+	irr::s32 r2Avail = std::max<irr::s32>(30, r2R - r2L - g2 * 2);
+	irr::s32 wIgn = std::max<irr::s32>(10, static_cast<irr::s32>(r2Avail * 0.31f + 0.5f));
+	irr::s32 wAvl = std::max<irr::s32>(10, static_cast<irr::s32>(r2Avail * 0.31f + 0.5f));
+	setBtn(btnChainIgnore, irr::core::recti(r2L, r2T, r2L + wIgn, r2B), L"忽略");
+	setBtn(btnChainWhenAvail, irr::core::recti(r2L + wIgn + g2, r2T, r2L + wIgn + g2 + wAvl, r2B), L"可用");
+	setBtn(btnChainAlways, irr::core::recti(r2L + wIgn + wAvl + g2 * 2, r2T, r2R, r2B), L"全时点");
 
 	if(wReplayControl) {
 		wReplayControl->setRelativePosition(L.ctrlFull);

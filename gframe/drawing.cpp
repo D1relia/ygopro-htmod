@@ -2731,43 +2731,51 @@ void ZoneDrawRoundedBorder(irr::video::IVideoDriver* driver, const irr::core::re
 }
 
 void ZoneDrawHeaderIcon(irr::video::IVideoDriver* driver, const irr::core::recti& box, int kind, irr::video::SColor col) {
-	irr::s32 rad = std::max<irr::s32>(3, box.getWidth() / 4);
-	ZoneDrawRoundedFill(driver, box, rad, irr::video::SColor(225, 28, 42, 68));
-	ZoneDrawRoundedBorder(driver, box, rad, irr::video::SColor(135, 88, 114, 156));
+	irr::s32 rad = std::max<irr::s32>(4, box.getWidth() / 4);
+	ZoneDrawRoundedFill(driver, box, rad, irr::video::SColor(232, 28, 42, 68));
+	ZoneDrawRoundedBorder(driver, box, rad, irr::video::SColor(165, 96, 124, 168));
 	irr::s32 cx = (box.UpperLeftCorner.X + box.LowerRightCorner.X) / 2;
 	irr::s32 cy = (box.UpperLeftCorner.Y + box.LowerRightCorner.Y) / 2;
-	irr::s32 r = std::max<irr::s32>(3, box.getWidth() / 4);
+	irr::s32 r = std::max<irr::s32>(4, box.getWidth() * 30 / 100);
 	if(kind == 0) {
-		// 已展示：菱形 + 中心点
-		driver->draw2DLine(irr::core::position2di(cx, cy - r), irr::core::position2di(cx + r, cy), col);
-		driver->draw2DLine(irr::core::position2di(cx + r, cy), irr::core::position2di(cx, cy + r), col);
-		driver->draw2DLine(irr::core::position2di(cx, cy + r), irr::core::position2di(cx - r, cy), col);
-		driver->draw2DLine(irr::core::position2di(cx - r, cy), irr::core::position2di(cx, cy - r), col);
-		driver->draw2DRectangle(col, irr::core::recti(cx - 1, cy - 1, cx + 1, cy + 1));
+		// 已展示：加粗菱形 + 实心核
+		for(irr::s32 dr = 0; dr <= 1; ++dr) {
+			irr::s32 rr = std::max<irr::s32>(2, r - dr);
+			driver->draw2DLine(irr::core::position2di(cx, cy - rr), irr::core::position2di(cx + rr, cy), col);
+			driver->draw2DLine(irr::core::position2di(cx + rr, cy), irr::core::position2di(cx, cy + rr), col);
+			driver->draw2DLine(irr::core::position2di(cx, cy + rr), irr::core::position2di(cx - rr, cy), col);
+			driver->draw2DLine(irr::core::position2di(cx - rr, cy), irr::core::position2di(cx, cy - rr), col);
+		}
+		irr::s32 core = std::max<irr::s32>(1, r / 4);
+		driver->draw2DRectangle(col, irr::core::recti(cx - core, cy - core, cx + core + 1, cy + core + 1));
 	} else if(kind == 1) {
-		// 表侧额外：向上三角
-		irr::s32 by = cy + std::max<irr::s32>(2, r * 3 / 4);
-		irr::core::position2di pTop(cx, cy - r);
-		irr::core::position2di pLeft(cx - r, by);
-		irr::core::position2di pRight(cx + r, by);
-		driver->draw2DLine(pTop, pRight, col);
-		driver->draw2DLine(pRight, pLeft, col);
-		driver->draw2DLine(pLeft, pTop, col);
+		// 表侧额外：实心向上三角
+		irr::s32 topY = cy - r;
+		irr::s32 botY = cy + std::max<irr::s32>(3, r * 3 / 4);
+		irr::s32 triH = std::max<irr::s32>(1, botY - topY);
+		for(irr::s32 y = topY; y <= botY; ++y) {
+			irr::s32 halfW = (y - topY) * r / triH;
+			driver->draw2DRectangle(col, irr::core::recti(cx - halfW, y, cx + halfW + 1, y + 1));
+		}
 	} else if(kind == 2) {
-		// 除外：右上斜箭头
-		irr::s32 d = std::max<irr::s32>(2, r - 1);
-		driver->draw2DLine(irr::core::position2di(cx - d, cy + d), irr::core::position2di(cx + d, cy - d), col);
-		driver->draw2DLine(irr::core::position2di(cx - d + 1, cy + d), irr::core::position2di(cx + d, cy - d + 1), col);
-		driver->draw2DRectangle(col, irr::core::recti(cx - 1, cy - d, cx + d + 1, cy - d + 2));
-		driver->draw2DRectangle(col, irr::core::recti(cx + d - 1, cy - d, cx + d + 1, cy + 2));
+		// 除外：加粗右上斜箭头
+		irr::s32 d = std::max<irr::s32>(4, r - 1);
+		irr::s32 th = std::max<irr::s32>(2, box.getWidth() / 11);
+		for(irr::s32 o = 0; o < th; ++o) {
+			driver->draw2DLine(irr::core::position2di(cx - d + o, cy + d), irr::core::position2di(cx + d, cy - d + o), col);
+			if(o > 0)
+				driver->draw2DLine(irr::core::position2di(cx - d, cy + d - o), irr::core::position2di(cx + d - o, cy - d), col);
+		}
+		driver->draw2DRectangle(col, irr::core::recti(cx - d / 4, cy - d, cx + d + 1, cy - d + th));
+		driver->draw2DRectangle(col, irr::core::recti(cx + d + 1 - th, cy - d, cx + d + 1, cy + d / 4 + 1));
 	} else {
-		// 墓地：三层堆叠横线
-		irr::s32 hw = std::max<irr::s32>(3, r);
-		irr::s32 step = std::max<irr::s32>(2, r - 1);
-		irr::s32 th = (box.getWidth() >= 18) ? 2 : 1;
+		// 墓地：三层加粗堆叠横杠
+		irr::s32 hw = std::max<irr::s32>(4, r);
+		irr::s32 th = std::max<irr::s32>(2, box.getWidth() / 10);
+		irr::s32 step = std::max<irr::s32>(th + 2, r * 2 / 3);
 		for(int k = -1; k <= 1; ++k) {
 			irr::s32 y = cy + k * step - th / 2;
-			driver->draw2DRectangle(col, irr::core::recti(cx - hw, y, cx + hw, y + th));
+			driver->draw2DRectangle(col, irr::core::recti(cx - hw, y, cx + hw + 1, y + th));
 		}
 	}
 }
@@ -2788,10 +2796,6 @@ void Game::DrawDuelPanelsBack() {
 		const auto& cRect = hasSecondRow ? L.ctrlFull : L.ctrlCompact;
 		ZoneDrawRoundedFill(driver, cRect, L.panelRad, irr::video::SColor(238, 17, 26, 44));
 		ZoneDrawRoundedBorder(driver, cRect, L.panelRad, irr::video::SColor(195, 82, 104, 140));
-		if(showDuelCtrl && hasSecondRow) {
-			ZoneDrawRoundedFill(driver, L.segTrack, L.btnRad, irr::video::SColor(235, 11, 18, 30));
-			ZoneDrawRoundedBorder(driver, L.segTrack, L.btnRad, irr::video::SColor(170, 58, 76, 104));
-		}
 	}
 
 	// 2. 上方常驻「卡片信息」底板与滚动条凹槽轨道
@@ -2928,14 +2932,14 @@ void Game::DrawZoneSummary() {
 		wchar_t moreBuf[32];
 		myswprintf(moreBuf, L"+%d张", extra);
 		irr::s32 h = rc.getHeight();
-		irr::core::recti topRc(rc.UpperLeftCorner.X, rc.UpperLeftCorner.Y + h * 22 / 100,
-			rc.LowerRightCorner.X, rc.UpperLeftCorner.Y + h * 60 / 100);
-		irr::core::recti botRc(rc.UpperLeftCorner.X, rc.UpperLeftCorner.Y + h * 57 / 100,
-			rc.LowerRightCorner.X, rc.UpperLeftCorner.Y + h * 84 / 100);
+		irr::core::recti topRc(rc.UpperLeftCorner.X, rc.UpperLeftCorner.Y + h * 18 / 100,
+			rc.LowerRightCorner.X, rc.UpperLeftCorner.Y + h * 56 / 100);
+		irr::core::recti botRc(rc.UpperLeftCorner.X, rc.UpperLeftCorner.Y + h * 58 / 100,
+			rc.LowerRightCorner.X, rc.UpperLeftCorner.Y + h * 86 / 100);
 		if(hdrFont)
 			hdrFont->drawUstring(moreBuf, topRc, irr::video::SColor(255, 242, 249, 255), true, true, &rc);
-		if(miniFont && rc.getWidth() >= 34)
-			miniFont->drawUstring(L"查看全部", botRc, subCol, true, true, &rc);
+		if(miniFont && rc.getWidth() >= 28)
+			miniFont->drawUstring(L"查看", botRc, subCol, true, true, &rc);
 	};
 
 	// 2. 第 1 行：已展示（固定盯对手，方案 A 整局只读历史）
@@ -2988,7 +2992,7 @@ void Game::DrawZoneSummary() {
 				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
 			if(miniFont)
 				miniFont->drawUstring(isViewer ? L"回放/观战中不启用本功能" : L"暂无已展示手卡",
-					emptyRc, irr::video::SColor(135, 138, 154, 180), true, true, &emptyRc);
+					emptyRc, irr::video::SColor(165, 148, 163, 184), true, true, &emptyRc);
 		} else {
 			int total = static_cast<int>(zone_revealed_cards.size());
 			int maxSlots = m.cols * m.rows;
@@ -3001,7 +3005,7 @@ void Game::DrawZoneSummary() {
 				auto d = tagFont->getDimension(text);
 				irr::s32 padX = (cardRc.getWidth() <= 36)
 					? 2
-					: std::max<irr::s32>(3, static_cast<irr::s32>(std::max(1u, window_size.Width) * 6.0f / 2560.0f + 0.5f));
+					: std::max<irr::s32>(5, static_cast<irr::s32>(std::max(1u, window_size.Width) * 10.0f / 2560.0f + 0.5f));
 				irr::s32 tw = std::min<irr::s32>(cardRc.getWidth() - 4, static_cast<irr::s32>(d.Width) + padX);
 				irr::s32 rawTh = static_cast<irr::s32>(d.Height) * 92 / 100 + (cardRc.getHeight() >= 80 ? 2 : 1);
 				irr::s32 maxTh = std::max<irr::s32>(12, cardRc.getHeight() * 34 / 100);
@@ -3137,7 +3141,7 @@ void Game::DrawZoneSummary() {
 			irr::core::recti emptyRc(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y + 2,
 				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
 			if(miniFont)
-				miniFont->drawUstring(L"暂无", emptyRc, irr::video::SColor(120, 138, 154, 180), true, true, &emptyRc);
+				miniFont->drawUstring(L"暂无", emptyRc, irr::video::SColor(165, 148, 163, 184), true, true, &emptyRc);
 			ZoneDrawRoundedBorder(driver, m.panel, L.panelRad, panelBorder);
 			return;
 		}
@@ -3226,8 +3230,8 @@ void Game::DrawMiniControlAccents() {
 	for(auto* btn : chainBtns) {
 		if(btn && btn->isVisible() && btn->isPressed()) {
 			auto rc = btn->getAbsolutePosition();
-			ZoneDrawRoundedFill(driver, rc, std::max<irr::s32>(3, rad - 1), irr::video::SColor(42, 56, 189, 248));
-			ZoneDrawRoundedBorder(driver, rc, std::max<irr::s32>(3, rad - 1), irr::video::SColor(245, 56, 189, 248));
+			ZoneDrawRoundedFill(driver, rc, rad, irr::video::SColor(42, 56, 189, 248));
+			ZoneDrawRoundedBorder(driver, rc, rad, irr::video::SColor(245, 56, 189, 248));
 		}
 	}
 }
