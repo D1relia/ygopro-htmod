@@ -1168,8 +1168,15 @@ bool ClientField::ShowSelectSum(bool panelmode) {
 
 	if(panelmode) {
 		mainGame->wCardSelect->setText(textBuffer);
-		mainGame->wCardSelect->setVisible(false);
-		mainGame->dField.ShowSelectCard(select_ready);
+		if(mainGame->gameConf.modern_ui && mainGame->wCardSelect->isVisible()) {
+			mainGame->card_grid[0].hoverItem = -1;
+			mainGame->card_grid[0].hoverOrigIndex = -1;
+			mainGame->btnSelectOK->setVisible(select_ready);
+			mainGame->ResizeCardSelectButtons(mainGame->wCardSelect, mainGame->stCardPos, mainGame->btnCardSelect, mainGame->scrCardList, mainGame->btnSelectOK, selectable_cards);
+		} else {
+			mainGame->wCardSelect->setVisible(false);
+			mainGame->dField.ShowSelectCard(select_ready);
+		}
 	} else {
 		mainGame->stHintMsg->setText(textBuffer);
 		mainGame->stHintMsg->setVisible(true);

@@ -412,6 +412,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 		int pendingUnselectOrigIndex{ -1 }; // MSG_SELECT_UNSELECT_CARD 二次确认待提交索引
 		int lastClickOrigIndex{ -1 }; // 用于双击快捷确认
 		irr::u32 lastClickTimeMs{ 0 };
+		bool lastClickWasDeselect{ false };
 		bool draggingSb{ false };
 		irr::s32 dragSbOffset{ 0 };
 		bool draggingWin{ false };

@@ -5047,6 +5047,7 @@ void Game::ResetCardGridState(int which, bool clearPosition) {
 	st.pendingUnselectOrigIndex = -1;
 	st.lastClickOrigIndex = -1;
 	st.lastClickTimeMs = 0;
+	st.lastClickWasDeselect = false;
 	st.draggingSb = false;
 	st.dragSbOffset = 0;
 	st.draggingWin = false;
@@ -5290,6 +5291,8 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 	const auto ev = event.MouseInput.Event;
 	if(ev != irr::EMIE_MOUSE_MOVED
 		&& ev != irr::EMIE_LMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_LMOUSE_DOUBLE_CLICK
+		&& ev != irr::EMIE_LMOUSE_TRIPLE_CLICK
 		&& ev != irr::EMIE_LMOUSE_LEFT_UP
 		&& ev != irr::EMIE_RMOUSE_PRESSED_DOWN
 		&& ev != irr::EMIE_RMOUSE_LEFT_UP
@@ -5550,7 +5553,45 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 				}
 			}
 			st.hoverItem = hitIdx;
-			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && mcard) {
+			if((ev == irr::EMIE_LMOUSE_PRESSED_DOWN || ev == irr::EMIE_LMOUSE_DOUBLE_CLICK) && mcard) {
+				auto isCardConfirmableNow = [&]() -> bool {
+					if(dInfo.curMsg == MSG_SELECT_CARD)
+						return mcard->is_selected && dField.select_ready;
+					if(dInfo.curMsg == MSG_SELECT_SUM)
+						return mcard->is_selected && dField.select_ready;
+					if(dInfo.curMsg == MSG_SORT_CARD)
+						return dField.select_min == dField.select_max
+							&& origIdx < static_cast<int>(dField.sort_list.size())
+							&& dField.sort_list[origIdx] > 0;
+					if(dInfo.curMsg == MSG_SELECT_UNSELECT_CARD)
+						return st.pendingUnselectOrigIndex == origIdx;
+					return false;
+				};
+				auto isCardSelectedBefore = [&]() -> bool {
+					if(dInfo.curMsg == MSG_SELECT_CARD || dInfo.curMsg == MSG_SELECT_SUM)
+						return mcard->is_selected;
+					if(dInfo.curMsg == MSG_SORT_CARD)
+						return origIdx < static_cast<int>(dField.sort_list.size()) && dField.sort_list[origIdx] > 0;
+					if(dInfo.curMsg == MSG_SELECT_UNSELECT_CARD)
+						return st.pendingUnselectOrigIndex == origIdx;
+					return false;
+				};
+
+				if(ev == irr::EMIE_LMOUSE_DOUBLE_CLICK) {
+					// 兜底：若系统判定为双击（如用户自定义系统双击间隔 > 500ms）且上次按下刚把它取消，则补选并确认
+					if(isInteractiveSelect && gameConf.confirm_card_select && origIdx == st.lastClickOrigIndex) {
+						if(st.lastClickWasDeselect)
+							dField.OnSelectCardIndex(origIdx);
+						if(isCardConfirmableNow()) {
+							st.lastClickOrigIndex = -1;
+							st.lastClickTimeMs = 0;
+							st.lastClickWasDeselect = false;
+							dField.OnSelectCardOK();
+						}
+					}
+					return true;
+				}
+
 				soundManager.PlaySoundEffect(SOUND_BUTTON);
 				if(mcard->code)
 					ShowCardInfo(mcard->code);
@@ -5559,34 +5600,28 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 				if(isInteractiveSelect) {
 					const bool useConfirm = gameConf.confirm_card_select;
 					const irr::u32 nowMs = (device && device->getTimer()) ? device->getTimer()->getRealTime() : 0;
-					const bool isDblClick = useConfirm
+					const bool withinDblWindow = useConfirm
 						&& (origIdx == st.lastClickOrigIndex)
 						&& (nowMs >= st.lastClickTimeMs)
-						&& ((nowMs - st.lastClickTimeMs) <= 380);
-					bool confirmNow = false;
-					if(isDblClick) {
-						if(dInfo.curMsg == MSG_SELECT_CARD && mcard->is_selected && dField.select_ready) {
-							confirmNow = true;
-						} else if(dInfo.curMsg == MSG_SELECT_SUM && mcard->is_selected && dField.select_ready) {
-							confirmNow = true;
-						} else if(dInfo.curMsg == MSG_SORT_CARD
-							&& dField.select_min == dField.select_max
-							&& origIdx < static_cast<int>(dField.sort_list.size())
-							&& dField.sort_list[origIdx] > 0) {
-							confirmNow = true;
-						} else if(dInfo.curMsg == MSG_SELECT_UNSELECT_CARD && st.pendingUnselectOrigIndex == origIdx) {
-							confirmNow = true;
+						&& ((nowMs - st.lastClickTimeMs) <= 500);
+					if(withinDblWindow) {
+						// 若第 1 下刚把原本已选中的卡取消了，第 2 下先补选回来再判断是否可确认
+						if(st.lastClickWasDeselect)
+							dField.OnSelectCardIndex(origIdx);
+						if(isCardConfirmableNow()) {
+							st.lastClickOrigIndex = -1;
+							st.lastClickTimeMs = 0;
+							st.lastClickWasDeselect = false;
+							dField.OnSelectCardOK();
+							return true;
 						}
 					}
-					if(confirmNow) {
-						st.lastClickOrigIndex = -1;
-						st.lastClickTimeMs = 0;
-						dField.OnSelectCardOK();
-					} else {
-						st.lastClickOrigIndex = origIdx;
-						st.lastClickTimeMs = nowMs;
-						dField.OnSelectCardIndex(origIdx);
-					}
+					const bool wasConfirmable = isCardConfirmableNow();
+					dField.OnSelectCardIndex(origIdx);
+					const bool nowSelected = isCardSelectedBefore();
+					st.lastClickOrigIndex = origIdx;
+					st.lastClickTimeMs = nowMs;
+					st.lastClickWasDeselect = (wasConfirmable && !nowSelected);
 				}
 			}
 		} else {
