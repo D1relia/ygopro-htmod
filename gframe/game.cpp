@@ -4066,8 +4066,13 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	L.iconSize = std::max<irr::s32>(18, pxS(34));
 	L.hoverLift = std::max<irr::s32>(2, pxS(5));
 
-	// 顶部迷你操作条（右侧收紧至 pxX(784)，避免与我方 LP 血条区 X=320*xScale=pxX(800) 重叠）
-	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(784), pxY(125));
+	// 顶部迷你操作条（左侧齐平下方卡片信息框，右侧按与左侧大图框相同的间距对称贴齐我方 LP 血条区）
+	irr::s32 ctrlL = pxX(456);
+	irr::s32 cardImgR = wCardImg ? wCardImg->getRelativePosition().LowerRightCorner.X : pxX(450);
+	irr::s32 lpCardL = static_cast<irr::s32>(320 * xScale);
+	irr::s32 sideGap = std::max<irr::s32>(3, ctrlL - cardImgR);
+	irr::s32 ctrlR = std::max<irr::s32>(ctrlL + pxX(120), lpCardL - sideGap);
+	L.ctrlFull = irr::core::recti(ctrlL, pxY(13), ctrlR, pxY(125));
 	irr::s32 cPadX = std::max<irr::s32>(5, pxX(10));
 	irr::s32 cPadY = std::max<irr::s32>(4, pxY(8));
 	irr::s32 cRowGap = std::max<irr::s32>(3, pxY(6));
