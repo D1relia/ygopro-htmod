@@ -838,7 +838,13 @@ bool Game::Initialize() {
 			wANRace, CHECK_RACE, dataManager.GetSysString(DataManager::STRING_ID_RACE + i));
 	//selection hint
 	stHintMsg = env->addStaticText(L"", irr::core::rect<irr::s32>(500, 60, 820, 90), true, false, 0, -1, false);
-	stHintMsg->setBackgroundColor(0xc0ffffff);
+	if(gameConf.modern_ui) {
+		stHintMsg->setDrawBorder(false);
+		stHintMsg->setDrawBackground(false);
+		stHintMsg->setRelativePosition(irr::core::recti(-200, -200, -199, -199));
+	} else {
+		stHintMsg->setBackgroundColor(0xc0ffffff);
+	}
 	stHintMsg->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
 	stHintMsg->setVisible(false);
 	//cmd menu
@@ -3224,7 +3230,15 @@ void Game::OnResize() {
 	if(wCardDisplay->isVisible())
 		ResizeCardSelectButtons(wCardDisplay, stDisplayPos, btnCardDisplay, scrDisplayList, btnDisplayOK, dField.display_cards);
 
-	stHintMsg->setRelativePosition(ResizeWin(500, 60, 820, 90));
+	if(gameConf.modern_ui) {
+		stHintMsg->setDrawBorder(false);
+		stHintMsg->setDrawBackground(false);
+		stHintMsg->setRelativePosition(irr::core::recti(-200, -200, -199, -199));
+	} else {
+		stHintMsg->setDrawBorder(true);
+		stHintMsg->setDrawBackground(true);
+		stHintMsg->setRelativePosition(ResizeWin(500, 60, 820, 90));
+	}
 
 	//sound / music volume bar & helper/system tab layout
 	irr::core::recti infoWinRect = Resize(1, 275, 301, 639);

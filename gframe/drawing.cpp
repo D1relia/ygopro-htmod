@@ -1574,6 +1574,8 @@ void Game::DrawGUI() {
 		if(!(wBigCard && wBigCard->isVisible()))
 			DrawDuelPanelsBack();
 	}
+	if(gameConf.modern_ui && !(wBigCard && wBigCard->isVisible()))
+		DrawHintMsg();
 	env->drawAll();
 	if(dInfo.isStarted && !is_building && !(wBigCard && wBigCard->isVisible())) {
 		DrawMiniControlAccents();
@@ -2960,6 +2962,69 @@ void Game::DrawDuelPanelsBack() {
 		auto rc = btnCancelOrFinish->getAbsolutePosition();
 		irr::s32 rad = std::max<irr::s32>(3, L.btnRad - 1);
 		ZoneDrawRoundedFill(driver, rc, rad, irr::video::SColor(232, 20, 28, 42));
+	}
+}
+
+void Game::DrawHintMsg() {
+	if(!stHintMsg || !stHintMsg->isVisible())
+		return;
+	const wchar_t* txt = stHintMsg->getText();
+	if(!txt || !txt[0])
+		return;
+
+	const float uiScale = std::min(xScale, yScale);
+	auto* font = guiFont;
+	const irr::s32 padX = std::max<irr::s32>(12, static_cast<irr::s32>(16.0f * uiScale + 0.5f));
+	const irr::s32 fontH = font ? static_cast<irr::s32>(font->getDimension(L"选择").Height)
+		: std::max<irr::s32>(14, static_cast<irr::s32>(15.0f * uiScale + 0.5f));
+	const irr::s32 txtW = font ? static_cast<irr::s32>(font->getDimension(txt).Width) : 0;
+	const irr::s32 accentH = std::max<irr::s32>(2, static_cast<irr::s32>(2.5f * uiScale + 0.5f));
+
+	const irr::s32 fixedW = static_cast<irr::s32>(270.0f * uiScale + 0.5f);
+	const irr::s32 maxW = std::max<irr::s32>(fixedW, static_cast<irr::s32>(620.0f * xScale + 0.5f));
+	const irr::s32 boxW = std::min<irr::s32>(maxW, std::max<irr::s32>(fixedW, txtW + padX * 2));
+	const irr::s32 boxH = std::max<irr::s32>(
+		static_cast<irr::s32>(30.0f * uiScale + 0.5f),
+		fontH + accentH + std::max<irr::s32>(10, static_cast<irr::s32>(12.0f * uiScale + 0.5f)));
+
+	const irr::s32 cx = static_cast<irr::s32>(660.0f * xScale + 0.5f);
+	const irr::s32 top = static_cast<irr::s32>(60.0f * yScale + 0.5f);
+	const irr::core::recti box(cx - boxW / 2, top, cx - boxW / 2 + boxW, top + boxH);
+	const irr::s32 rad = std::min<irr::s32>(12, std::max<irr::s32>(7, static_cast<irr::s32>(9.0f * uiScale + 0.5f)));
+
+	// 柔和向下落影 + 外圈淡琥珀微光
+	ZoneDrawSoftShadow(driver, box, rad);
+	const irr::core::recti halo(
+		box.UpperLeftCorner.X - 1, box.UpperLeftCorner.Y - 1,
+		box.LowerRightCorner.X + 1, box.LowerRightCorner.Y + 1);
+	ZoneDrawRoundedBorder(driver, halo, rad + 1, irr::video::SColor(56, 245, 196, 81));
+
+	// 深海军蓝玻璃底板
+	ZoneDrawRoundedFill(driver, box, rad, irr::video::SColor(242, 16, 25, 43));
+
+	// 顶部琥珀金强调光条（方案 B 结构 + 方案 A 琥珀金配色）
+	const irr::s32 accentInset = std::max<irr::s32>(6, rad);
+	if(box.getWidth() > accentInset * 2 + 8) {
+		const irr::core::recti topBar(
+			box.UpperLeftCorner.X + accentInset,
+			box.UpperLeftCorner.Y + 1,
+			box.LowerRightCorner.X - accentInset,
+			box.UpperLeftCorner.Y + 1 + accentH);
+		ZoneDrawRoundedFill(driver, topBar, std::max<irr::s32>(1, accentH / 2),
+			irr::video::SColor(245, 245, 196, 81), nullptr, false, true);
+	}
+
+	// 琥珀金圆角细描边
+	ZoneDrawRoundedBorder(driver, box, rad, irr::video::SColor(220, 245, 196, 81));
+
+	// 居中暖白提示文案
+	if(font) {
+		const irr::core::recti textRc(
+			box.UpperLeftCorner.X + padX,
+			box.UpperLeftCorner.Y + accentH + 1,
+			box.LowerRightCorner.X - padX,
+			box.LowerRightCorner.Y);
+		font->drawUstring(txt, textRc, irr::video::SColor(255, 254, 249, 236), true, true, &textRc);
 	}
 }
 

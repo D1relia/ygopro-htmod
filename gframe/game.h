@@ -358,6 +358,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	bool HandleDuelCardInfoEvent(const irr::SEvent& event);
 	bool HandleZoneSummaryEvent(const irr::SEvent& event);
 	void DrawDuelPanelsBack();
+	void DrawHintMsg();
 	void DrawZoneSummary();
 	void DrawZoneRevealDrawer();
 	void DrawMiniControlAccents();
