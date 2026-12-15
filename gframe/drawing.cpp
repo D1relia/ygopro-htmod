@@ -2587,6 +2587,75 @@ void ZoneDrawRoundedBorder(irr::video::IVideoDriver* driver, const irr::core::re
 	batch.flush(driver);
 }
 
+void ZoneDrawSoftShadow(irr::video::IVideoDriver* driver, const irr::core::recti& r, irr::s32 rad,
+	const irr::core::recti* clip = nullptr) {
+	for(irr::s32 i = 4; i >= 1; --i) {
+		irr::core::recti sr(
+			r.UpperLeftCorner.X - i,
+			r.UpperLeftCorner.Y - i + 3,
+			r.LowerRightCorner.X + i,
+			r.LowerRightCorner.Y + i + 3);
+		const irr::u32 alpha = static_cast<irr::u32>(40 - i * 7);
+		ZoneDrawRoundedFill(driver, sr, rad + i, irr::video::SColor(alpha, 2, 6, 16), clip);
+	}
+}
+
+void ZoneDrawCloseCross(irr::video::IVideoDriver* driver, const irr::core::recti& r,
+	irr::video::SColor col, const irr::core::recti* clip = nullptr) {
+	if(col.getAlpha() == 0 || r.getWidth() < 4 || r.getHeight() < 4)
+		return;
+	irr::core::recti bounds = ZoneResolveClipBounds(driver, clip);
+	if(!bounds.isValid() || bounds.getWidth() <= 0 || bounds.getHeight() <= 0 || !r.isRectCollided(bounds))
+		return;
+	const float cx = 0.5f * static_cast<float>(r.UpperLeftCorner.X + r.LowerRightCorner.X);
+	const float cy = 0.5f * static_cast<float>(r.UpperLeftCorner.Y + r.LowerRightCorner.Y);
+	const float boxSz = static_cast<float>(std::min(r.getWidth(), r.getHeight()));
+	const float arm = std::max(3.5f, boxSz * 0.23f);
+	const float halfThick = std::max(0.85f, boxSz * 0.038f);
+	const float halfDiag = arm * 1.41421356f;
+	const float invSqrt2 = 0.70710678f;
+	const float pad = arm + halfThick + 1.5f;
+	const irr::s32 xMin = std::max<irr::s32>(bounds.UpperLeftCorner.X, static_cast<irr::s32>(floorf(cx - pad)));
+	const irr::s32 xMax = std::min<irr::s32>(bounds.LowerRightCorner.X - 1, static_cast<irr::s32>(ceilf(cx + pad)));
+	const irr::s32 yMin = std::max<irr::s32>(bounds.UpperLeftCorner.Y, static_cast<irr::s32>(floorf(cy - pad)));
+	const irr::s32 yMax = std::min<irr::s32>(bounds.LowerRightCorner.Y - 1, static_cast<irr::s32>(ceilf(cy + pad)));
+	if(xMin > xMax || yMin > yMax)
+		return;
+	auto& batch = GetZoneQuadBatch();
+	batch.clear();
+	for(irr::s32 py = yMin; py <= yMax; ++py) {
+		const float dy = static_cast<float>(py) + 0.5f - cy;
+		for(irr::s32 px = xMin; px <= xMax; ++px) {
+			const float dx = static_cast<float>(px) + 0.5f - cx;
+			float t1 = (dx + dy) * invSqrt2;
+			if(t1 < -halfDiag) t1 = -halfDiag;
+			else if(t1 > halfDiag) t1 = halfDiag;
+			const float ux1 = dx - t1 * invSqrt2;
+			const float uy1 = dy - t1 * invSqrt2;
+			const float d1 = sqrtf(ux1 * ux1 + uy1 * uy1);
+
+			float t2 = (dx - dy) * invSqrt2;
+			if(t2 < -halfDiag) t2 = -halfDiag;
+			else if(t2 > halfDiag) t2 = halfDiag;
+			const float ux2 = dx - t2 * invSqrt2;
+			const float uy2 = dy + t2 * invSqrt2;
+			const float d2 = sqrtf(ux2 * ux2 + uy2 * uy2);
+
+			const float dist = std::min(d1, d2);
+			const float cov = halfThick + 0.5f - dist;
+			if(cov <= 0.02f)
+				continue;
+			const float clamped = (cov >= 1.0f) ? 1.0f : cov;
+			const irr::u32 aa = static_cast<irr::u32>(col.getAlpha() * clamped + 0.5f);
+			if(aa == 0)
+				continue;
+			batch.addRect(driver, px, py, px + 1, py + 1,
+				irr::video::SColor(aa, col.getRed(), col.getGreen(), col.getBlue()), bounds);
+		}
+	}
+	batch.flush(driver);
+}
+
 void ZoneDrawHeaderIcon(irr::video::IVideoDriver* driver, const irr::core::recti& box, int kind, irr::video::SColor col) {
 	irr::s32 rad = std::max<irr::s32>(4, box.getWidth() / 4);
 	ZoneDrawRoundedFill(driver, box, rad, irr::video::SColor(232, 28, 42, 68));
@@ -2696,7 +2765,7 @@ void Game::DrawSetcodeDrawer() {
 		: irr::video::SColor(255, 226, 232, 240);
 	drawRoundedFill(closeRect, ctrlRad, closeBg);
 	drawRoundedBorder(closeRect, ctrlRad, closeBorder);
-	guiFont->drawUstring(L"\u00d7", closeRect, closeFg, true, true, &closeRect);
+	ZoneDrawCloseCross(driver, closeRect, closeFg);
 
 	// 顶栏标题 + 总数
 	wchar_t titleBuf[256];
@@ -3353,14 +3422,8 @@ void Game::DrawZoneRevealDrawer() {
 		closeHover ? irr::video::SColor(225, 112, 34, 54) : irr::video::SColor(180, 28, 40, 62));
 	ZoneDrawRoundedBorder(driver, drCloseRc, std::max<irr::s32>(4, L.btnRad - 2),
 		closeHover ? irr::video::SColor(240, 244, 114, 132) : irr::video::SColor(145, 82, 104, 140));
-	irr::s32 ccx = (drCloseRc.UpperLeftCorner.X + drCloseRc.LowerRightCorner.X) / 2;
-	irr::s32 ccy = (drCloseRc.UpperLeftCorner.Y + drCloseRc.LowerRightCorner.Y) / 2;
-	irr::s32 cr = std::max<irr::s32>(3, drCloseSz / 4);
 	irr::video::SColor xCol = closeHover ? irr::video::SColor(255, 255, 236, 241) : irr::video::SColor(230, 198, 210, 226);
-	driver->draw2DLine(irr::core::position2di(ccx - cr, ccy - cr), irr::core::position2di(ccx + cr, ccy + cr), xCol);
-	driver->draw2DLine(irr::core::position2di(ccx - cr + 1, ccy - cr), irr::core::position2di(ccx + cr, ccy + cr - 1), xCol);
-	driver->draw2DLine(irr::core::position2di(ccx - cr, ccy + cr), irr::core::position2di(ccx + cr, ccy - cr), xCol);
-	driver->draw2DLine(irr::core::position2di(ccx - cr + 1, ccy + cr), irr::core::position2di(ccx + cr, ccy - cr + 1), xCol);
+	ZoneDrawCloseCross(driver, drCloseRc, xCol);
 
 	driver->draw2DRectangle(irr::video::SColor(68, 86, 112, 148),
 		irr::core::recti(dr.UpperLeftCorner.X + drPad, dr.UpperLeftCorner.Y + drHdrH,
@@ -3560,9 +3623,7 @@ void Game::DrawCardGrid() {
 		const irr::core::recti& wr = L.winRect;
 		if(wr.getWidth() < 8 || wr.getHeight() < 8)
 			continue;
-		irr::core::recti shadowRc(wr.UpperLeftCorner.X - 2, wr.UpperLeftCorner.Y - 2,
-			wr.LowerRightCorner.X + 2, wr.LowerRightCorner.Y + 2);
-		ZoneDrawRoundedFill(driver, shadowRc, L.panelRad + 2, irr::video::SColor(125, 4, 8, 16));
+		ZoneDrawSoftShadow(driver, wr, L.panelRad);
 		ZoneDrawRoundedFill(driver, wr, L.panelRad, irr::video::SColor(246, 15, 22, 36));
 
 		irr::video::SColor frameBorder = irr::video::SColor(188, 92, 116, 154);
@@ -3628,14 +3689,8 @@ void Game::DrawCardGrid() {
 				closeHover ? irr::video::SColor(230, 124, 36, 58) : irr::video::SColor(180, 28, 40, 62));
 			ZoneDrawRoundedBorder(driver, L.closeBtnRect, cRad,
 				closeHover ? irr::video::SColor(245, 244, 114, 132) : irr::video::SColor(145, 82, 104, 140));
-			const irr::s32 ccx = (L.closeBtnRect.UpperLeftCorner.X + L.closeBtnRect.LowerRightCorner.X) / 2;
-			const irr::s32 ccy = (L.closeBtnRect.UpperLeftCorner.Y + L.closeBtnRect.LowerRightCorner.Y) / 2;
-			const irr::s32 cr = std::max<irr::s32>(3, L.closeBtnRect.getWidth() / 4);
 			const irr::video::SColor xCol = closeHover ? irr::video::SColor(255, 255, 236, 241) : irr::video::SColor(230, 198, 210, 226);
-			driver->draw2DLine(irr::core::position2di(ccx - cr, ccy - cr), irr::core::position2di(ccx + cr, ccy + cr), xCol);
-			driver->draw2DLine(irr::core::position2di(ccx - cr + 1, ccy - cr), irr::core::position2di(ccx + cr, ccy + cr - 1), xCol);
-			driver->draw2DLine(irr::core::position2di(ccx - cr, ccy + cr), irr::core::position2di(ccx + cr, ccy - cr), xCol);
-			driver->draw2DLine(irr::core::position2di(ccx - cr + 1, ccy + cr), irr::core::position2di(ccx + cr, ccy - cr + 1), xCol);
+			ZoneDrawCloseCross(driver, L.closeBtnRect, xCol);
 			titleRight = L.closeBtnRect.UpperLeftCorner.X - std::max<irr::s32>(6, L.gapX);
 		} else if(isInteractiveSelect) {
 			wchar_t progBuf[64] = L"";
@@ -4041,9 +4096,7 @@ void Game::DrawHandSelect() {
 	const irr::video::SColor frameBorder(195, 56, 160, 224);
 
 	// 外阴影 + 主体圆角底板
-	irr::core::recti shadowRc(wr.UpperLeftCorner.X - 2, wr.UpperLeftCorner.Y - 2,
-		wr.LowerRightCorner.X + 2, wr.LowerRightCorner.Y + 2);
-	ZoneDrawRoundedFill(driver, shadowRc, L.panelRad + 2, irr::video::SColor(125, 4, 8, 16));
+	ZoneDrawSoftShadow(driver, wr, L.panelRad);
 	ZoneDrawRoundedFill(driver, wr, L.panelRad, irr::video::SColor(246, 15, 22, 36));
 
 	bool fading = false;
