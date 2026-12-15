@@ -336,9 +336,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	irr::s32 zone_reveal_drawer_scroll{ 0 };
 	int zone_reveal_drawer_hover{ -1 }; // -1=无, -2=关闭按钮, >=0=倒序行索引
 	irr::core::dimension2du zone_layout_size{ 0, 0 };
-	irr::gui::CGUITTFont* zoneHdrFont{ nullptr };
 	irr::gui::CGUITTFont* zoneMiniFont{ nullptr };
-	irr::gui::CGUITTFont* zoneTagFont{ nullptr };
 	std::vector<ZoneRevealedCard> zone_revealed_cards;
 	std::vector<ZonePendingHandSource> zone_pending_hand_sources;
 

@@ -3297,25 +3297,13 @@ void Game::OnResize() {
 	ResizeChatInputWindow();
 	ResizeCmdMenu();
 
-	irr::u32 hdrFontSize = scaledGuiSize;
 	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(scaledGuiSize * 0.80f + 0.5f));
-	irr::u32 tagFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(scaledGuiSize * 0.80f + 0.5f));
-	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
-	irr::gui::CGUITTFont* oldZoneTag = zoneTagFont;
-	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, hdrFontSize))
-		zoneHdrFont = f;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, miniFontSize))
 		zoneMiniFont = f;
-	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, tagFontSize))
-		zoneTagFont = f;
 	LayoutMiniControlBar();
-	if(oldZoneHdr && oldZoneHdr != zoneHdrFont)
-		oldZoneHdr->drop();
 	if(oldZoneMini && oldZoneMini != zoneMiniFont)
 		oldZoneMini->drop();
-	if(oldZoneTag && oldZoneTag != zoneTagFont)
-		oldZoneTag->drop();
 
 	btnBigCardOriginalSize->setRelativePosition(Resize(205, 100, 295, 135));
 	btnBigCardZoomIn->setRelativePosition(Resize(205, 140, 295, 175));
@@ -4223,8 +4211,7 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	irr::s32 drRight = std::max<irr::s32>(drLeft + 140, static_cast<irr::s32>(486.0f * xScale + 0.5f));
 	L.revealDrawer = irr::core::recti(drLeft, L.infoBody.UpperLeftCorner.Y, drRight, L.infoBody.LowerRightCorner.Y);
 
-	auto* hf = zoneHdrFont ? zoneHdrFont : guiFont;
-	auto* mf = zoneMiniFont ? zoneMiniFont : guiFont;
+	auto* hf = guiFont;
 
 	// 页签栏最右：全局 [我方 | 对手] 切换胶囊
 	irr::s32 oppTextW = hf ? static_cast<irr::s32>(hf->getDimension(L"对手").Width) : pxX(54);
@@ -4414,7 +4401,7 @@ void Game::LayoutMiniControlBar() {
 		if(!btn)
 			return;
 		btn->setRelativePosition(rc);
-		btn->setOverrideFont(fontOverride ? fontOverride : (zoneMiniFont ? zoneMiniFont : zoneHdrFont));
+		btn->setOverrideFont(fontOverride ? fontOverride : (zoneMiniFont ? zoneMiniFont : guiFont));
 		if(text)
 			btn->setText(text);
 	};
@@ -4428,7 +4415,7 @@ void Game::LayoutMiniControlBar() {
 		irr::s32 gap = std::max<irr::s32>(3, pxY(8));
 		irr::s32 top = wp.UpperLeftCorner.Y + m1.LowerRightCorner.Y + gap;
 		irr::s32 btnW = m1.getWidth();
-		auto* cfFont = zoneHdrFont ? zoneHdrFont : guiFont;
+		auto* cfFont = guiFont;
 		if(cfFont) {
 			irr::s32 wCancel = static_cast<irr::s32>(cfFont->getDimension(dataManager.GetSysString(1295)).Width);
 			irr::s32 wFinish = static_cast<irr::s32>(cfFont->getDimension(dataManager.GetSysString(1296)).Width);
@@ -4451,7 +4438,7 @@ void Game::LayoutMiniControlBar() {
 		}
 		cancelRc = irr::core::recti(left, top, right, top + m1.getHeight());
 	}
-	setBtn(btnCancelOrFinish, cancelRc, nullptr, zoneHdrFont);
+	setBtn(btnCancelOrFinish, cancelRc, nullptr, guiFont);
 	setBtn(btnSpectatorSwap, topRight);
 
 	irr::s32 r2T = r1B + rowGap;
@@ -5109,9 +5096,9 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	const irr::s32 availW = std::max<irr::s32>(320, fieldRight - fieldLeft);
 	const irr::s32 availH = std::max<irr::s32>(240, fieldBot - fieldTop);
 
-	auto* hdrFont = zoneHdrFont ? zoneHdrFont : guiFont;
+	auto* hdrFont = guiFont;
 	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
-	auto* tagFont = zoneTagFont ? zoneTagFont : miniFont;
+	auto* tagFont = miniFont;
 	const irr::s32 hdrTxtH = hdrFont ? static_cast<irr::s32>(hdrFont->getDimension(L"墓地").Height) : static_cast<irr::s32>(16.0f * uiScale + 0.5f);
 	const irr::s32 tagTxtH = tagFont ? static_cast<irr::s32>(tagFont->getDimension(L"墓地[18]").Height) : static_cast<irr::s32>(12.0f * uiScale + 0.5f);
 
@@ -5121,7 +5108,7 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	L.gapY = std::max<irr::s32>(6, static_cast<irr::s32>(9.0f * uiScale + 0.5f));
 	L.sbW = std::max<irr::s32>(6, static_cast<irr::s32>(7.0f * uiScale + 0.5f));
 	const irr::s32 sbGap = std::max<irr::s32>(6, static_cast<irr::s32>(8.0f * uiScale + 0.5f));
-	L.panelRad = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	L.panelRad = std::min<irr::s32>(12, std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f)));
 	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(36.0f * uiScale + 0.5f), hdrTxtH + L.padY + 6);
 	L.footerH = std::max<irr::s32>(static_cast<irr::s32>(38.0f * uiScale + 0.5f), hdrTxtH + L.padY + 10);
 	L.labelH = std::max<irr::s32>(static_cast<irr::s32>(17.0f * uiScale + 0.5f), tagTxtH + 4);
