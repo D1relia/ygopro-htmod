@@ -252,15 +252,17 @@ jobs:
 
   build-macos:
     needs: [prepare, prepare-static-dependencies]
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            cross_intel: false
+            os: macos-15-intel
+            premake_flag: --mac-arm
           - arch: x86_64
-            cross_intel: true
+            os: macos-15-intel
+            premake_flag: --mac-intel
 
     steps:
       - name: Checkout repository
@@ -281,6 +283,7 @@ jobs:
           path: .
 
       - name: Install NASM
+        if: matrix.arch == 'x86_64'
         run: brew install nasm
 
       - name: Download premake
@@ -338,7 +341,7 @@ jobs:
 
       - name: Generate Makefiles (static link)
         run: |
-          ./premake5 gmake ${{ matrix.cross_intel == true && '--mac-intel' || '' }} --build-all
+          ./premake5 gmake ${{ matrix.premake_flag }} --build-all
 
       - name: Build YGOPro (${{ matrix.arch }} static)
         run: |
@@ -414,7 +417,7 @@ jobs:
 
   package-macos:
     needs: [build-macos, build-python-tools]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
