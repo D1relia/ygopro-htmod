@@ -3218,10 +3218,9 @@ void Game::OnResize() {
 	ResizeChatInputWindow();
 	ResizeCmdMenu();
 
-	float zoneScale = std::max(1u, window_size.Width) / 2560.0f;
-	irr::u32 hdrFontSize = std::max<irr::u32>(14, static_cast<irr::u32>(31.0f * zoneScale + 0.5f));
-	irr::u32 miniFontSize = std::max<irr::u32>(11, static_cast<irr::u32>(23.0f * zoneScale + 0.5f));
-	irr::u32 tagFontSize = std::max<irr::u32>(11, static_cast<irr::u32>(24.0f * zoneScale + 0.5f));
+	irr::u32 hdrFontSize = scaledGuiSize;
+	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(scaledGuiSize * 0.80f + 0.5f));
+	irr::u32 tagFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(scaledGuiSize * 0.80f + 0.5f));
 	irr::gui::CGUITTFont* oldZoneHdr = zoneHdrFont;
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	irr::gui::CGUITTFont* oldZoneTag = zoneTagFont;
@@ -4067,8 +4066,8 @@ Game::ZoneSummaryLayout Game::GetZoneSummaryLayout() const {
 	L.iconSize = std::max<irr::s32>(18, pxS(34));
 	L.hoverLift = std::max<irr::s32>(2, pxS(5));
 
-	// 顶部迷你操作条
-	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(806), pxY(125));
+	// 顶部迷你操作条（右侧收紧至 pxX(784)，避免与我方 LP 血条区 X=320*xScale=pxX(800) 重叠）
+	L.ctrlFull = irr::core::recti(pxX(456), pxY(13), pxX(784), pxY(125));
 	irr::s32 cPadX = std::max<irr::s32>(5, pxX(10));
 	irr::s32 cPadY = std::max<irr::s32>(4, pxY(8));
 	irr::s32 cRowGap = std::max<irr::s32>(3, pxY(6));
