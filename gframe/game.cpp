@@ -2479,7 +2479,9 @@ void Game::SaveConfig() {
 	std::fprintf(fp, "locale = %s\n", linebuf);
 	std::fclose(fp);
 }
-void Game::ShowCardInfo(int code, bool resize) {
+void Game::ShowCardInfo(int code, bool resize, bool force) {
+	if(cardinfo_locked && !resize && !force)
+		return;
 	if(showingcode == code && !resize)
 		return;
 	wchar_t formatBuffer[256];
@@ -2509,10 +2511,13 @@ void Game::ShowCardInfo(int code, bool resize) {
 		: std::max<irr::s32>(10, stName->getRelativePosition().UpperLeftCorner.X);
 	irr::s32 padTop = docked ? std::max<irr::s32>(5, static_cast<irr::s32>(9 * sy + 0.5f))
 		: stName->getRelativePosition().UpperLeftCorner.Y;
-	if(docked) {
-		irr::s32 nameH = std::max<irr::s32>(22, fontH + 8);
-		stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, infoW - padX, padTop + nameH));
-	}
+	irr::s32 nameH = docked
+		? std::max<irr::s32>(22, fontH + 8)
+		: std::max<irr::s32>(26, stName->getRelativePosition().getHeight());
+	irr::s32 pinW = std::max<irr::s32>(24, nameH);
+	irr::s32 pinGap = 4;
+	irr::s32 nameRight = std::max<irr::s32>(padX + 24, infoW - padX - pinW - pinGap);
+	stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, nameRight, padTop + nameH));
 	{
 		const auto& nameRc = stName->getRelativePosition();
 		irr::s32 curNameH = nameRc.getHeight();
@@ -2678,7 +2683,14 @@ void Game::ShowCardInfo(int code, bool resize) {
 		scrCardText->setLargeStep(std::max<irr::s32>(2, visLines - 1));
 	}
 }
-void Game::ClearCardInfo(int player) {
+void Game::ClearCardInfo(int player, bool force) {
+	if(cardinfo_locked && !force)
+		return;
+	if(force) {
+		cardinfo_locked = false;
+		cardinfo_locked_code = 0;
+		cardinfo_pin_hovered = false;
+	}
 	imgCard->setImage(imageManager.tCover[player]);
 	showingcode = 0;
 	stName->setText(L"");
@@ -2692,6 +2704,146 @@ void Game::ClearCardInfo(int player) {
 	formatted_card_text_index.clear();
 	card_text_search_links.clear();
 	scrCardText->setVisible(false);
+}
+void Game::LockCardInfo(int code) {
+	if(code <= 0)
+		return;
+	cardinfo_locked = true;
+	cardinfo_locked_code = code;
+	ShowCardInfo(code, false, true);
+}
+void Game::ToggleCardInfoLock(int code) {
+	if(code <= 0)
+		return;
+	if(cardinfo_locked && cardinfo_locked_code == code) {
+		UnlockCardInfo(false);
+		return;
+	}
+	LockCardInfo(code);
+}
+void Game::UnlockCardInfo(bool refreshHovered) {
+	if(!cardinfo_locked)
+		return;
+	cardinfo_locked = false;
+	cardinfo_locked_code = 0;
+	if(refreshHovered) {
+		if(is_building) {
+			if(deckBuilder.hovered_code > 0)
+				ShowCardInfo(deckBuilder.hovered_code);
+		} else if(dInfo.isStarted) {
+			if(dField.hovered_card && dField.hovered_card->code)
+				ShowCardInfo(dField.hovered_card->code);
+		}
+	}
+}
+bool Game::IsCardInfoVisible() const {
+	if(!stName || !stText)
+		return false;
+	if(wBigCard && wBigCard->isVisible())
+		return false;
+	if(dInfo.isStarted && !is_building) {
+		if(duel_cardinfo_docked)
+			return wDuelCardInfo && wDuelCardInfo->isVisible();
+		return wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0;
+	}
+	if(is_building) {
+		return wInfos && wInfos->isVisible() && wInfos->getActiveTab() == 0;
+	}
+	return false;
+}
+bool Game::ScrollCardInfoText(float wheelDelta) {
+	if(wheelDelta == 0.0f || !IsCardInfoVisible() || !stText || !showingtext
+		|| !scrCardText || !scrCardText->isVisible() || scrCardText->getMax() <= 0)
+		return false;
+	irr::s32 curPos = scrCardText->getPos();
+	irr::s32 maxPos = scrCardText->getMax();
+	irr::s32 delta = (wheelDelta > 0.0f) ? -2 : 2;
+	irr::s32 nextPos = std::max<irr::s32>(0, std::min<irr::s32>(maxPos, curPos + delta));
+	if(nextPos != curPos) {
+		scrCardText->setPos(nextPos);
+		const auto& tsize = stText->getRelativePosition();
+		SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), guiFont, showingtext, static_cast<irr::u32>(nextPos));
+	}
+	return true;
+}
+irr::core::recti Game::GetCardInfoPinRect() const {
+	if(!IsCardInfoVisible() || showingcode <= 0 || !stName)
+		return irr::core::recti(0, 0, 0, 0);
+	const irr::core::recti nameAbs = stName->getAbsolutePosition();
+	const irr::s32 h = nameAbs.getHeight();
+	if(h <= 0 || nameAbs.getWidth() <= 0)
+		return irr::core::recti(0, 0, 0, 0);
+	const irr::s32 pinW = std::max<irr::s32>(24, h);
+	const irr::s32 pinGap = 4;
+	irr::s32 left = nameAbs.LowerRightCorner.X + pinGap;
+	irr::s32 right = left + pinW;
+	irr::core::recti hostAbs(0, 0, 0, 0);
+	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible())
+		hostAbs = wDuelCardInfo->getAbsolutePosition();
+	else if(wInfos && wInfos->isVisible())
+		hostAbs = wInfos->getAbsolutePosition();
+	if(hostAbs.getWidth() > 0 && right > hostAbs.LowerRightCorner.X - 4) {
+		right = hostAbs.LowerRightCorner.X - 4;
+		left = std::max<irr::s32>(nameAbs.LowerRightCorner.X + 2, right - pinW);
+	}
+	if(right <= left)
+		return irr::core::recti(0, 0, 0, 0);
+	return irr::core::recti(left, nameAbs.UpperLeftCorner.Y, right, nameAbs.LowerRightCorner.Y);
+}
+bool Game::HandleCardInfoPinAndKeyEvent(const irr::SEvent& event) {
+	if(event.EventType == irr::EET_KEY_INPUT_EVENT && event.KeyInput.Key == irr::KEY_ESCAPE) {
+		if(!HasFocus(irr::gui::EGUIET_EDIT_BOX)) {
+			if(event.KeyInput.PressedDown) {
+				if(cardinfo_locked) {
+					UnlockCardInfo(true);
+					cardinfo_esc_consumed = true;
+					soundManager.PlaySoundEffect(SOUND_BUTTON);
+					return true;
+				}
+			} else if(cardinfo_esc_consumed) {
+				cardinfo_esc_consumed = false;
+				return true;
+			}
+		}
+		return false;
+	}
+	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
+		return false;
+	if(!IsCardInfoVisible() || showingcode <= 0) {
+		cardinfo_pin_hovered = false;
+		return false;
+	}
+	const auto ev = event.MouseInput.Event;
+	if(ev != irr::EMIE_MOUSE_MOVED
+		&& ev != irr::EMIE_LMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_LMOUSE_LEFT_UP)
+		return false;
+	irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+	auto hitVisible = [&](irr::gui::IGUIElement* el) {
+		return el && el->isVisible() && el->getAbsolutePosition().isPointInside(mousepos);
+	};
+	bool blocked = hitVisible(dField.panel) || hitVisible(wCardSelect) || hitVisible(wCardDisplay)
+		|| hitVisible(wCmdMenu) || hitVisible(wSurrender) || hitVisible(wOptions)
+		|| hitVisible(wMessage) || hitVisible(wQuery) || hitVisible(wACMessage)
+		|| hitVisible(wCategories) || hitVisible(wLinkMarks) || hitVisible(wDeckManage)
+		|| hitVisible(wDMQuery) || hitVisible(wDeckCode);
+	const irr::core::recti pinRc = GetCardInfoPinRect();
+	const bool inPin = !blocked && pinRc.getWidth() > 0 && pinRc.getHeight() > 0 && pinRc.isPointInside(mousepos);
+	if(ev == irr::EMIE_MOUSE_MOVED) {
+		cardinfo_pin_hovered = inPin;
+		return false;
+	}
+	if(inPin) {
+		if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+			soundManager.PlaySoundEffect(SOUND_BUTTON);
+			if(cardinfo_locked)
+				UnlockCardInfo(true);
+			else
+				LockCardInfo(showingcode);
+		}
+		return true;
+	}
+	return false;
 }
 void Game::AddLog(const wchar_t* msg, int param) {
 	logParam.push_back(param);
@@ -2829,7 +2981,7 @@ void Game::initUtils() {
 }
 void Game::ClearTextures() {
 	matManager.mCard.setTexture(0, 0);
-	ClearCardInfo(0);
+	ClearCardInfo(0, true);
 	btnPSAU->setImage(nullptr);
 	btnPSDU->setImage(nullptr);
 	for(int i=0; i<=4; ++i) {
@@ -3325,7 +3477,7 @@ void Game::OnResize() {
 	if(showingcode)
 		ShowCardInfo(showingcode, true);
 	else
-		ClearCardInfo();
+		ClearCardInfo(0, true);
 	btnClearLog->setRelativePosition(Resize(160, 300, 260, 325));
 
 	wPhase->setRelativePosition(Resize(493, 287, 829, 311));
@@ -4158,7 +4310,10 @@ bool Game::HandleSetcodeDrawerEvent(const irr::SEvent& event) {
 					if(idx >= 0 && idx < static_cast<irr::s32>(setcode_drawer_cards.size())) {
 						uint32_t code = setcode_drawer_cards[idx];
 						setcode_drawer_selected = code;
-						ShowCardInfo(code);
+						if(cardinfo_locked)
+							LockCardInfo(static_cast<int>(code));
+						else
+							ShowCardInfo(static_cast<int>(code));
 						soundManager.PlaySoundEffect(SOUND_BUTTON);
 					}
 					return true;
@@ -4766,18 +4921,7 @@ bool Game::HandleDuelCardInfoEvent(const irr::SEvent& event) {
 			|| hitVisible(wCmdMenu) || hitVisible(wSurrender) || hitVisible(wOptions)
 			|| hitVisible(wMessage) || hitVisible(wQuery) || hitVisible(wACMessage))
 			return false;
-		if(event.MouseInput.Wheel != 0.0f && stText && showingtext
-			&& scrCardText && scrCardText->isVisible() && scrCardText->getMax() > 0) {
-			irr::s32 curPos = scrCardText->getPos();
-			irr::s32 maxPos = scrCardText->getMax();
-			irr::s32 delta = (event.MouseInput.Wheel > 0.0f) ? -2 : 2;
-			irr::s32 nextPos = std::max<irr::s32>(0, std::min<irr::s32>(maxPos, curPos + delta));
-			if(nextPos != curPos) {
-				scrCardText->setPos(nextPos);
-				const auto& tsize = stText->getRelativePosition();
-				SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), guiFont, showingtext, static_cast<irr::u32>(nextPos));
-			}
-		}
+		ScrollCardInfoText(event.MouseInput.Wheel);
 		return true;
 	}
 	return false;
@@ -4801,6 +4945,7 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 	if(ev != irr::EMIE_MOUSE_MOVED
 		&& ev != irr::EMIE_LMOUSE_PRESSED_DOWN
 		&& ev != irr::EMIE_LMOUSE_LEFT_UP
+		&& ev != irr::EMIE_MMOUSE_LEFT_UP
 		&& ev != irr::EMIE_RMOUSE_PRESSED_DOWN
 		&& ev != irr::EMIE_RMOUSE_LEFT_UP
 		&& ev != irr::EMIE_MOUSE_WHEEL)
@@ -4824,9 +4969,12 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 	auto previewCard = [&](uint32_t code, bool clicked) {
 		if(!code)
 			return;
-		if(clicked)
+		if(clicked) {
 			soundManager.PlaySoundEffect(SOUND_BUTTON);
-		ShowCardInfo(static_cast<int>(code));
+			ToggleCardInfoLock(static_cast<int>(code));
+		} else {
+			ShowCardInfo(static_cast<int>(code));
+		}
 	};
 
 	ZoneSummaryLayout L = GetZoneSummaryLayout();
@@ -4985,13 +5133,20 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 
 	// 第 1 行：已展示（回放/观战中不启用；纯只读历史）
 	if(L.reveal.panel.isPointInside(mousepos)) {
+		if(ev == irr::EMIE_MOUSE_WHEEL) {
+			ScrollCardInfoText(event.MouseInput.Wheel);
+			return true;
+		}
 		if(stTip && stTip->isVisible())
 			stTip->setVisible(false);
 		zone_hover_panel = 0;
 		zone_hover_slot = -1;
 		zone_hover_part = 0;
-		if(isViewer)
+		if(isViewer) {
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && cardinfo_locked)
+				UnlockCardInfo(false);
 			return true;
+		}
 
 		int total = static_cast<int>(zone_revealed_cards.size());
 		if(total > 0 && L.reveal.countBadge.isPointInside(mousepos)) {
@@ -5006,9 +5161,11 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		bool hasOverflow = total > maxSlots;
 		int shown = hasOverflow ? (maxSlots - 1) : total;
 		int slotCount = hasOverflow ? maxSlots : shown;
+		bool hitSlot = false;
 		for(int i = slotCount - 1; i >= 0; --i) {
 			if(!L.reveal.GetSlotRect(i).isPointInside(mousepos))
 				continue;
+			hitSlot = true;
 			if(hasOverflow && i == maxSlots - 1) {
 				zone_hover_slot = i;
 				zone_hover_part = 1;
@@ -5029,6 +5186,8 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 			}
 			break;
 		}
+		if(!hitSlot && ev == irr::EMIE_LMOUSE_PRESSED_DOWN && cardinfo_locked)
+			UnlockCardInfo(false);
 		return true;
 	}
 
@@ -5036,6 +5195,10 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 	auto handlePile = [&](int panelIdx, const ZonePanelMetrics& m, int location) -> bool {
 		if(!m.panel.isPointInside(mousepos))
 			return false;
+		if(ev == irr::EMIE_MOUSE_WHEEL) {
+			ScrollCardInfoText(event.MouseInput.Wheel);
+			return true;
+		}
 		if(stTip && stTip->isVisible())
 			stTip->setVisible(false);
 		zone_hover_panel = panelIdx;
@@ -5050,8 +5213,11 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 			}
 			return true;
 		}
-		if(location == LOCATION_GRAVE && dField.cant_check_grave && !isViewer)
+		if(location == LOCATION_GRAVE && dField.cant_check_grave && !isViewer) {
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && cardinfo_locked)
+				UnlockCardInfo(false);
 			return true;
+		}
 
 		std::vector<ClientCard*> faceupExtra;
 		const std::vector<ClientCard*>* vecPtr = nullptr;
@@ -5069,9 +5235,11 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		bool hasOverflow = total > maxSlots;
 		int shown = hasOverflow ? (maxSlots - 1) : total;
 		int slotCount = hasOverflow ? maxSlots : shown;
+		bool hitSlot = false;
 		for(int i = slotCount - 1; i >= 0; --i) {
 			if(!m.GetSlotRect(i).isPointInside(mousepos))
 				continue;
+			hitSlot = true;
 			if(hasOverflow && i == maxSlots - 1) {
 				zone_hover_slot = i;
 				zone_hover_part = 1;
@@ -5090,10 +5258,14 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 						previewCard(card->code, false);
 					else if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN)
 						previewCard(card->code, true);
+				} else if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && cardinfo_locked) {
+					UnlockCardInfo(false);
 				}
 			}
 			break;
 		}
+		if(!hitSlot && ev == irr::EMIE_LMOUSE_PRESSED_DOWN && cardinfo_locked)
+			UnlockCardInfo(false);
 		return true;
 	};
 
@@ -5375,6 +5547,7 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 		&& ev != irr::EMIE_LMOUSE_DOUBLE_CLICK
 		&& ev != irr::EMIE_LMOUSE_TRIPLE_CLICK
 		&& ev != irr::EMIE_LMOUSE_LEFT_UP
+		&& ev != irr::EMIE_MMOUSE_LEFT_UP
 		&& ev != irr::EMIE_RMOUSE_PRESSED_DOWN
 		&& ev != irr::EMIE_RMOUSE_LEFT_UP
 		&& ev != irr::EMIE_MOUSE_WHEEL)
@@ -5634,6 +5807,14 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 				}
 			}
 			st.hoverItem = hitIdx;
+			const int cardCode = mcard
+				? (mcard->code ? mcard->code : ((which == 0 && dField.select_continuous && mcard->chain_code) ? mcard->chain_code : 0))
+				: 0;
+			if(ev == irr::EMIE_MMOUSE_LEFT_UP && cardCode > 0) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				ToggleCardInfoLock(cardCode);
+				return true;
+			}
 			if((ev == irr::EMIE_LMOUSE_PRESSED_DOWN || ev == irr::EMIE_LMOUSE_DOUBLE_CLICK) && mcard) {
 				auto isCardConfirmableNow = [&]() -> bool {
 					if(dInfo.curMsg == MSG_SELECT_CARD)
@@ -5674,10 +5855,13 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 				}
 
 				soundManager.PlaySoundEffect(SOUND_BUTTON);
-				if(mcard->code)
-					ShowCardInfo(mcard->code);
-				else if(which == 0 && dField.select_continuous && mcard->chain_code)
-					ShowCardInfo(mcard->chain_code);
+				if(isInteractiveSelect) {
+					if(cardCode > 0)
+						ShowCardInfo(cardCode);
+				} else {
+					if(cardCode > 0)
+						ToggleCardInfoLock(cardCode);
+				}
 				if(isInteractiveSelect) {
 					const bool useConfirm = gameConf.confirm_card_select;
 					const irr::u32 nowMs = (device && device->getTimer()) ? device->getTimer()->getRealTime() : 0;
@@ -5707,6 +5891,8 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 			}
 		} else {
 			clearHover(which);
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && cardinfo_locked)
+				UnlockCardInfo(false);
 		}
 		return true;
 	}

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdlib>
 #include "client_card.h"
 #include "client_field.h"
 #include "network.h"
@@ -16,6 +17,8 @@ namespace ygo {
 
 bool ClientField::OnEvent(const irr::SEvent& event) {
 	if(mainGame->HandleHandSelectEvent(event))
+		return true;
+	if(mainGame->HandleCardInfoPinAndKeyEvent(event))
 		return true;
 	if(mainGame->HandleCardGridEvent(event))
 		return true;
@@ -846,13 +849,25 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 	case irr::EET_MOUSE_INPUT_EVENT: {
 		switch(event.MouseInput.Event) {
 		case irr::EMIE_LMOUSE_LEFT_UP: {
-			if(!mainGame->dInfo.isStarted)
+			if(!mainGame->dInfo.isStarted) {
+				lmouse_down_valid = false;
 				break;
+			}
 			hovered_location = 0;
 			irr::core::vector2di pos = mainGame->ResizeReverse(event.MouseInput.X, event.MouseInput.Y);
 			irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
 			irr::s32 x = pos.X;
 			irr::s32 y = pos.Y;
+			bool is_clean_click = false;
+			if(lmouse_down_valid) {
+				irr::s32 dx = std::abs(mousepos.X - lmouse_down_x);
+				irr::s32 dy = std::abs(mousepos.Y - lmouse_down_y);
+				irr::u32 nowMs = (mainGame->device && mainGame->device->getTimer()) ? mainGame->device->getTimer()->getRealTime() : 0;
+				irr::u32 elapsed = (nowMs >= lmouse_down_time) ? (nowMs - lmouse_down_time) : 0;
+				if(dx <= 6 && dy <= 6 && (mainGame->gameConf.control_mode != 1 || elapsed <= 250))
+					is_clean_click = true;
+			}
+			lmouse_down_valid = false;
 			if(x < 300)
 				break;
 			if(mainGame->gameConf.control_mode == 1) {
@@ -867,6 +882,8 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 				break;
 			if(mainGame->btnM2->isVisible() && mainGame->btnM2->getAbsolutePosition().isPointInside(mousepos))
 				break;
+			if(mainGame->btnEP->isVisible() && mainGame->btnEP->getAbsolutePosition().isPointInside(mousepos))
+				break;
 			if(mainGame->btnCancelOrFinish && mainGame->btnCancelOrFinish->isVisible() && mainGame->btnCancelOrFinish->getAbsolutePosition().isPointInside(mousepos))
 				break;
 			if(panel && panel->isVisible())
@@ -875,6 +892,17 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			if(hovered_location & 0xe)
 				clicked_card = GetCard(hovered_controler, hovered_location, hovered_sequence);
 			else clicked_card = 0;
+			bool handled_game_action = false;
+			auto tryToggleCardLock = [&]() {
+				if(!is_clean_click || handled_game_action)
+					return;
+				if(clicked_card && clicked_card->code) {
+					soundManager.PlaySoundEffect(SOUND_BUTTON);
+					mainGame->ToggleCardInfoLock(clicked_card->code);
+				} else if(mainGame->cardinfo_locked) {
+					mainGame->UnlockCardInfo(false);
+				}
+			};
 			wchar_t formatBuffer[2048];
 			if(mainGame->dInfo.isReplay) {
 				if(mainGame->wCardSelect->isVisible())
@@ -922,8 +950,11 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					break;
 				}
 				}
-				if(selectable_cards.size())
+				if(selectable_cards.size()) {
+					handled_game_action = true;
 					ShowSelectCard(true);
+				}
+				tryToggleCardLock();
 				break;
 			}
 			if(mainGame->dInfo.player_type == 7) {
@@ -964,8 +995,11 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					break;
 				}
 				}
-				if(selectable_cards.size())
+				if(selectable_cards.size()) {
+					handled_game_action = true;
 					ShowSelectCard(true);
+				}
+				tryToggleCardLock();
 				break;
 			}
 			command_controler = hovered_controler;
@@ -979,6 +1013,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					if(!clicked_card || clicked_card->overlayed.size() == 0)
 						break;
 					ShowMenu(COMMAND_LIST, x, y);
+					handled_game_action = true;
 					break;
 				}
 				case LOCATION_GRAVE: {
@@ -987,18 +1022,21 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					if(cant_check_grave)
 						break;
 					ShowMenu(COMMAND_LIST, x, y);
+					handled_game_action = true;
 					break;
 				}
 				case LOCATION_REMOVED: {
 					if(remove[hovered_controler].size() == 0)
 						break;
 					ShowMenu(COMMAND_LIST, x, y);
+					handled_game_action = true;
 					break;
 				}
 				case LOCATION_EXTRA: {
 					if(extra[hovered_controler].size() == 0)
 						break;
 					ShowMenu(COMMAND_LIST, x, y);
+					handled_game_action = true;
 					break;
 				}
 				}
@@ -1017,7 +1055,10 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					if(mainGame->dInfo.isSingleMode)
 						command_flag |= COMMAND_LIST;
 					list_command = 1;
-					ShowMenu(command_flag, x, y);
+					if(command_flag) {
+						ShowMenu(command_flag, x, y);
+						handled_game_action = true;
+					}
 					break;
 				}
 				case LOCATION_HAND:
@@ -1029,7 +1070,10 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					if(clicked_card->overlayed.size())
 						command_flag |= COMMAND_LIST;
 					list_command = 0;
-					ShowMenu(command_flag, x, y);
+					if(command_flag) {
+						ShowMenu(command_flag, x, y);
+						handled_game_action = true;
+					}
 					break;
 				}
 				case LOCATION_GRAVE: {
@@ -1043,6 +1087,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					command_flag |= COMMAND_LIST;
 					list_command = 1;
 					ShowMenu(command_flag, x, y);
+					handled_game_action = true;
 					break;
 				}
 				case LOCATION_REMOVED: {
@@ -1054,6 +1099,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					command_flag |= COMMAND_LIST;
 					list_command = 1;
 					ShowMenu(command_flag, x, y);
+					handled_game_action = true;
 					break;
 				}
 				case LOCATION_EXTRA: {
@@ -1065,6 +1111,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					command_flag |= COMMAND_LIST;
 					list_command = 1;
 					ShowMenu(command_flag, x, y);
+					handled_game_action = true;
 					break;
 				}
 				case POSITION_HINT: {
@@ -1074,6 +1121,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					command_flag |= COMMAND_OPERATION;
 					list_command = 1;
 					ShowMenu(command_flag, x, y);
+					handled_game_action = true;
 					break;
 				}
 				}
@@ -1085,6 +1133,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					break;
 				unsigned int flag = 0x1U << (hovered_sequence + (hovered_controler << 4) + ((hovered_location == LOCATION_MZONE) ? 0 : 8));
 				if (flag & selectable_field) {
+					handled_game_action = true;
 					if (flag & selected_field) {
 						selected_field &= ~flag;
 						select_min++;
@@ -1143,6 +1192,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case MSG_SELECT_CARD: {
 				if(!(hovered_location & 0xe) || !clicked_card || !clicked_card->is_selectable)
 					break;
+				handled_game_action = true;
 				if(clicked_card->is_selected) {
 					clicked_card->is_selected = false;
 					int i = 0;
@@ -1177,6 +1227,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case MSG_SELECT_TRIBUTE: {
 				if (!(hovered_location & 0xe) || !clicked_card || !clicked_card->is_selectable)
 					break;
+				handled_game_action = true;
 				if(clicked_card->is_selected) {
 					auto it = std::find(selected_cards.begin(), selected_cards.end(), clicked_card);
 					selected_cards.erase(it);
@@ -1204,6 +1255,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case MSG_SELECT_UNSELECT_CARD: {
 				if (!(hovered_location & 0xe) || !clicked_card || !clicked_card->is_selectable)
 					break;
+				handled_game_action = true;
 				if (clicked_card->is_selected) {
 					clicked_card->is_selected = false;
 				} else {
@@ -1220,6 +1272,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case MSG_SELECT_COUNTER: {
 				if (!clicked_card || !clicked_card->is_selectable)
 					break;
+				handled_game_action = true;
 				clicked_card->opParam--;
 				if ((clicked_card->opParam & 0xffff) == 0)
 					clicked_card->is_selectable = false;
@@ -1241,6 +1294,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case MSG_SELECT_SUM: {
 				if (!clicked_card || !clicked_card->is_selectable)
 					break;
+				handled_game_action = true;
 				if (clicked_card->is_selected) {
 					auto it = std::find(selected_cards.begin(), selected_cards.end(), clicked_card);
 					selected_cards.erase(it);
@@ -1250,6 +1304,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 				break;
 			}
 			}
+			tryToggleCardLock();
 			break;
 		}
 		case irr::EMIE_RMOUSE_LEFT_UP: {
@@ -1489,11 +1544,62 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			break;
 		}
 		case irr::EMIE_MOUSE_WHEEL: {
+			if(!mainGame->dInfo.isStarted || event.MouseInput.Wheel == 0.0f)
+				break;
+			irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+			auto hitVisible = [&](irr::gui::IGUIElement* el) {
+				return el && el->isVisible() && el->getAbsolutePosition().isPointInside(mousepos);
+			};
+			if(hitVisible(panel) || hitVisible(mainGame->wCardSelect) || hitVisible(mainGame->wCardDisplay)
+				|| hitVisible(mainGame->wCmdMenu) || hitVisible(mainGame->wSurrender) || hitVisible(mainGame->wOptions)
+				|| hitVisible(mainGame->wMessage) || hitVisible(mainGame->wQuery) || hitVisible(mainGame->wACMessage)
+				|| hitVisible(mainGame->wBigCard))
+				break;
+			if(hitVisible(mainGame->wInfos)) {
+				if(mainGame->duel_cardinfo_docked || mainGame->wInfos->getActiveTab() != 0)
+					break;
+			}
+			if(mainGame->ScrollCardInfoText(event.MouseInput.Wheel))
+				return true;
+			break;
+		}
+		case irr::EMIE_MMOUSE_LEFT_UP: {
+			if(!mainGame->dInfo.isStarted)
+				break;
+			irr::core::vector2di pos = mainGame->ResizeReverse(event.MouseInput.X, event.MouseInput.Y);
+			irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+			if(pos.X < 300)
+				break;
+			if(panel && panel->isVisible())
+				break;
+			auto hitVisible = [&](irr::gui::IGUIElement* el) {
+				return el && el->isVisible() && el->getAbsolutePosition().isPointInside(mousepos);
+			};
+			if(hitVisible(mainGame->wCardSelect) || hitVisible(mainGame->wCardDisplay)
+				|| hitVisible(mainGame->wSurrender) || hitVisible(mainGame->wOptions)
+				|| hitVisible(mainGame->wMessage) || hitVisible(mainGame->wQuery)
+				|| hitVisible(mainGame->wACMessage) || hitVisible(mainGame->wBigCard))
+				break;
+			hovered_location = 0;
+			GetHoverField(pos.X, pos.Y);
+			ClientCard* mcard = (hovered_location & 0xe)
+				? GetCard(hovered_controler, hovered_location, hovered_sequence)
+				: nullptr;
+			if(mcard && mcard->code) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				mainGame->ToggleCardInfoLock(mcard->code);
+			} else if(mainGame->cardinfo_locked) {
+				mainGame->UnlockCardInfo(false);
+			}
 			break;
 		}
 		case irr::EMIE_LMOUSE_PRESSED_DOWN: {
 			if(!mainGame->dInfo.isStarted)
 				break;
+			lmouse_down_valid = true;
+			lmouse_down_x = event.MouseInput.X;
+			lmouse_down_y = event.MouseInput.Y;
+			lmouse_down_time = (mainGame->device && mainGame->device->getTimer()) ? mainGame->device->getTimer()->getRealTime() : 0;
 			if(mainGame->gameConf.control_mode == 1 && event.MouseInput.X > 300 * mainGame->xScale) {
 				mainGame->always_chain = event.MouseInput.isLeftPressed();
 				mainGame->ignore_chain = false;
@@ -1841,7 +1947,10 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 			case LISTBOX_LOG: {
 				int sel = mainGame->lstLog->getSelected();
 				if(sel >= 0 && (int)mainGame->logParam.size() > sel && mainGame->logParam[sel] > 0) {
-					mainGame->ShowCardInfo(mainGame->logParam[sel]);
+					if(mainGame->cardinfo_locked)
+						mainGame->LockCardInfo(mainGame->logParam[sel]);
+					else
+						mainGame->ShowCardInfo(mainGame->logParam[sel]);
 				}
 				return true;
 				break;

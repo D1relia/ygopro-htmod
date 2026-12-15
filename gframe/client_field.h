@@ -159,6 +159,10 @@ public:
 	ClientCard* highlighting_card{ nullptr };
 	ClientCard* menu_card{ nullptr };
 	int list_command{ 0 };
+	bool lmouse_down_valid{ false };
+	irr::u32 lmouse_down_time{ 0 };
+	irr::s32 lmouse_down_x{ 0 };
+	irr::s32 lmouse_down_y{ 0 };
 
 	bool OnEvent(const irr::SEvent& event) override;
 	bool OnCommonEvent(const irr::SEvent& event);

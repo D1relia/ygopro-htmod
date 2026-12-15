@@ -68,6 +68,8 @@ void ClientField::Clear() {
 	cant_check_grave = false;
 	tag_surrender = false;
 	tag_teammate_surrender = false;
+	lmouse_down_valid = false;
+	mainGame->UnlockCardInfo(false);
 	RefreshCardCountDisplay();
 }
 void ClientField::Initial(int player, int deckc, int extrac, int sidec) {

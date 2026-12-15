@@ -223,7 +223,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 						break;
 					start_turn = std::wcstol(mainGame->ebRepStartTurn->getText(), nullptr, 10);
 				}
-				mainGame->ClearCardInfo();
+				mainGame->ClearCardInfo(0, true);
 				mainGame->wCardImg->setVisible(true);
 				mainGame->wInfos->setVisible(true);
 				mainGame->wReplay->setVisible(true);

@@ -92,6 +92,9 @@ public:
 	bool is_starting_dragging{};
 	int dragx{};
 	int dragy{};
+	bool lmouse_down_on_root{};
+	int lmouse_down_code{};
+	irr::core::vector2di lmouse_down_pos{};
 	int bigcard_code{};
 	float bigcard_zoom{};
 	size_t pre_mainc{};

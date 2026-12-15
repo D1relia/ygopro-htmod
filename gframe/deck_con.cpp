@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include "config.h"
 #include "deck_con.h"
 #include "data_manager.h"
@@ -67,7 +68,7 @@ DeckBuilder::DeckBuilder() {
 void DeckBuilder::Initialize() {
 	mainGame->is_building = true;
 	mainGame->is_siding = false;
-	mainGame->ClearCardInfo();
+	mainGame->ClearCardInfo(0, true);
 	mainGame->wInfos->setVisible(true);
 	mainGame->wCardImg->setVisible(true);
 	mainGame->wDeckEdit->setVisible(true);
@@ -94,6 +95,8 @@ void DeckBuilder::Initialize() {
 	is_lastcard = 0;
 	is_draging = false;
 	is_starting_dragging = false;
+	lmouse_down_on_root = false;
+	lmouse_down_code = 0;
 	prev_deck = mainGame->cbDBDecks->getSelected();
 	prev_category = mainGame->cbDBCategory->getSelected();
 	RefreshReadonly(prev_category);
@@ -105,7 +108,9 @@ void DeckBuilder::Initialize() {
 }
 void DeckBuilder::Terminate() {
 	mainGame->is_building = false;
-	mainGame->ClearCardInfo();
+	mainGame->ClearCardInfo(0, true);
+	lmouse_down_on_root = false;
+	lmouse_down_code = 0;
 	mainGame->wDeckEdit->setVisible(false);
 	mainGame->wCategories->setVisible(false);
 	mainGame->wFilter->setVisible(false);
@@ -138,6 +143,8 @@ void DeckBuilder::Terminate() {
 		mainGame->device->closeDevice();
 }
 bool DeckBuilder::OnEvent(const irr::SEvent& event) {
+	if(mainGame->HandleCardInfoPinAndKeyEvent(event))
+		return true;
 	if(mainGame->dField.OnCommonEvent(event))
 		return false;
 	auto& _datas = dataManager.GetDataTable();
@@ -742,7 +749,7 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 					mainGame->env->addMessageBox(L"", dataManager.GetSysString(1410));
 					break;
 				}
-				mainGame->ClearCardInfo();
+				mainGame->ClearCardInfo(0, true);
 				DuelClient::SendUpdateDeck(deckManager.current_deck);
 				break;
 			}
@@ -1100,11 +1107,16 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 	case irr::EET_MOUSE_INPUT_EVENT: {
 		switch(event.MouseInput.Event) {
 		case irr::EMIE_LMOUSE_PRESSED_DOWN: {
+			lmouse_down_on_root = false;
+			lmouse_down_code = 0;
 			irr::gui::IGUIElement* root = mainGame->env->getRootGUIElement();
 			if(root->getElementFromPoint(mouse_pos) != root)
 				break;
 			if(havePopupWindow())
 				break;
+			lmouse_down_on_root = true;
+			lmouse_down_code = hovered_code;
+			lmouse_down_pos = mouse_pos;
 			if(hovered_pos == 0 || hovered_seq == -1)
 				break;
 			click_pos = hovered_pos;
@@ -1129,6 +1141,11 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 		}
 		case irr::EMIE_LMOUSE_LEFT_UP: {
 			is_starting_dragging = false;
+			const bool was_down_on_root = lmouse_down_on_root;
+			const int down_code = lmouse_down_code;
+			const irr::core::vector2di down_pos = lmouse_down_pos;
+			lmouse_down_on_root = false;
+			lmouse_down_code = 0;
 			irr::gui::IGUIElement* root = mainGame->env->getRootGUIElement();
 			std::wstring search_text;
 			if(!is_draging && !mainGame->is_siding && mainGame->GetCardTextSearchTextAt(mouse_pos, search_text)) {
@@ -1142,8 +1159,23 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				ShowBigCard(mainGame->showingcode, 1);
 				break;
 			}
-			if(!is_draging)
+			if(!is_draging) {
+				if(was_down_on_root && !havePopupWindow()
+					&& !(mainGame->wBigCard && mainGame->wBigCard->isVisible())
+					&& root->getElementFromPoint(mouse_pos) == root) {
+					irr::s32 dx = std::abs(mouse_pos.X - down_pos.X);
+					irr::s32 dy = std::abs(mouse_pos.Y - down_pos.Y);
+					if(dx <= 6 && dy <= 6) {
+						if(down_code > 0 && hovered_code == down_code) {
+							soundManager.PlaySoundEffect(SOUND_BUTTON);
+							mainGame->ToggleCardInfoLock(hovered_code);
+						} else if(hovered_code == 0 && mainGame->cardinfo_locked) {
+							mainGame->UnlockCardInfo(false);
+						}
+					}
+				}
 				break;
+			}
 			soundManager.PlaySoundEffect(SOUND_CARD_DROP);
 			bool pushed = false;
 			if(hovered_pos == 1)
@@ -1276,15 +1308,17 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 		}
 		case irr::EMIE_MOUSE_MOVED: {
 			if(is_starting_dragging) {
-				is_draging = true;
-				soundManager.PlaySoundEffect(SOUND_CARD_PICK);
-				if(hovered_pos == 1)
-					pop_main(hovered_seq);
-				else if(hovered_pos == 2)
-					pop_extra(hovered_seq);
-				else if(hovered_pos == 3)
-					pop_side(hovered_seq);
-				is_starting_dragging = false;
+				if(std::abs(event.MouseInput.X - dragx) > 4 || std::abs(event.MouseInput.Y - dragy) > 4) {
+					is_draging = true;
+					soundManager.PlaySoundEffect(SOUND_CARD_PICK);
+					if(hovered_pos == 1)
+						pop_main(hovered_seq);
+					else if(hovered_pos == 2)
+						pop_extra(hovered_seq);
+					else if(hovered_pos == 3)
+						pop_side(hovered_seq);
+					is_starting_dragging = false;
+				}
 			}
 			mouse_pos.set(event.MouseInput.X, event.MouseInput.Y);
 			GetHoveredCard();
@@ -1299,11 +1333,31 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				ZoomBigCard(mouse_pos.X, mouse_pos.Y);
 				break;
 			}
+			if(havePopupWindow())
+				break;
+			auto hitVisible = [&](irr::gui::IGUIElement* el) {
+				return el && el->isVisible() && el->getAbsolutePosition().isPointInside(mouse_pos);
+			};
+			// 鼠标停在卡片信息框（信息页）或卡图上时，直接滚轮滚动卡文
+			if((hitVisible(mainGame->wInfos) && mainGame->wInfos->getActiveTab() == 0)
+				|| hitVisible(mainGame->wCardImg)) {
+				if(mainGame->ScrollCardInfoText(event.MouseInput.Wheel))
+					return true;
+				break;
+			}
+			if(root->getElementFromPoint(mouse_pos) != root)
+				break;
+			// 鼠标在中间卡组区（非右侧搜索结果栏）时，悬停卡片或已锁定卡片优先原地滚卡文
+			const bool inSearchArea = (hovered_pos == 4)
+				|| (mouse_pos.X >= static_cast<irr::s32>(800.0f * mainGame->xScale));
+			if(!inSearchArea && ((hovered_pos >= 1 && hovered_pos <= 3 && hovered_code > 0) || mainGame->cardinfo_locked)) {
+				if(mainGame->ScrollCardInfoText(event.MouseInput.Wheel))
+					return true;
+				break;
+			}
 			if(!mainGame->scrFilter->isVisible())
 				break;
 			if(mainGame->env->hasFocus(mainGame->scrFilter))
-				break;
-			if(root->getElementFromPoint(mouse_pos) != root)
 				break;
 			if(event.MouseInput.Wheel < 0) {
 				if(mainGame->scrFilter->getPos() < mainGame->scrFilter->getMax())

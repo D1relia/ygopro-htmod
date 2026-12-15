@@ -105,7 +105,7 @@ void SingleMode::SinglePlayThread() {
 	}
 	mainGame->gMutex.lock();
 	mainGame->HideElement(mainGame->wSinglePlay);
-	mainGame->ClearCardInfo();
+	mainGame->ClearCardInfo(0, true);
 	mainGame->wCardImg->setVisible(true);
 	mainGame->wInfos->setVisible(true);
 	mainGame->btnLeaveGame->setVisible(true);
