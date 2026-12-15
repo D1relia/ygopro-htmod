@@ -8,6 +8,12 @@ permissions: {}
 
 on:
   workflow_dispatch:
+    inputs:
+      build_arm64_tools:
+        description: 'Also build native arm64 Python updaters (may queue on macOS arm64 runners)'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   prepare:
@@ -359,16 +365,7 @@ jobs:
           if-no-files-found: error
 
   build-python-tools:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            os: macos-latest
-          - arch: x86_64
-            os: macos-15-intel
-
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
@@ -381,7 +378,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build SC_Updater & Pics_Updater (${{ matrix.arch }})
+      - name: Build SC_Updater & Pics_Updater (x86_64)
         run: |
           python -m pip install --upgrade pip pyinstaller requests pillow certifi
           mkdir -p dist-tools
@@ -408,15 +405,65 @@ jobs:
           ls -la dist-tools/
           file dist-tools/* || true
 
-      - name: Upload Python tools (${{ matrix.arch }})
+      - name: Upload Python tools (x86_64)
         uses: actions/upload-artifact@v6
         with:
-          name: ygopro-macos-tools-${{ matrix.arch }}
+          name: ygopro-macos-tools-x86_64
+          path: dist-tools/
+          if-no-files-found: warn
+
+  build-python-tools-arm64:
+    if: ${{ inputs.build_arm64_tools == true }}
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build SC_Updater & Pics_Updater (arm64)
+        run: |
+          python -m pip install --upgrade pip pyinstaller requests pillow certifi
+          mkdir -p dist-tools
+
+          cat << 'PYHOOK' > rthook_ssl.py
+          import os
+          import certifi
+          os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+          PYHOOK
+          sed -i '' 's/^          //' rthook_ssl.py
+
+          if [ -f "installer/sc_updater.py" ]; then
+            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
+              --distpath dist-tools --name SC_Updater installer/sc_updater.py
+            codesign --force --sign - dist-tools/SC_Updater
+          fi
+
+          if [ -f "installer/pics_updater.py" ]; then
+            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
+              --distpath dist-tools --name Pics_Updater installer/pics_updater.py
+            codesign --force --sign - dist-tools/Pics_Updater
+          fi
+
+          ls -la dist-tools/
+          file dist-tools/* || true
+
+      - name: Upload Python tools (arm64)
+        uses: actions/upload-artifact@v6
+        with:
+          name: ygopro-macos-tools-arm64
           path: dist-tools/
           if-no-files-found: warn
 
   package-macos:
-    needs: [build-macos, build-python-tools]
+    needs: [build-macos, build-python-tools, build-python-tools-arm64]
+    if: ${{ always() && needs.build-macos.result == 'success' && needs.build-python-tools.result == 'success' }}
     runs-on: macos-15-intel
 
     steps:
