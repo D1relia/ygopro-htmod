@@ -108,26 +108,42 @@ bool DataManager::ReadDB(sqlite3* pDB) {
 	}
 	return true;
 }
-bool DataManager::LoadDB(const wchar_t* wfile) {
-	char file[256];
-	BufferIO::EncodeUTF8(wfile, file);
-	return LoadDB(file);
-}
-bool DataManager::LoadDB(const char* file) {
-	auto reader = IrrFileSystem->createAndOpenFile(file);
-	if (reader == nullptr) {
-		mysnprintf(errmsg, "File does not exist or failed to unzip: %s", file);
-		return false;
+bool DataManager::ReadTextOverlayDB(sqlite3* pDB) {
+	static const char SELECT_TEXT_OVERLAY_STMT[] = "SELECT id, name, desc FROM texts";
+	sqlite3_stmt* pStmt = nullptr;
+	if (sqlite3_prepare_v2(pDB, SELECT_TEXT_OVERLAY_STMT, -1, &pStmt, nullptr) != SQLITE_OK)
+		return Error(pDB, pStmt);
+	wchar_t strBuffer[4096];
+	for (int step = sqlite3_step(pStmt); step != SQLITE_DONE; step = sqlite3_step(pStmt)) {
+		if (step != SQLITE_ROW)
+			return Error(pDB, pStmt);
+		uint32_t code = static_cast<uint32_t>(sqlite3_column_int64(pStmt, 0));
+		if (_datas.find(code) == _datas.end())
+			continue;
+		auto& cs = _strings[code];
+		if (const char* text = (const char*)sqlite3_column_text(pStmt, 1)) {
+			if (text[0] != '\0') {
+				BufferIO::DecodeUTF8(text, strBuffer);
+				cs.name = strBuffer;
+			}
+		}
+		if (const char* text = (const char*)sqlite3_column_text(pStmt, 2)) {
+			if (text[0] != '\0') {
+				BufferIO::DecodeUTF8(text, strBuffer);
+				cs.text = strBuffer;
+			}
+		}
 	}
-	return LoadDB(reader);
+	sqlite3_finalize(pStmt);
+	return true;
 }
-bool DataManager::LoadDB(irr::io::IReadFile* reader) {
+static bool DeserializeAndReadDB(DataManager* dm, irr::io::IReadFile* reader, bool text_overlay) {
 	if (reader == nullptr)
 		return false;
 
 	sqlite3* db_handle = nullptr;
 	if (sqlite3_open(":memory:", &db_handle) != SQLITE_OK) {
-		Error(db_handle, nullptr);
+		dm->Error(db_handle, nullptr);
 		sqlite3_close(db_handle);
 		reader->drop();
 		return false;
@@ -136,7 +152,7 @@ bool DataManager::LoadDB(irr::io::IReadFile* reader) {
 	sqlite3_int64 sz = reader->getSize();
 	unsigned char* buffer = (unsigned char*)sqlite3_malloc64(sz);
 	if (!buffer) {
-		Error(db_handle, nullptr);
+		dm->Error(db_handle, nullptr);
 		sqlite3_close(db_handle);
 		reader->drop();
 		return false;
@@ -158,13 +174,40 @@ bool DataManager::LoadDB(irr::io::IReadFile* reader) {
 		SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY
 	);
 	if (rc != SQLITE_OK) {
-		Error(db_handle, nullptr);
+		dm->Error(db_handle, nullptr);
 		sqlite3_close(db_handle);
 		return false;
 	}
-	bool ret = ReadDB(db_handle);
+	bool ret = text_overlay ? dm->ReadTextOverlayDB(db_handle) : dm->ReadDB(db_handle);
 	sqlite3_close(db_handle);
 	return ret;
+}
+bool DataManager::LoadDB(const wchar_t* wfile) {
+	char file[256];
+	BufferIO::EncodeUTF8(wfile, file);
+	return LoadDB(file);
+}
+bool DataManager::LoadDB(const char* file) {
+	auto reader = IrrFileSystem->createAndOpenFile(file);
+	if (reader == nullptr) {
+		mysnprintf(errmsg, "File does not exist or failed to unzip: %s", file);
+		return false;
+	}
+	return LoadDB(reader);
+}
+bool DataManager::LoadDB(irr::io::IReadFile* reader) {
+	return DeserializeAndReadDB(this, reader, false);
+}
+bool DataManager::LoadTextOverlayDB(const char* file) {
+	auto reader = IrrFileSystem->createAndOpenFile(file);
+	if (reader == nullptr) {
+		mysnprintf(errmsg, "File does not exist or failed to unzip: %s", file);
+		return false;
+	}
+	return LoadTextOverlayDB(reader);
+}
+bool DataManager::LoadTextOverlayDB(irr::io::IReadFile* reader) {
+	return DeserializeAndReadDB(this, reader, true);
 }
 bool DataManager::LoadStrings(const char* file) {
 	FILE* fp = myfopen(file, "r");

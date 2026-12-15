@@ -1,8 +1,10 @@
 import io
 import json
+import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import urllib.request
 import zipfile
 from collections import defaultdict
@@ -11,6 +13,7 @@ from pathlib import Path
 # ================= 配置区域 =================
 YGOPRO_DIR = Path(".")
 SOURCE_CDB = YGOPRO_DIR / "cards.cdb"
+SPECIAL_CDB = YGOPRO_DIR / "specials" / "special.cdb"
 SOURCE_STRINGS = YGOPRO_DIR / "strings.conf"
 BACKUP_STRINGS = YGOPRO_DIR / "strings.conf.bak"
 EXTERNAL_SETNAME_FILE = YGOPRO_DIR / "setname.txt"
@@ -18,6 +21,9 @@ EXTERNAL_SETNAME_FILE = YGOPRO_DIR / "setname.txt"
 OUTPUT_DIR = YGOPRO_DIR / "expansions"
 OUTPUT_CDB = OUTPUT_DIR / "sc_official.cdb"
 OUTPUT_STRINGS = OUTPUT_DIR / "strings.conf"
+
+SKIP_EXPANSION_CDBS = {"sc_official.cdb", "zzz_sc_official.cdb"}
+SKIP_EXPANSION_ARCHIVES = {"jp_pics.ypk", "sc_pics.ypk", "cards.zip"}
 
 YGOCDB_ZIP_URL = "https://ygocdb.com/api/v0/cards.zip"
 
@@ -818,6 +824,7 @@ def update_single_cdb(
     cn_to_sc: dict[str, str],
     cn_to_md: dict[str, str],
     old_to_new_setname: dict[str, str],
+    display_name: str | None = None,
 ) -> tuple[int, int]:
     conn = sqlite3.connect(cdb_path)
     cursor = conn.cursor()
@@ -943,12 +950,115 @@ def update_single_cdb(
     cursor.execute("SELECT d.id, d.alias, t.name FROM datas d JOIN texts t ON d.id = t.id WHERE d.id = 41350417 OR d.alias = 41350417")
     verify_rows = cursor.fetchall()
     if verify_rows:
-        print(f"      [核验 {cdb_path.name}] 41350417 同组卡片当前译名:")
+        print(f"      [核验 {display_name or cdb_path.name}] 41350417 同组卡片当前译名:")
         for vid, valias, vname in verify_rows:
             print(f"        -> 卡密 {vid} (alias={valias}): {orig_id_to_name.get(vid)} ==> {vname}")
 
     conn.close()
     return name_changed_count, desc_changed_count
+
+
+def _get_table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    cursor = conn.execute(f"PRAGMA table_info({table})")
+    return [row[1] for row in cursor.fetchall()]
+
+
+def merge_cdb_into(target_conn: sqlite3.Connection, src_path: Path) -> int:
+    """将单个扩展 .cdb 中的 datas / texts 按同名列合并进目标数据库（不修改源文件）"""
+    src_conn = sqlite3.connect(src_path)
+    merged_count = 0
+    try:
+        for table in ("datas", "texts"):
+            target_cols = _get_table_columns(target_conn, table)
+            src_cols = _get_table_columns(src_conn, table)
+            if not target_cols or not src_cols:
+                continue
+            src_col_set = set(src_cols)
+            common_cols = [c for c in target_cols if c in src_col_set]
+            if "id" not in common_cols:
+                continue
+            col_list = ", ".join(f'"{c}"' for c in common_cols)
+            placeholders = ", ".join("?" for _ in common_cols)
+            rows = src_conn.execute(f"SELECT {col_list} FROM {table}").fetchall()
+            if rows:
+                target_conn.executemany(
+                    f"INSERT OR REPLACE INTO {table} ({col_list}) VALUES ({placeholders})",
+                    rows,
+                )
+                if table == "texts":
+                    merged_count = max(merged_count, len(rows))
+    finally:
+        src_conn.close()
+    return merged_count
+
+
+def merge_expansion_databases(target_cdb: Path) -> int:
+    """按与 YGOPro 相同的加载顺序只读合并 specials 与 expansions 下的 .cdb / .ypk / .zip"""
+    total_sources = 0
+    target_conn = sqlite3.connect(target_cdb)
+    try:
+        if SPECIAL_CDB.is_file():
+            try:
+                cnt = merge_cdb_into(target_conn, SPECIAL_CDB)
+                total_sources += 1
+                print(f"      已合并基础扩展库 specials/special.cdb（{cnt} 条文本记录）")
+            except (sqlite3.Error, OSError) as exc:
+                print(f"      [警告] 跳过 specials/special.cdb: {exc}")
+
+        if OUTPUT_DIR.is_dir():
+            entries = sorted(
+                (p for p in OUTPUT_DIR.iterdir() if p.is_file()),
+                key=lambda p: p.name.lower(),
+            )
+            with tempfile.TemporaryDirectory(prefix="htmod_sc_merge_") as tmp_dir:
+                tmp_root = Path(tmp_dir)
+                tmp_idx = 0
+                for entry in entries:
+                    lname = entry.name.lower()
+                    suffix = entry.suffix.lower()
+
+                    if suffix == ".cdb":
+                        if lname in SKIP_EXPANSION_CDBS:
+                            continue
+                        try:
+                            cnt = merge_cdb_into(target_conn, entry)
+                            total_sources += 1
+                            print(f"      已合并扩展数据库 {entry.name}（{cnt} 条文本记录）")
+                        except (sqlite3.Error, OSError) as exc:
+                            print(f"      [警告] 跳过扩展数据库 {entry.name}: {exc}")
+                    elif suffix in (".ypk", ".zip"):
+                        if lname in SKIP_EXPANSION_ARCHIVES:
+                            continue
+                        try:
+                            with zipfile.ZipFile(entry, "r") as zf:
+                                cdb_infos = [
+                                    info for info in zf.infolist()
+                                    if not info.is_dir() and info.filename.lower().endswith(".cdb")
+                                ]
+                                for info in cdb_infos:
+                                    raw = bytearray(zf.read(info.filename))
+                                    if len(raw) >= 20 and raw[18] == 0x02:
+                                        raw[18] = 0x01
+                                        raw[19] = 0x01
+                                    tmp_idx += 1
+                                    tmp_cdb = tmp_root / f"ext_{tmp_idx}.cdb"
+                                    tmp_cdb.write_bytes(raw)
+                                    try:
+                                        cnt = merge_cdb_into(target_conn, tmp_cdb)
+                                        total_sources += 1
+                                        print(
+                                            f"      已合并补丁包数据库 {entry.name}::{info.filename}（{cnt} 条文本记录）"
+                                        )
+                                    except (sqlite3.Error, OSError) as exc:
+                                        print(
+                                            f"      [警告] 跳过补丁包数据库 {entry.name}::{info.filename}: {exc}"
+                                        )
+                        except (zipfile.BadZipFile, OSError) as exc:
+                            print(f"      [警告] 跳过压缩包 {entry.name}: {exc}")
+        target_conn.commit()
+    finally:
+        target_conn.close()
+    return total_sources
 
 
 def convert_cdb(mapping_data: tuple) -> None:
@@ -960,22 +1070,32 @@ def convert_cdb(mapping_data: tuple) -> None:
     old_to_new_setname = prepare_strings_and_setmap()
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(SOURCE_CDB, OUTPUT_CDB)
+    tmp_output_cdb = OUTPUT_DIR / f"{OUTPUT_CDB.name}.tmp"
+    shutil.copy2(SOURCE_CDB, tmp_output_cdb)
 
-    print("[4/5] 正在按同名卡组三级优先级同步更新数据库 ...")
-    name_cnt, desc_cnt = update_single_cdb(
-        OUTPUT_CDB, id_to_sc, id_to_md, cn_to_sc, cn_to_md, old_to_new_setname
-    )
-
-    # 若 expansions 目录下还有其他独立 .cdb 扩展卡包，一并同步转换防止覆盖
-    for extra_cdb in OUTPUT_DIR.glob("*.cdb"):
-        if extra_cdb.resolve() != OUTPUT_CDB.resolve():
-            print(f"      检测到扩展包数据库 {extra_cdb.name}，正在同步转换 ...")
-            update_single_cdb(
-                extra_cdb, id_to_sc, id_to_md, cn_to_sc, cn_to_md, old_to_new_setname
-            )
+    try:
+        print("[4/5] 正在合并扩展库并按同名卡组三级优先级同步更新数据库 ...")
+        merged_sources = merge_expansion_databases(tmp_output_cdb)
+        name_cnt, desc_cnt = update_single_cdb(
+            tmp_output_cdb,
+            id_to_sc,
+            id_to_md,
+            cn_to_sc,
+            cn_to_md,
+            old_to_new_setname,
+            display_name=OUTPUT_CDB.name,
+        )
+        os.replace(tmp_output_cdb, OUTPUT_CDB)
+    except Exception:
+        if tmp_output_cdb.exists():
+            try:
+                tmp_output_cdb.unlink()
+            except OSError:
+                pass
+        raise
 
     print("[5/5] 全部转换完成！")
+    print(f"      - 已生成纯文本覆写库: {OUTPUT_CDB}（已合并 {merged_sources} 个扩展库，未改动萌卡原始补丁）")
     print(f"      - 更新卡片名称: {name_cnt} 张")
     print(f"      - 更新效果文本「卡名/字段」引用: {desc_cnt} 条")
 

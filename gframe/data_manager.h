@@ -79,9 +79,12 @@ class DataManager {
 public:
 	DataManager();
 	bool ReadDB(sqlite3* pDB);
+	bool ReadTextOverlayDB(sqlite3* pDB);
 	bool LoadDB(const wchar_t* wfile);
 	bool LoadDB(const char* file);
 	bool LoadDB(irr::io::IReadFile* reader);
+	bool LoadTextOverlayDB(const char* file);
+	bool LoadTextOverlayDB(irr::io::IReadFile* reader);
 	bool LoadStrings(const char* file);
 	bool LoadStrings(const wchar_t* file);
 	bool LoadStrings(irr::io::IReadFile* reader);

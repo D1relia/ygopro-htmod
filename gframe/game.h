@@ -360,7 +360,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	void DrawZoneSummary();
 	void DrawZoneRevealDrawer();
 	void DrawMiniControlAccents();
-	void LoadExpansions(const char* expansions_path);
+	void LoadExpansions(const char* expansions_path, std::vector<std::string>* deferred_text_dbs = nullptr, std::vector<std::string>* deferred_strings = nullptr);
 	void LoadExpansionsAll();
 	std::vector<std::wstring> GetExpansionsList(const wchar_t * suffix = nullptr);
 	std::vector<std::string> GetExpansionsListU(const char* suffix = nullptr);

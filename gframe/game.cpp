@@ -1659,9 +1659,20 @@ bool Game::GetCardTextSearchTextAt(const irr::core::vector2di& point, std::wstri
 	text = card_text_search_links[best_link].text;
 	return true;
 }
-void Game::LoadExpansions(const char* expansions_path) {
+static bool IsCaseInsensitiveEqual(const char* a, const char* b) {
+	const size_t len = std::strlen(b);
+	return std::strlen(a) == len && mystrncasecmp(a, b, len) == 0;
+}
+static bool IsTextOverlayDBName(const char* name) {
+	return IsCaseInsensitiveEqual(name, "sc_official.cdb") || IsCaseInsensitiveEqual(name, "zzz_sc_official.cdb");
+}
+void Game::LoadExpansions(const char* expansions_path, std::vector<std::string>* deferred_text_dbs, std::vector<std::string>* deferred_strings) {
 	bool lflist_changed = false;
 	bool server_list_changed = false;
+	std::vector<std::string> local_deferred_text_dbs;
+	std::vector<std::string> local_deferred_strings;
+	auto& text_dbs_out = deferred_text_dbs ? *deferred_text_dbs : local_deferred_text_dbs;
+	auto& strings_out = deferred_strings ? *deferred_strings : local_deferred_strings;
 
 	auto processArchive = [&](irr::io::IFileArchive* archiveObj) {
 		auto archive = archiveObj->getFileList();
@@ -1745,6 +1756,10 @@ void Game::LoadExpansions(const char* expansions_path) {
 			char fpath[1024];
 			mysnprintf(fpath, "%s/%s", expansions_path, name);
 			if (IsExtension(name, ".cdb")) {
+				if (IsTextOverlayDBName(name)) {
+					text_dbs_out.emplace_back(fpath);
+					return;
+				}
 				if (!dataManager.LoadDB(fpath)) {
 					std::string errmsg = "Warning: Failed to load DB file on disk (";
 					errmsg.append(fpath);
@@ -1761,6 +1776,8 @@ void Game::LoadExpansions(const char* expansions_path) {
 				} else if(!std::strcmp(name, "servers.conf")) {
 					dataManager.LoadServerList(fpath);
 					server_list_changed = true;
+				} else if(IsCaseInsensitiveEqual(name, "strings.conf")) {
+					strings_out.emplace_back(fpath);
 				} else {
 					dataManager.LoadStrings(fpath);
 				}
@@ -1778,6 +1795,23 @@ void Game::LoadExpansions(const char* expansions_path) {
 		});
 	}
 
+	if (!deferred_strings) {
+		for (const auto& fpath : local_deferred_strings) {
+			dataManager.LoadStrings(fpath.c_str());
+		}
+	}
+	if (!deferred_text_dbs) {
+		for (const auto& fpath : local_deferred_text_dbs) {
+			if (!dataManager.LoadTextOverlayDB(fpath.c_str())) {
+				std::string errmsg = "Warning: Failed to load text overlay DB file on disk (";
+				errmsg.append(fpath);
+				errmsg.append(")! ");
+				errmsg.append(dataManager.errmsg);
+				mainGame->ErrorLog(errmsg.c_str());
+			}
+		}
+	}
+
 	if(lflist_changed)
 		RefreshLFList();
 	if(server_list_changed)
@@ -1785,8 +1819,22 @@ void Game::LoadExpansions(const char* expansions_path) {
 }
 void Game::LoadExpansionsAll() {
 	auto list = GetExpansionsListU();
+	std::vector<std::string> deferred_text_dbs;
+	std::vector<std::string> deferred_strings;
 	for (const auto& exp : list) {
-		LoadExpansions(exp.c_str());
+		LoadExpansions(exp.c_str(), &deferred_text_dbs, &deferred_strings);
+	}
+	for (const auto& fpath : deferred_strings) {
+		dataManager.LoadStrings(fpath.c_str());
+	}
+	for (const auto& fpath : deferred_text_dbs) {
+		if (!dataManager.LoadTextOverlayDB(fpath.c_str())) {
+			std::string errmsg = "Warning: Failed to load text overlay DB file on disk (";
+			errmsg.append(fpath);
+			errmsg.append(")! ");
+			errmsg.append(dataManager.errmsg);
+			mainGame->ErrorLog(errmsg.c_str());
+		}
 	}
 }
 std::vector<std::wstring> Game::GetExpansionsList(const wchar_t* suffix) {
