@@ -1707,8 +1707,21 @@ void Game::DrawSpec() {
 		}
 		case 100: {
 			if(showcardp < 60) {
-				driver->draw2DImage(imageManager.tHand[(showcardcode >> 16) & 0x3], irr::core::vector2di((615 + 44.5) * xScale - 44.5, (showcarddif + 64) * yScale - 64), true);
-				driver->draw2DImage(imageManager.tHand[showcardcode & 0x3], irr::core::vector2di((615 + 44.5) * xScale - 44.5, (540 - showcarddif + 64) * yScale - 64), true);
+				const float uiScale = std::min(xScale, yScale);
+				auto drawHandTex = [&](irr::video::ITexture* tex, irr::f32 cx, irr::f32 cy) {
+					if(!tex)
+						return;
+					const auto sz = tex->getOriginalSize();
+					const irr::s32 w = static_cast<irr::s32>(89.0f * uiScale + 0.5f);
+					const irr::s32 h = static_cast<irr::s32>(128.0f * uiScale + 0.5f);
+					const irr::s32 x = static_cast<irr::s32>(cx - w * 0.5f + 0.5f);
+					const irr::s32 y = static_cast<irr::s32>(cy - h * 0.5f + 0.5f);
+					driver->draw2DImage(tex, irr::core::recti(x, y, x + w, y + h),
+						irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
+						nullptr, nullptr, true);
+				};
+				drawHandTex(imageManager.tHand[(showcardcode >> 16) & 0x3], (615.0f + 44.5f) * xScale, (showcarddif + 64.0f) * yScale);
+				drawHandTex(imageManager.tHand[showcardcode & 0x3], (615.0f + 44.5f) * xScale, (540.0f - showcarddif + 64.0f) * yScale);
 				float dy = -0.333333f * showcardp + 10;
 				showcardp++;
 				if(showcardp < 30)
