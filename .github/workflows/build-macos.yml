@@ -9,11 +9,15 @@ permissions: {}
 on:
   workflow_dispatch:
     inputs:
-      build_arm64_tools:
-        description: 'Also build native arm64 Python updaters (may queue on macOS arm64 runners)'
+      runner_os:
+        description: 'macOS runner pool to use'
         required: false
-        type: boolean
-        default: false
+        type: choice
+        default: 'macos-14'
+        options:
+          - 'macos-14'
+          - 'macos-15'
+          - 'macos-15-intel'
 
 jobs:
   prepare:
@@ -256,19 +260,9 @@ jobs:
             miniaudio/
             !miniaudio/external/opus/dnn/
 
-  build-macos:
+  build-and-package-macos:
     needs: [prepare, prepare-static-dependencies]
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            os: macos-15-intel
-            premake_flag: --mac-arm
-          - arch: x86_64
-            os: macos-15-intel
-            premake_flag: --mac-intel
+    runs-on: ${{ inputs.runner_os || 'macos-14' }}
 
     steps:
       - name: Checkout repository
@@ -289,7 +283,6 @@ jobs:
           path: .
 
       - name: Install NASM
-        if: matrix.arch == 'x86_64'
         run: brew install nasm
 
       - name: Download premake
@@ -345,43 +338,35 @@ jobs:
           cp -pr premake/* .
           cp -pr resource/* .
 
-      - name: Generate Makefiles (static link)
+      - name: Build YGOPro (arm64 static)
         run: |
-          ./premake5 gmake ${{ matrix.premake_flag }} --build-all
+          ./premake5 gmake --mac-arm --build-all
+          make -C build -j$(sysctl -n hw.ncpu) config=release
+          mkdir -p dist-arm64
+          cp bin/release/YGOPro dist-arm64/YGOPro
+          file dist-arm64/YGOPro
+          otool -L dist-arm64/YGOPro
 
-      - name: Build YGOPro (${{ matrix.arch }} static)
+      - name: Build YGOPro (x86_64 static)
         run: |
-          cd build
-          make -j$(sysctl -n hw.ncpu) config=release
-          cd ..
-          file bin/release/YGOPro
-          otool -L bin/release/YGOPro
-
-      - name: Upload single-arch binary
-        uses: actions/upload-artifact@v6
-        with:
-          name: ygopro-macos-${{ matrix.arch }}
-          path: bin/release/YGOPro
-          if-no-files-found: error
-
-  build-python-tools:
-    runs-on: macos-15-intel
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          submodules: false
+          rm -rf build obj bin
+          ./premake5 gmake --mac-intel --build-all
+          make -C build -j$(sysctl -n hw.ncpu) config=release
+          mkdir -p dist-x86_64
+          cp bin/release/YGOPro dist-x86_64/YGOPro
+          file dist-x86_64/YGOPro
+          otool -L dist-x86_64/YGOPro
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Build SC_Updater & Pics_Updater (x86_64)
+      - name: Build SC_Updater & Pics_Updater
         run: |
           python -m pip install --upgrade pip pyinstaller requests pillow certifi
-          mkdir -p dist-tools
+          HOST_ARCH="$(uname -m)"
+          mkdir -p "dist-tools-$HOST_ARCH"
 
           cat << 'PYHOOK' > rthook_ssl.py
           import os
@@ -392,111 +377,18 @@ jobs:
 
           if [ -f "installer/sc_updater.py" ]; then
             pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
-              --distpath dist-tools --name SC_Updater installer/sc_updater.py
-            codesign --force --sign - dist-tools/SC_Updater
+              --distpath "dist-tools-$HOST_ARCH" --name SC_Updater installer/sc_updater.py
+            codesign --force --sign - "dist-tools-$HOST_ARCH/SC_Updater"
           fi
 
           if [ -f "installer/pics_updater.py" ]; then
             pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
-              --distpath dist-tools --name Pics_Updater installer/pics_updater.py
-            codesign --force --sign - dist-tools/Pics_Updater
+              --distpath "dist-tools-$HOST_ARCH" --name Pics_Updater installer/pics_updater.py
+            codesign --force --sign - "dist-tools-$HOST_ARCH/Pics_Updater"
           fi
 
-          ls -la dist-tools/
-          file dist-tools/* || true
-
-      - name: Upload Python tools (x86_64)
-        uses: actions/upload-artifact@v6
-        with:
-          name: ygopro-macos-tools-x86_64
-          path: dist-tools/
-          if-no-files-found: warn
-
-  build-python-tools-arm64:
-    if: ${{ inputs.build_arm64_tools == true }}
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          submodules: false
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Build SC_Updater & Pics_Updater (arm64)
-        run: |
-          python -m pip install --upgrade pip pyinstaller requests pillow certifi
-          mkdir -p dist-tools
-
-          cat << 'PYHOOK' > rthook_ssl.py
-          import os
-          import certifi
-          os.environ.setdefault("SSL_CERT_FILE", certifi.where())
-          PYHOOK
-          sed -i '' 's/^          //' rthook_ssl.py
-
-          if [ -f "installer/sc_updater.py" ]; then
-            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
-              --distpath dist-tools --name SC_Updater installer/sc_updater.py
-            codesign --force --sign - dist-tools/SC_Updater
-          fi
-
-          if [ -f "installer/pics_updater.py" ]; then
-            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
-              --distpath dist-tools --name Pics_Updater installer/pics_updater.py
-            codesign --force --sign - dist-tools/Pics_Updater
-          fi
-
-          ls -la dist-tools/
-          file dist-tools/* || true
-
-      - name: Upload Python tools (arm64)
-        uses: actions/upload-artifact@v6
-        with:
-          name: ygopro-macos-tools-arm64
-          path: dist-tools/
-          if-no-files-found: warn
-
-  package-macos:
-    needs: [build-macos, build-python-tools, build-python-tools-arm64]
-    if: ${{ always() && needs.build-macos.result == 'success' && needs.build-python-tools.result == 'success' }}
-    runs-on: macos-15-intel
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          submodules: false
-
-      - name: Download arm64 binary
-        uses: actions/download-artifact@v7
-        with:
-          name: ygopro-macos-arm64
-          path: dist-arm64
-
-      - name: Download x86_64 binary
-        uses: actions/download-artifact@v7
-        with:
-          name: ygopro-macos-x86_64
-          path: dist-x86_64
-
-      - name: Download arm64 Python tools
-        uses: actions/download-artifact@v7
-        continue-on-error: true
-        with:
-          name: ygopro-macos-tools-arm64
-          path: dist-tools-arm64
-
-      - name: Download x86_64 Python tools
-        uses: actions/download-artifact@v7
-        continue-on-error: true
-        with:
-          name: ygopro-macos-tools-x86_64
-          path: dist-tools-x86_64
+          ls -la "dist-tools-$HOST_ARCH/"
+          file "dist-tools-$HOST_ARCH/"* || true
 
       - name: Assemble Universal package & scripts
         run: |
