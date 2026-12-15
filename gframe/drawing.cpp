@@ -13,6 +13,13 @@
 
 namespace ygo {
 
+namespace {
+void ZoneDrawRoundedFill(irr::video::IVideoDriver* driver, const irr::core::recti& r, irr::s32 rad,
+	irr::video::SColor col, const irr::core::recti* clip = nullptr, bool roundTop = true, bool roundBottom = true);
+void ZoneDrawRoundedBorder(irr::video::IVideoDriver* driver, const irr::core::recti& r, irr::s32 rad,
+	irr::video::SColor col, const irr::core::recti* clip = nullptr);
+}
+
 static void DrawGlassPill(irr::video::IVideoDriver* driver, const irr::core::recti& rc, irr::s32 rad,
 	irr::video::SColor topCol, irr::video::SColor botCol, irr::video::SColor bdCol, bool drawBorder) {
 	irr::s32 w = rc.getWidth();
@@ -2475,7 +2482,7 @@ irr::core::recti ZoneResolveClipBounds(irr::video::IVideoDriver* driver, const i
 }
 
 void ZoneDrawRoundedFill(irr::video::IVideoDriver* driver, const irr::core::recti& r, irr::s32 rad,
-	irr::video::SColor col, const irr::core::recti* clip = nullptr, bool roundTop = true, bool roundBottom = true) {
+	irr::video::SColor col, const irr::core::recti* clip, bool roundTop, bool roundBottom) {
 	if(col.getAlpha() == 0 || r.getWidth() <= 0 || r.getHeight() <= 0)
 		return;
 	irr::core::recti bounds = ZoneResolveClipBounds(driver, clip);
@@ -2527,7 +2534,7 @@ void ZoneDrawRoundedFill(irr::video::IVideoDriver* driver, const irr::core::rect
 }
 
 void ZoneDrawRoundedBorder(irr::video::IVideoDriver* driver, const irr::core::recti& r, irr::s32 rad,
-	irr::video::SColor col, const irr::core::recti* clip = nullptr) {
+	irr::video::SColor col, const irr::core::recti* clip) {
 	if(col.getAlpha() == 0 || r.getWidth() < 2 || r.getHeight() < 2)
 		return;
 	irr::core::recti bounds = ZoneResolveClipBounds(driver, clip);
