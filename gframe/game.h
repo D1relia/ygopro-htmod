@@ -126,6 +126,7 @@ struct Config {
 	int window_height{ GAME_WINDOW_HEIGHT };
 	int resize_popup_menu{ 0 };
 	bool resize_select_window{ true };
+	bool confirm_card_select{ true };
 	bool swap_yes_no_button{ false };
 	int search_regex{ 0 };
 	int chkEnablePScale{ 1 };
@@ -410,6 +411,9 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 		irr::s32 scrollY{ 0 };
 		int hoverItem{ -1 };          // -1=无, -2=OK按钮, -3=关闭按钮, >=0=items索引
 		int hoverOrigIndex{ -1 };     // 用于安全清理 SetShowMark
+		int pendingUnselectOrigIndex{ -1 }; // MSG_SELECT_UNSELECT_CARD 二次确认待提交索引
+		int lastClickOrigIndex{ -1 }; // 用于双击快捷确认
+		irr::u32 lastClickTimeMs{ 0 };
 		bool draggingSb{ false };
 		irr::s32 dragSbOffset{ 0 };
 		bool draggingWin{ false };
@@ -690,6 +694,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	static constexpr irr::s32 SCROLL_FIELD_ALPHA = 9901;
 	irr::gui::IGUICheckBox* chkMusicMode{};
 	irr::gui::IGUICheckBox* chkResizeSelectWindow{};
+	irr::gui::IGUICheckBox* chkConfirmCardSelect{};
 	irr::gui::IGUICheckBox* chkResizePopupMenu{};
 	irr::gui::IGUIScrollBar* scrResizePopupMenu{};
 	irr::gui::IGUIButton* btnWinResizeS{};
@@ -1215,6 +1220,7 @@ extern Game* mainGame;
 #define SCROLL_RESIZE_POPUP_MENU	385
 #define CHECKBOX_RESIZE_SELECT_WINDOW	386
 #define CHECKBOX_SWAP_YES_NO_BUTTON	387
+#define CHECKBOX_CONFIRM_CARD_SELECT	388
 
 #define BUTTON_DECK_CODE			389
 #define BUTTON_DECK_CODE_SAVE		390

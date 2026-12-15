@@ -1771,6 +1771,11 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 				return true;
 				break;
 			}
+			case CHECKBOX_CONFIRM_CARD_SELECT: {
+				mainGame->gameConf.confirm_card_select = mainGame->chkConfirmCardSelect->isChecked();
+				return true;
+				break;
+			}
 			case CHECKBOX_RESIZE_POPUP_MENU: {
 				bool checked = mainGame->chkResizePopupMenu->isChecked();
 				mainGame->gameConf.resize_popup_menu = checked ? mainGame->scrResizePopupMenu->getPos() : 0;
@@ -2498,19 +2503,30 @@ void ClientField::OnSelectCardIndex(int index) {
 		break;
 	}
 	case MSG_SELECT_CARD: {
+		const bool useConfirm = mainGame->gameConf.modern_ui && mainGame->gameConf.confirm_card_select;
 		command_card = selectable_cards[index];
 		if(command_card->is_selected) {
 			command_card->is_selected = false;
 			auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
 			if(it != selected_cards.end())
 				selected_cards.erase(it);
+		} else if(useConfirm && select_max == 1) {
+			for(auto* prev : selected_cards) {
+				if(prev)
+					prev->is_selected = false;
+			}
+			selected_cards.clear();
+			command_card->is_selected = true;
+			selected_cards.push_back(command_card);
+		} else if(useConfirm && static_cast<int>(selected_cards.size()) >= select_max) {
+			break;
 		} else {
 			command_card->is_selected = true;
 			selected_cards.push_back(command_card);
 		}
 		updateLegacyLabel(index, command_card);
 		int sel = static_cast<int>(selected_cards.size());
-		if(sel >= select_max) {
+		if(!useConfirm && sel >= select_max) {
 			SetResponseSelectedCards();
 			ShowCancelOrFinishButton(0);
 			mainGame->HideElement(mainGame->wCardSelect, true);
@@ -2529,7 +2545,27 @@ void ClientField::OnSelectCardIndex(int index) {
 		break;
 	}
 	case MSG_SELECT_UNSELECT_CARD: {
+		const bool useConfirm = mainGame->gameConf.modern_ui && mainGame->gameConf.confirm_card_select;
 		command_card = selectable_cards[index];
+		if(useConfirm && !command_card->is_selected && select_max > 0) {
+			int serverSelected = 0;
+			for(auto* c : selectable_cards) {
+				if(c && c->is_selected)
+					++serverSelected;
+			}
+			if(serverSelected + 1 >= select_max) {
+				auto& pending = mainGame->card_grid[0].pendingUnselectOrigIndex;
+				if(pending == index) {
+					pending = -1;
+					mainGame->btnSelectOK->setVisible(select_cancelable);
+				} else {
+					pending = index;
+					mainGame->btnSelectOK->setVisible(true);
+				}
+				break;
+			}
+		}
+		mainGame->card_grid[0].pendingUnselectOrigIndex = -1;
 		command_card->is_selected = !command_card->is_selected;
 		updateLegacyLabel(index, command_card);
 		selected_cards.push_back(command_card);
@@ -2542,6 +2578,8 @@ void ClientField::OnSelectCardIndex(int index) {
 	}
 	case MSG_SELECT_SUM: {
 		command_card = selectable_cards[index];
+		if(!command_card->is_selectable)
+			break;
 		if(command_card->is_selected) {
 			command_card->is_selected = false;
 			auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
@@ -2558,6 +2596,7 @@ void ClientField::OnSelectCardIndex(int index) {
 	case MSG_SORT_CARD: {
 		if(index < 0 || index >= static_cast<int>(sort_list.size()))
 			break;
+		const bool useConfirm = mainGame->gameConf.modern_ui && mainGame->gameConf.confirm_card_select;
 		wchar_t formatBuffer[2048];
 		if(sort_list[index]) {
 			select_min--;
@@ -2566,6 +2605,10 @@ void ClientField::OnSelectCardIndex(int index) {
 			for(int i = 0; i < select_max; ++i)
 				if(sort_list[i] > sel)
 					sort_list[i]--;
+			if(useConfirm) {
+				select_ready = false;
+				mainGame->btnSelectOK->setVisible(false);
+			}
 			if(!mainGame->gameConf.modern_ui) {
 				int offset = mainGame->scrCardList->getPos() / 10;
 				for(int i = 0; i < 5; ++i) {
@@ -2590,12 +2633,17 @@ void ClientField::OnSelectCardIndex(int index) {
 				}
 			}
 			if(select_min == select_max) {
-				unsigned char respbuf[SIZE_RETURN_VALUE];
-				for(int i = 0; i < select_max; ++i)
-					respbuf[i] = sort_list[i] - 1;
-				DuelClient::SetResponseB(respbuf, select_max);
-				mainGame->HideElement(mainGame->wCardSelect, true);
-				sort_list.clear();
+				if(useConfirm) {
+					select_ready = true;
+					mainGame->btnSelectOK->setVisible(true);
+				} else {
+					unsigned char respbuf[SIZE_RETURN_VALUE];
+					for(int i = 0; i < select_max; ++i)
+						respbuf[i] = sort_list[i] - 1;
+					DuelClient::SetResponseB(respbuf, select_max);
+					mainGame->HideElement(mainGame->wCardSelect, true);
+					sort_list.clear();
+				}
 			}
 		}
 		break;
@@ -2613,13 +2661,34 @@ void ClientField::OnSelectCardOK() {
 			ShowCancelOrFinishButton(0);
 			mainGame->HideElement(mainGame->wCardSelect, true);
 		}
+	} else if(mainGame->dInfo.curMsg == MSG_SORT_CARD) {
+		if(select_min == select_max && static_cast<int>(sort_list.size()) >= select_max) {
+			unsigned char respbuf[SIZE_RETURN_VALUE];
+			for(int i = 0; i < select_max; ++i)
+				respbuf[i] = sort_list[i] - 1;
+			DuelClient::SetResponseB(respbuf, select_max);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+			sort_list.clear();
+		}
 	} else if(mainGame->dInfo.curMsg == MSG_CONFIRM_CARDS) {
 		mainGame->HideElement(mainGame->wCardSelect);
 		mainGame->actionSignal.Set();
 	} else if(mainGame->dInfo.curMsg == MSG_SELECT_UNSELECT_CARD) {
-		DuelClient::SetResponseI(-1);
-		ShowCancelOrFinishButton(0);
-		mainGame->HideElement(mainGame->wCardSelect, true);
+		int pending = mainGame->card_grid[0].pendingUnselectOrigIndex;
+		if(pending >= 0 && pending < static_cast<int>(selectable_cards.size())) {
+			mainGame->card_grid[0].pendingUnselectOrigIndex = -1;
+			command_card = selectable_cards[pending];
+			command_card->is_selected = true;
+			selected_cards.clear();
+			selected_cards.push_back(command_card);
+			SetResponseSelectedCards();
+			ShowCancelOrFinishButton(0);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+		} else {
+			DuelClient::SetResponseI(-1);
+			ShowCancelOrFinishButton(0);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+		}
 	} else {
 		mainGame->HideElement(mainGame->wCardSelect);
 		if(mainGame->dInfo.curMsg == MSG_SELECT_CHAIN && !chain_forced)

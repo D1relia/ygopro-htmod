@@ -1126,13 +1126,25 @@ void ClientField::FadeCard(ClientCard * pcard, int alpha, int frame) {
 bool ClientField::ShowSelectSum(bool panelmode) {
 	select_ready = CheckSelectSum();
 	if(select_ready && (selectsum_cards.size() == 0 || selectable_cards.size() == 0)) {
-		SetResponseSelectedCards();
-		ShowCancelOrFinishButton(0);
-		if(mainGame->wCardSelect->isVisible())
-			mainGame->HideElement(mainGame->wCardSelect, true);
-		else 
-			DuelClient::SendResponse();
-		return true;
+		const bool keepPopupForConfirm = panelmode
+			&& mainGame->gameConf.modern_ui
+			&& mainGame->gameConf.confirm_card_select
+			&& mainGame->wCardSelect->isVisible()
+			&& static_cast<int>(selected_cards.size()) > must_select_count;
+		if(keepPopupForConfirm) {
+			if(selectable_cards.empty()) {
+				for(auto* sc : selected_cards)
+					selectable_cards.push_back(sc);
+			}
+		} else {
+			SetResponseSelectedCards();
+			ShowCancelOrFinishButton(0);
+			if(mainGame->wCardSelect->isVisible())
+				mainGame->HideElement(mainGame->wCardSelect, true);
+			else
+				DuelClient::SendResponse();
+			return true;
+		}
 	}
 
 	auto display_hint = select_hint ? dataManager.GetDesc(select_hint) : dataManager.GetSysString(560);

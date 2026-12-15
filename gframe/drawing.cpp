@@ -3594,13 +3594,16 @@ void Game::DrawCardGrid() {
 				int sel = 0;
 				for(auto* c : dField.selectable_cards)
 					if(c && c->is_selected) ++sel;
+				if(st.pendingUnselectOrigIndex >= 0)
+					++sel;
 				if(dField.select_min == dField.select_max)
 					myswprintf(progBuf, L"已选 %d/%d", sel, dField.select_max);
 				else
 					myswprintf(progBuf, L"已选 %d/%d-%d", sel, dField.select_min, dField.select_max);
-				progReady = dField.select_ready;
+				progReady = dField.select_ready || (st.pendingUnselectOrigIndex >= 0);
 			} else if(dInfo.curMsg == MSG_SORT_CARD && dField.select_max > 0) {
 				myswprintf(progBuf, L"已排 %d/%d", dField.select_min, dField.select_max);
+				progReady = (dField.select_min == dField.select_max);
 			}
 			if(progBuf[0] && miniFont) {
 				irr::s32 pw = static_cast<irr::s32>(miniFont->getDimension(progBuf).Width) + std::max<irr::s32>(14, L.padX);
@@ -3716,6 +3719,8 @@ void Game::DrawCardGrid() {
 						isSelected = true;
 						badgeOrder = dField.sort_list[item.origIndex];
 					}
+				} else if(dInfo.curMsg == MSG_SELECT_UNSELECT_CARD && st.pendingUnselectOrigIndex == item.origIndex) {
+					isSelected = true;
 				} else if(pcard->is_selected) {
 					isSelected = true;
 					if(dInfo.curMsg == MSG_SELECT_CARD && dField.select_max > 1) {
@@ -3873,7 +3878,13 @@ void Game::DrawCardGrid() {
 
 		if(okVisible) {
 			const bool okHover = (st.hoverItem == -2);
-			const bool goldPrimary = isInteractiveSelect && (dInfo.curMsg == MSG_SELECT_CARD || dInfo.curMsg == MSG_SELECT_SUM) && dField.select_ready;
+			const bool unselectConfirm = (dInfo.curMsg == MSG_SELECT_UNSELECT_CARD) && (st.pendingUnselectOrigIndex >= 0 || dField.select_ready);
+			const bool unselectCancelOnly = (dInfo.curMsg == MSG_SELECT_UNSELECT_CARD) && !unselectConfirm && dField.select_cancelable;
+			const bool sortReady = (dInfo.curMsg == MSG_SORT_CARD) && (dField.select_min == dField.select_max);
+			const bool goldPrimary = isInteractiveSelect && (
+				((dInfo.curMsg == MSG_SELECT_CARD || dInfo.curMsg == MSG_SELECT_SUM) && dField.select_ready)
+				|| sortReady
+				|| unselectConfirm);
 			const irr::s32 btnRad = std::max<irr::s32>(5, static_cast<irr::s32>(6.0f * uiScale + 0.5f));
 			irr::video::SColor btnBg = goldPrimary
 				? (okHover ? irr::video::SColor(246, 176, 128, 24) : irr::video::SColor(238, 138, 98, 18))
@@ -3886,7 +3897,8 @@ void Game::DrawCardGrid() {
 				: irr::video::SColor(255, 240, 248, 255);
 			ZoneDrawRoundedFill(driver, L.okBtnRect, btnRad, btnBg);
 			ZoneDrawRoundedBorder(driver, L.okBtnRect, btnRad, btnBd);
-			const wchar_t* okTxt = (okBtn && okBtn->getText() && okBtn->getText()[0]) ? okBtn->getText() : dataManager.GetSysString(1211);
+			const wchar_t* okTxt = unselectCancelOnly ? dataManager.GetSysString(1212)
+				: ((okBtn && okBtn->getText() && okBtn->getText()[0]) ? okBtn->getText() : dataManager.GetSysString(1211));
 			if(hdrFont)
 				hdrFont->drawUstring(okTxt, L.okBtnRect, btnFg, true, true, &L.okBtnRect);
 		} else if(miniFont) {
@@ -3894,11 +3906,19 @@ void Game::DrawCardGrid() {
 			if(isInteractiveSelect && dInfo.curMsg == MSG_SELECT_CARD) {
 				int rem = std::max<int>(0, dField.select_min - static_cast<int>(dField.selected_cards.size()));
 				if(rem > 0) {
-					if(dField.select_cancelable && dField.selected_cards.empty())
+					if(gameConf.confirm_card_select && dField.select_max == 1) {
+						if(dField.select_cancelable && dField.selected_cards.empty())
+							myswprintf(hintBuf, L"点击选择，双击或点确定执行（右键可取消）");
+						else
+							myswprintf(hintBuf, L"点击选择卡片，双击或点确定执行");
+					} else if(dField.select_cancelable && dField.selected_cards.empty()) {
 						myswprintf(hintBuf, L"请至少选择 %d 张卡片（右键可取消）", rem);
-					else
+					} else {
 						myswprintf(hintBuf, L"请至少选择 %d 张卡片", rem);
+					}
 				}
+			} else if(isInteractiveSelect && dInfo.curMsg == MSG_SELECT_UNSELECT_CARD && gameConf.confirm_card_select && dField.select_max == 1) {
+				myswprintf(hintBuf, L"点击选择卡片，双击或点确定执行");
 			} else if(isInteractiveSelect && dInfo.curMsg == MSG_SORT_CARD) {
 				myswprintf(hintBuf, L"请依次点击卡片确定顺序");
 			}

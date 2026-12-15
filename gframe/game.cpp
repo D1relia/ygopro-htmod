@@ -597,6 +597,8 @@ bool Game::Initialize() {
 	chkSwapYesNoButton->setChecked(gameConf.swap_yes_no_button);
 	posY += 30;
 	chkResizeSelectWindow = env->addCheckBox(gameConf.resize_select_window, irr::core::rect<irr::s32>(posX, posY, posX + chkBoxLabelWidth, posY + 25), tabSystem, CHECKBOX_RESIZE_SELECT_WINDOW, dataManager.GetSysString(1387));
+	posY += 30;
+	chkConfirmCardSelect = env->addCheckBox(gameConf.confirm_card_select, irr::core::rect<irr::s32>(posX, posY, posX + chkBoxLabelWidth, posY + 25), tabSystem, CHECKBOX_CONFIRM_CARD_SELECT, L"弹窗选卡二次确认");
 	btnWinResizeS = env->addButton(irr::core::rect<irr::s32>(0, 0, 1, 1), tabSystem, BUTTON_WINDOW_RESIZE_S, dataManager.GetSysString(1283));
 	btnWinResizeM = env->addButton(irr::core::rect<irr::s32>(0, 0, 1, 1), tabSystem, BUTTON_WINDOW_RESIZE_M, dataManager.GetSysString(1284));
 	btnWinResizeL = env->addButton(irr::core::rect<irr::s32>(0, 0, 1, 1), tabSystem, BUTTON_WINDOW_RESIZE_L, dataManager.GetSysString(1285));
@@ -2177,6 +2179,8 @@ bool Game::LoadConfigFromFile(const char* file) {
 			gameConf.window_height = std::strtol(valbuf, nullptr, 10);
 		} else if(!std::strcmp(strbuf, "resize_select_window")) {
 			gameConf.resize_select_window = std::strtol(valbuf, nullptr, 10) > 0;
+		} else if(!std::strcmp(strbuf, "confirm_card_select")) {
+			gameConf.confirm_card_select = std::strtol(valbuf, nullptr, 10) > 0;
 		} else if(!std::strcmp(strbuf, "resize_popup_menu")) {
 			int val = std::strtol(valbuf, nullptr, 10);
 			gameConf.resize_popup_menu = myclamp(val, 0, 5);
@@ -2439,6 +2443,7 @@ void Game::SaveConfig() {
 	std::fprintf(fp, "window_width = %d\n", gameConf.window_width);
 	std::fprintf(fp, "window_height = %d\n", gameConf.window_height);
 	std::fprintf(fp, "resize_select_window = %d\n", (chkResizeSelectWindow->isChecked() ? 1 : 0));
+	std::fprintf(fp, "confirm_card_select = %d\n", (chkConfirmCardSelect->isChecked() ? 1 : 0));
 	std::fprintf(fp, "resize_popup_menu = %d\n", gameConf.resize_popup_menu);
 #ifdef YGOPRO_USE_AUDIO
 	std::fprintf(fp, "enable_sound = %d\n", (chkEnableSound->isChecked() ? 1 : 0));
@@ -5028,6 +5033,9 @@ void Game::ResetCardGridState(int which, bool clearPosition) {
 	st.scrollY = 0;
 	st.hoverItem = -1;
 	st.hoverOrigIndex = -1;
+	st.pendingUnselectOrigIndex = -1;
+	st.lastClickOrigIndex = -1;
+	st.lastClickTimeMs = 0;
 	st.draggingSb = false;
 	st.dragSbOffset = 0;
 	st.draggingWin = false;
@@ -5534,8 +5542,38 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 					ShowCardInfo(mcard->code);
 				else if(which == 0 && dField.select_continuous && mcard->chain_code)
 					ShowCardInfo(mcard->chain_code);
-				if(isInteractiveSelect)
-					dField.OnSelectCardIndex(origIdx);
+				if(isInteractiveSelect) {
+					const bool useConfirm = gameConf.confirm_card_select;
+					const irr::u32 nowMs = (device && device->getTimer()) ? device->getTimer()->getRealTime() : 0;
+					const bool isDblClick = useConfirm
+						&& (origIdx == st.lastClickOrigIndex)
+						&& (nowMs >= st.lastClickTimeMs)
+						&& ((nowMs - st.lastClickTimeMs) <= 380);
+					bool confirmNow = false;
+					if(isDblClick) {
+						if(dInfo.curMsg == MSG_SELECT_CARD && mcard->is_selected && dField.select_ready) {
+							confirmNow = true;
+						} else if(dInfo.curMsg == MSG_SELECT_SUM && mcard->is_selected && dField.select_ready) {
+							confirmNow = true;
+						} else if(dInfo.curMsg == MSG_SORT_CARD
+							&& dField.select_min == dField.select_max
+							&& origIdx < static_cast<int>(dField.sort_list.size())
+							&& dField.sort_list[origIdx] > 0) {
+							confirmNow = true;
+						} else if(dInfo.curMsg == MSG_SELECT_UNSELECT_CARD && st.pendingUnselectOrigIndex == origIdx) {
+							confirmNow = true;
+						}
+					}
+					if(confirmNow) {
+						st.lastClickOrigIndex = -1;
+						st.lastClickTimeMs = 0;
+						dField.OnSelectCardOK();
+					} else {
+						st.lastClickOrigIndex = origIdx;
+						st.lastClickTimeMs = nowMs;
+						dField.OnSelectCardIndex(origIdx);
+					}
+				}
 			}
 		} else {
 			clearHover(which);
