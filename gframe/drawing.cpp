@@ -1587,6 +1587,8 @@ void Game::DrawGUI() {
 			DrawCardGrid();
 		}
 	}
+	if(!is_building && !(wBigCard && wBigCard->isVisible()))
+		DrawHandSelect();
 }
 void Game::DrawCardTextSearchLinks() {
 	std::vector<CardTextSearchSegment> segments;
@@ -1708,20 +1710,45 @@ void Game::DrawSpec() {
 		case 100: {
 			if(showcardp < 60) {
 				const float uiScale = std::min(xScale, yScale);
-				auto drawHandTex = [&](irr::video::ITexture* tex, irr::f32 cx, irr::f32 cy) {
+				auto drawHandTex = [&](irr::video::ITexture* tex, irr::f32 cx, irr::f32 cy, bool isOpp) {
 					if(!tex)
 						return;
 					const auto sz = tex->getOriginalSize();
-					const irr::s32 w = static_cast<irr::s32>(89.0f * uiScale + 0.5f);
-					const irr::s32 h = static_cast<irr::s32>(128.0f * uiScale + 0.5f);
+					const irr::u32 maxDim = std::max(sz.Width, sz.Height);
+					const bool isSquare = (maxDim > 0)
+						&& (std::abs(static_cast<irr::s32>(sz.Width) - static_cast<irr::s32>(sz.Height)) <= static_cast<irr::s32>(maxDim) / 10);
+					irr::s32 w = 0;
+					irr::s32 h = 0;
+					if(isSquare) {
+						w = static_cast<irr::s32>(112.0f * uiScale + 0.5f);
+						h = w;
+					} else {
+						h = static_cast<irr::s32>(128.0f * uiScale + 0.5f);
+						w = (sz.Height > 0)
+							? static_cast<irr::s32>(h * (static_cast<float>(sz.Width) / sz.Height) + 0.5f)
+							: static_cast<irr::s32>(89.0f * uiScale + 0.5f);
+					}
 					const irr::s32 x = static_cast<irr::s32>(cx - w * 0.5f + 0.5f);
 					const irr::s32 y = static_cast<irr::s32>(cy - h * 0.5f + 0.5f);
-					driver->draw2DImage(tex, irr::core::recti(x, y, x + w, y + h),
+					const irr::core::recti dstRc(x, y, x + w, y + h);
+					if(gameConf.modern_ui) {
+						const irr::core::recti shRc(x - 3, y - 3, x + w + 3, y + h + 3);
+						ZoneDrawRoundedFill(driver, shRc, 6, irr::video::SColor(135, 4, 8, 16));
+					}
+					driver->draw2DImage(tex, dstRc,
 						irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
 						nullptr, nullptr, true);
+					if(gameConf.modern_ui) {
+						const irr::video::SColor rimCol = isOpp
+							? irr::video::SColor(225, 244, 114, 132)
+							: irr::video::SColor(225, 56, 189, 248);
+						const irr::core::recti rimOuter(x - 1, y - 1, x + w + 1, y + h + 1);
+						ZoneDrawRoundedBorder(driver, rimOuter, 4, rimCol);
+						ZoneDrawRoundedBorder(driver, dstRc, 3, rimCol);
+					}
 				};
-				drawHandTex(imageManager.tHand[(showcardcode >> 16) & 0x3], (615.0f + 44.5f) * xScale, (showcarddif + 64.0f) * yScale);
-				drawHandTex(imageManager.tHand[showcardcode & 0x3], (615.0f + 44.5f) * xScale, (540.0f - showcarddif + 64.0f) * yScale);
+				drawHandTex(imageManager.tHand[(showcardcode >> 16) & 0x3], (615.0f + 44.5f) * xScale, (showcarddif + 64.0f) * yScale, true);
+				drawHandTex(imageManager.tHand[showcardcode & 0x3], (615.0f + 44.5f) * xScale, (540.0f - showcarddif + 64.0f) * yScale, false);
 				float dy = -0.333333f * showcardp + 10;
 				showcardp++;
 				if(showcardp < 30)
@@ -1866,7 +1893,7 @@ void Game::ShowElement(irr::gui::IGUIElement * win, int autoframe) {
 	FadingUnit fu;
 	fu.fadingSize = win->getRelativePosition();
 	for(auto fit = fadingList.begin(); fit != fadingList.end(); ++fit)
-		if(win == fit->guiFading && win != wOptions && win != wANNumber && win != wCardSelect && win != wCardDisplay) // the size of these windows is always set before showing
+		if(win == fit->guiFading && win != wOptions && win != wANNumber && win != wCardSelect && win != wCardDisplay && win != wHand) // the size of these windows is always set before showing
 			fu.fadingSize = fit->fadingSize;
 	irr::core::vector2di center = fu.fadingSize.getCenter();
 	fu.fadingDiff.X = fu.fadingSize.getWidth() / 10;
@@ -1924,6 +1951,10 @@ void Game::PopupElement(irr::gui::IGUIElement * element, int hideframe) {
 		card_grid[0].openSeq = ++card_grid_seq;
 	else if(element == wCardDisplay)
 		card_grid[1].openSeq = ++card_grid_seq;
+	else if(element == wHand) {
+		hand_select_hover = -1;
+		LayoutHandSelectWindow();
+	}
 	if(!is_building)
 		dField.panel = element;
 	env->setFocus(element);
@@ -3977,6 +4008,117 @@ void Game::DrawCardGrid() {
 	}
 
 	// 若有更高层级的弹窗可见，重绘到网格上方避免遮挡
+	irr::gui::IGUIElement* overlays[] = {
+		wOptions, wQuery, wMessage, wACMessage, wSurrender, wCmdMenu, stTip
+	};
+	for(auto* el : overlays) {
+		if(el && el->isVisible())
+			el->draw();
+	}
+}
+
+void Game::DrawHandSelect() {
+	if(!gameConf.modern_ui || is_building)
+		return;
+	if(wBigCard && wBigCard->isVisible())
+		return;
+	if(!wHand || !wHand->isVisible())
+		return;
+
+	const HandSelectLayout L = BuildHandSelectLayout();
+	const irr::core::recti& wr = L.winRect;
+	if(wr.getWidth() < 8 || wr.getHeight() < 8)
+		return;
+
+	const float uiScale = std::min(xScale, yScale);
+	const irr::video::SColor frameBorder(195, 56, 160, 224);
+
+	// 外阴影 + 主体圆角底板
+	irr::core::recti shadowRc(wr.UpperLeftCorner.X - 2, wr.UpperLeftCorner.Y - 2,
+		wr.LowerRightCorner.X + 2, wr.LowerRightCorner.Y + 2);
+	ZoneDrawRoundedFill(driver, shadowRc, L.panelRad + 2, irr::video::SColor(125, 4, 8, 16));
+	ZoneDrawRoundedFill(driver, wr, L.panelRad, irr::video::SColor(246, 15, 22, 36));
+
+	bool fading = false;
+	for(const auto& fu : fadingList) {
+		if(fu.guiFading == wHand && fu.fadingFrame > 0) {
+			fading = true;
+			break;
+		}
+	}
+	if(fading) {
+		ZoneDrawRoundedBorder(driver, wr, L.panelRad, frameBorder);
+		return;
+	}
+
+	// 标题栏底色 + 顶部蓝青强调条 + 分割线
+	ZoneDrawRoundedFill(driver, L.headerRect, L.panelRad, irr::video::SColor(250, 21, 31, 50), nullptr, true, false);
+	const irr::s32 accentInset = std::max<irr::s32>(4, L.panelRad - 1);
+	const irr::s32 accentH = std::max<irr::s32>(2, static_cast<irr::s32>(2.5f * uiScale + 0.5f));
+	if(wr.getWidth() > accentInset * 2 + 4) {
+		driver->draw2DRectangle(irr::video::SColor(235, 56, 189, 248),
+			irr::core::recti(wr.UpperLeftCorner.X + accentInset, wr.UpperLeftCorner.Y + 1,
+				wr.LowerRightCorner.X - accentInset, wr.UpperLeftCorner.Y + 1 + accentH));
+	}
+	driver->draw2DRectangle(irr::video::SColor(84, 86, 112, 148),
+		irr::core::recti(wr.UpperLeftCorner.X + 1, L.headerRect.LowerRightCorner.Y,
+			wr.LowerRightCorner.X - 1, L.headerRect.LowerRightCorner.Y + 1));
+
+	// 标题栏：左侧蓝色胶囊徽章 + 标题文字（与选卡弹窗统一字号与风格）
+	auto* hdrFont = guiFont;
+	const irr::s32 hCy = (L.headerRect.UpperLeftCorner.Y + L.headerRect.LowerRightCorner.Y) / 2;
+	irr::s32 titleLeft = wr.UpperLeftCorner.X + L.padX;
+	const irr::s32 titleRight = wr.LowerRightCorner.X - L.padX;
+	{
+		const wchar_t* badgeTxt = L"猜拳";
+		const irr::s32 pw = hdrFont
+			? (static_cast<irr::s32>(hdrFont->getDimension(badgeTxt).Width) + std::max<irr::s32>(14, L.padX))
+			: static_cast<irr::s32>(46.0f * uiScale + 0.5f);
+		const irr::s32 ph = std::max<irr::s32>(20, L.headerH - std::max<irr::s32>(10, static_cast<irr::s32>(12.0f * uiScale + 0.5f)));
+		irr::core::recti badgeRc(titleLeft, hCy - ph / 2, titleLeft + pw, hCy + ph / 2);
+		ZoneDrawRoundedFill(driver, badgeRc, 5, irr::video::SColor(242, 20, 76, 124));
+		ZoneDrawRoundedBorder(driver, badgeRc, 5, irr::video::SColor(245, 56, 189, 248));
+		if(hdrFont)
+			hdrFont->drawUstring(badgeTxt, badgeRc, irr::video::SColor(255, 240, 249, 255), true, true, &badgeRc);
+		titleLeft = badgeRc.LowerRightCorner.X + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	}
+	if(hdrFont && titleRight > titleLeft + 10) {
+		const wchar_t* titleTxt = (dInfo.curMsg == MSG_ROCK_PAPER_SCISSORS) ? L"请选择出拳" : L"决定先攻 / 后攻";
+		irr::core::recti titleRc(titleLeft, L.headerRect.UpperLeftCorner.Y, titleRight, L.headerRect.LowerRightCorner.Y);
+		hdrFont->drawUstring(titleTxt, titleRc, irr::video::SColor(255, 241, 245, 249), false, true, &titleRc);
+	}
+
+	// 3 枚 1:1 纯图标按钮：默认统一深蓝框，悬停亮金发光框
+	for(int i = 0; i < 3; ++i) {
+		const irr::core::recti& rc = L.tileRect[i];
+		irr::video::ITexture* tex = imageManager.tHand[i];
+		if(tex) {
+			const auto sz = tex->getOriginalSize();
+			driver->draw2DImage(tex, rc,
+				irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
+				nullptr, nullptr, true);
+		} else {
+			driver->draw2DRectangle(irr::video::SColor(235, 16, 25, 43), rc);
+		}
+
+		if(i == hand_select_hover) {
+			driver->draw2DRectangle(irr::video::SColor(24, 255, 255, 255), rc);
+			irr::core::recti halo(rc.UpperLeftCorner.X - 2, rc.UpperLeftCorner.Y - 2,
+				rc.LowerRightCorner.X + 2, rc.LowerRightCorner.Y + 2);
+			irr::core::recti rim(rc.UpperLeftCorner.X - 1, rc.UpperLeftCorner.Y - 1,
+				rc.LowerRightCorner.X + 1, rc.LowerRightCorner.Y + 1);
+			ZoneDrawRoundedBorder(driver, halo, 3, irr::video::SColor(145, 250, 216, 89));
+			ZoneDrawRoundedBorder(driver, rim, 2, irr::video::SColor(255, 254, 232, 118));
+			ZoneDrawRoundedBorder(driver, rc, 1, irr::video::SColor(235, 254, 224, 92));
+		} else {
+			ZoneDrawRoundedBorder(driver, rc, 1, irr::video::SColor(165, 56, 168, 232));
+		}
+	}
+
+	// 窗口外框
+	ZoneDrawRoundedBorder(driver, wr, L.panelRad, frameBorder);
+
+	// 若有更高层级的弹窗可见，重绘到上方避免遮挡
 	irr::gui::IGUIElement* overlays[] = {
 		wOptions, wQuery, wMessage, wACMessage, wSurrender, wCmdMenu, stTip
 	};

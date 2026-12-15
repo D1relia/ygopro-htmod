@@ -173,6 +173,7 @@ public:
 	void OnSelectCardIndex(int index);
 	void OnSelectCardOK();
 	void OnDisplayCardOK();
+	void OnSelectHand(int res);
 	void SetResponseSelectedCards() const;
 	void SetResponseSelectedOption() const;
 	void CancelOrFinish();

@@ -427,6 +427,25 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	CardGridLayout BuildCardGridLayout(int which) const;
 	bool HandleCardGridEvent(const irr::SEvent& event);
 	void DrawCardGrid();
+
+	struct HandSelectLayout {
+		irr::s32 winW{ 0 };
+		irr::s32 winH{ 0 };
+		irr::s32 panelRad{ 10 };
+		irr::s32 headerH{ 34 };
+		irr::s32 padX{ 16 };
+		irr::s32 padY{ 14 };
+		irr::s32 gap{ 14 };
+		irr::s32 tileSize{ 96 };
+		irr::core::recti winRect;
+		irr::core::recti headerRect;
+		irr::core::recti tileRect[3];
+	};
+	int hand_select_hover{ -1 };
+	HandSelectLayout BuildHandSelectLayout() const;
+	void LayoutHandSelectWindow();
+	bool HandleHandSelectEvent(const irr::SEvent& event);
+	void DrawHandSelect();
 	void LoadExpansions(const char* expansions_path, std::vector<std::string>* deferred_text_dbs = nullptr, std::vector<std::string>* deferred_strings = nullptr);
 	void LoadExpansionsAll();
 	std::vector<std::wstring> GetExpansionsList(const wchar_t * suffix = nullptr);

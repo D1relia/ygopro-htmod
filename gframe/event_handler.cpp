@@ -15,6 +15,8 @@
 namespace ygo {
 
 bool ClientField::OnEvent(const irr::SEvent& event) {
+	if(mainGame->HandleHandSelectEvent(event))
+		return true;
 	if(mainGame->HandleCardGridEvent(event))
 		return true;
 	if(mainGame->HandleDuelCardInfoEvent(event))
@@ -36,17 +38,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case BUTTON_HAND1:
 			case BUTTON_HAND2:
 			case BUTTON_HAND3: {
-				mainGame->wHand->setVisible(false);
-				if(mainGame->dInfo.curMsg == MSG_ROCK_PAPER_SCISSORS) {
-					DuelClient::SetResponseI(id - BUTTON_HAND1 + 1);
-					DuelClient::SendResponse();
-				} else {
-					mainGame->stHintMsg->setText(L"");
-					mainGame->stHintMsg->setVisible(true);
-					CTOS_HandResult cshr;
-					cshr.res = id - BUTTON_HAND1 + 1;
-					DuelClient::SendPacketToServer(CTOS_HAND_RESULT, cshr);
-				}
+				OnSelectHand(id - BUTTON_HAND1 + 1);
 				break;
 			}
 			case BUTTON_FIRST:
@@ -2881,6 +2873,23 @@ void ClientField::CancelOrFinish() {
 		}
 		break;
 	}
+	}
+}
+void ClientField::OnSelectHand(int res) {
+	if(res < 1 || res > 3)
+		return;
+	soundManager.PlaySoundEffect(SOUND_BUTTON);
+	mainGame->hand_select_hover = -1;
+	mainGame->wHand->setVisible(false);
+	if(mainGame->dInfo.curMsg == MSG_ROCK_PAPER_SCISSORS) {
+		DuelClient::SetResponseI(res);
+		DuelClient::SendResponse();
+	} else {
+		mainGame->stHintMsg->setText(L"");
+		mainGame->stHintMsg->setVisible(true);
+		CTOS_HandResult cshr;
+		cshr.res = res;
+		DuelClient::SendPacketToServer(CTOS_HAND_RESULT, cshr);
 	}
 }
 }

@@ -706,6 +706,7 @@ bool Game::Initialize() {
 		btnHand[i]->setScaleImage(true);
 		btnHand[i]->setUseAlphaChannel(true);
 	}
+	LayoutHandSelectWindow();
 	//
 	wFTSelect = env->addWindow(irr::core::rect<irr::s32>(550, 240, 780, 340), false, L"");
 	wFTSelect->getCloseButton()->setVisible(false);
@@ -2863,6 +2864,7 @@ void Game::CloseGameWindow() {
 	wCmdMenu->setVisible(false);
 	wFTSelect->setVisible(false);
 	wHand->setVisible(false);
+	hand_select_hover = -1;
 	wMessage->setVisible(false);
 	wOptions->setVisible(false);
 	wPhase->setVisible(false);
@@ -3199,7 +3201,7 @@ void Game::OnResize() {
 	wReplay->setRelativePosition(ResizeWin(220, 100, 800, 520));
 	wSinglePlay->setRelativePosition(ResizeWin(220, 100, 800, 520));
 
-	wHand->setRelativePosition(ResizeWin(500, 450, 825, 605));
+	LayoutHandSelectWindow();
 	wFTSelect->setRelativePosition(ResizeWin(550, 240, 780, 340));
 	wMessage->setRelativePosition(ResizeWin(490, 200, 840, 340));
 	wACMessage->setRelativePosition(ResizeWin(490, 240, 840, 300));
@@ -5636,5 +5638,153 @@ bool Game::HandleCardGridEvent(const irr::SEvent& event) {
 		if(dispVis) clearHover(1);
 	}
 	return false;
+}
+
+Game::HandSelectLayout Game::BuildHandSelectLayout() const {
+	HandSelectLayout L;
+	const float uiScale = std::min(xScale, yScale);
+	auto* hdrFont = guiFont;
+	const irr::s32 hdrTxtH = hdrFont ? static_cast<irr::s32>(hdrFont->getDimension(L"猜拳").Height)
+		: static_cast<irr::s32>(16.0f * uiScale + 0.5f);
+
+	L.panelRad = std::min<irr::s32>(14, std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f)));
+	L.padX = std::max<irr::s32>(12, static_cast<irr::s32>(16.0f * uiScale + 0.5f));
+	L.padY = std::max<irr::s32>(10, static_cast<irr::s32>(14.0f * uiScale + 0.5f));
+	L.gap = std::max<irr::s32>(10, static_cast<irr::s32>(14.0f * uiScale + 0.5f));
+	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(34.0f * uiScale + 0.5f),
+		hdrTxtH + std::max<irr::s32>(12, static_cast<irr::s32>(14.0f * uiScale + 0.5f)));
+	L.tileSize = std::max<irr::s32>(76, static_cast<irr::s32>(96.0f * uiScale + 0.5f));
+
+	const irr::s32 maxFieldW = std::max<irr::s32>(260, static_cast<irr::s32>(window_size.Width) - static_cast<irr::s32>(330.0f * xScale));
+	const irr::s32 maxTileByW = (maxFieldW - L.padX * 2 - L.gap * 2) / 3;
+	if(maxTileByW > 48 && L.tileSize > maxTileByW)
+		L.tileSize = maxTileByW;
+
+	L.winW = L.padX * 2 + L.tileSize * 3 + L.gap * 2;
+	L.winH = L.headerH + L.padY * 2 + L.tileSize;
+
+	if(wHand) {
+		L.winRect = wHand->getAbsolutePosition();
+		if(L.winRect.getWidth() <= 0 || L.winRect.getHeight() <= 0)
+			L.winRect = irr::core::recti(0, 0, L.winW, L.winH);
+	} else {
+		L.winRect = irr::core::recti(0, 0, L.winW, L.winH);
+	}
+
+	const irr::s32 wx = L.winRect.UpperLeftCorner.X;
+	const irr::s32 wy = L.winRect.UpperLeftCorner.Y;
+	const irr::s32 curW = L.winRect.getWidth();
+	const irr::s32 curH = L.winRect.getHeight();
+	L.headerRect = irr::core::recti(wx, wy, wx + curW, wy + L.headerH);
+
+	const irr::s32 rowW = L.tileSize * 3 + L.gap * 2;
+	const irr::s32 startX = wx + (curW - rowW) / 2;
+	const irr::s32 bodyTop = wy + L.headerH;
+	const irr::s32 bodyH = std::max<irr::s32>(L.tileSize, curH - L.headerH);
+	const irr::s32 startY = bodyTop + (bodyH - L.tileSize) / 2;
+	for(int i = 0; i < 3; ++i) {
+		const irr::s32 tx = startX + i * (L.tileSize + L.gap);
+		L.tileRect[i] = irr::core::recti(tx, startY, tx + L.tileSize, startY + L.tileSize);
+	}
+	return L;
+}
+
+void Game::LayoutHandSelectWindow() {
+	if(!wHand)
+		return;
+	if(!gameConf.modern_ui) {
+		wHand->setDrawTitlebar(false);
+		wHand->setDrawBackground(true);
+		wHand->setRelativePosition(ResizeWin(500, 450, 825, 605));
+		for(int i = 0; i < 3; ++i) {
+			if(btnHand[i])
+				btnHand[i]->setVisible(true);
+		}
+		return;
+	}
+	wHand->setDrawTitlebar(false);
+	wHand->setDrawBackground(false);
+	for(int i = 0; i < 3; ++i) {
+		if(btnHand[i])
+			btnHand[i]->setVisible(false);
+	}
+	const HandSelectLayout L = BuildHandSelectLayout();
+	const irr::s32 fieldLeft = static_cast<irr::s32>(312.0f * xScale);
+	const irr::s32 fieldRight = std::max<irr::s32>(fieldLeft + L.winW, static_cast<irr::s32>(window_size.Width) - static_cast<irr::s32>(12.0f * xScale));
+	const irr::s32 fieldTop = static_cast<irr::s32>(62.0f * yScale);
+	const irr::s32 fieldBottom = std::max<irr::s32>(fieldTop + L.winH, static_cast<irr::s32>(window_size.Height) - static_cast<irr::s32>(14.0f * yScale));
+	const irr::s32 cx = static_cast<irr::s32>(662.5f * xScale + 0.5f);
+	const irr::s32 cy = static_cast<irr::s32>(527.5f * yScale + 0.5f);
+	const irr::s32 wx = std::max<irr::s32>(fieldLeft, std::min<irr::s32>(fieldRight - L.winW, cx - L.winW / 2));
+	const irr::s32 wy = std::max<irr::s32>(fieldTop, std::min<irr::s32>(fieldBottom - L.winH, cy - L.winH / 2));
+	wHand->setRelativePosition(irr::core::recti(wx, wy, wx + L.winW, wy + L.winH));
+}
+
+bool Game::HandleHandSelectEvent(const irr::SEvent& event) {
+	if(!gameConf.modern_ui || is_building)
+		return false;
+	if(wBigCard && wBigCard->isVisible())
+		return false;
+	if(!wHand || !wHand->isVisible()) {
+		hand_select_hover = -1;
+		return false;
+	}
+	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
+		return false;
+
+	const auto ev = event.MouseInput.Event;
+	if(ev != irr::EMIE_MOUSE_MOVED
+		&& ev != irr::EMIE_LMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_LMOUSE_DOUBLE_CLICK
+		&& ev != irr::EMIE_LMOUSE_LEFT_UP
+		&& ev != irr::EMIE_RMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_RMOUSE_LEFT_UP)
+		return false;
+
+	const irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+	irr::gui::IGUIElement* modals[] = {
+		wSurrender, wOptions, wQuery, wMessage, wACMessage, wCmdMenu
+	};
+	for(auto* m : modals) {
+		if(m && m->isVisible() && m->getAbsolutePosition().isPointInside(mousepos)) {
+			if(ev == irr::EMIE_MOUSE_MOVED)
+				hand_select_hover = -1;
+			return false;
+		}
+	}
+
+	const HandSelectLayout L = BuildHandSelectLayout();
+	if(!L.winRect.isPointInside(mousepos)) {
+		if(ev == irr::EMIE_MOUSE_MOVED)
+			hand_select_hover = -1;
+		return false;
+	}
+
+	bool fading = false;
+	for(const auto& fu : fadingList) {
+		if(fu.guiFading == wHand && fu.fadingFrame > 0) {
+			fading = true;
+			break;
+		}
+	}
+	if(fading) {
+		hand_select_hover = -1;
+		return true;
+	}
+
+	int hit = -1;
+	for(int i = 0; i < 3; ++i) {
+		if(L.tileRect[i].isPointInside(mousepos)) {
+			hit = i;
+			break;
+		}
+	}
+	hand_select_hover = hit;
+
+	if((ev == irr::EMIE_LMOUSE_PRESSED_DOWN || ev == irr::EMIE_LMOUSE_DOUBLE_CLICK) && hit >= 0) {
+		dField.OnSelectHand(hit + 1);
+		return true;
+	}
+	return true;
 }
 }
