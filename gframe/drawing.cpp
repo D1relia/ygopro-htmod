@@ -1850,17 +1850,6 @@ void Game::DrawBackImage(irr::video::ITexture* texture) {
 	driver->draw2DImage(texture, Resize(0, 0, GAME_WINDOW_WIDTH, GAME_WINDOW_HEIGHT), irr::core::recti(0, 0, texture->getOriginalSize().Width, texture->getOriginalSize().Height));
 }
 void Game::ShowElement(irr::gui::IGUIElement * win, int autoframe) {
-	if(gameConf.modern_ui && !autoframe && (win == wCardSelect || win == wCardDisplay)) {
-		for(auto fit = fadingList.begin(); fit != fadingList.end(); ) {
-			if(fit->guiFading == win && !fit->signalAction)
-				fit = fadingList.erase(fit);
-			else
-				++fit;
-		}
-		win->setVisible(true);
-		env->setFocus(win);
-		return;
-	}
 	FadingUnit fu;
 	fu.fadingSize = win->getRelativePosition();
 	for(auto fit = fadingList.begin(); fit != fadingList.end(); ++fit)
@@ -1897,7 +1886,7 @@ void Game::HideElement(irr::gui::IGUIElement * win, bool set_action) {
 	fu.fadingLR = fu.fadingSize.LowerRightCorner;
 	fu.guiFading = win;
 	fu.isFadein = false;
-	fu.fadingFrame = (gameConf.modern_ui && (win == wCardSelect || win == wCardDisplay)) ? 1 : 10;
+	fu.fadingFrame = 10;
 	fu.autoFadeoutFrame = 0;
 	fu.signalAction = set_action;
 	SetImageButtonDrawing(win, false);
