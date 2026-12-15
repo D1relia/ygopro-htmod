@@ -525,6 +525,8 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	}
 
 	core::rect<s32> r = rect;
+	if(r.getWidth() <= 1 || r.getHeight() <= 1)
+		return;
 	if(r.getWidth() > 26 && r.getHeight() > 16) {
 		r.UpperLeftCorner.X += 1;
 		r.UpperLeftCorner.Y += 1;
@@ -601,6 +603,8 @@ void CModernLightSkin::draw3DButtonPanePressed(IGUIElement* element, const core:
 		return;
 	}
 	core::rect<s32> r = rect;
+	if(r.getWidth() <= 1 || r.getHeight() <= 1)
+		return;
 	if(r.getWidth() > 26 && r.getHeight() > 16) {
 		r.UpperLeftCorner.X += 1;
 		r.UpperLeftCorner.Y += 1;

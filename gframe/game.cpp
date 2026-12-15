@@ -3419,8 +3419,10 @@ void Game::ResizeCardSelectButtons(irr::gui::IGUIWindow* window,
 		}
 		if(scrollbar)
 			scrollbar->setVisible(false);
-		if(buttonOK)
-			buttonOK->setRelativePosition(irr::core::recti(0, 0, 0, 0));
+		if(buttonOK) {
+			buttonOK->setDrawBorder(false);
+			buttonOK->setRelativePosition(irr::core::recti(-100, -100, -99, -99));
+		}
 		if(stCardListTip)
 			stCardListTip->setVisible(false);
 		CardGridLayout layout = BuildCardGridLayout(which);
@@ -3452,6 +3454,8 @@ void Game::ResizeCardSelectButtons(irr::gui::IGUIWindow* window,
 		window->setDrawTitlebar(true);
 		window->setDrawBackground(true);
 	}
+	if(buttonOK)
+		buttonOK->setDrawBorder(true);
 	float _xScale = gameConf.resize_select_window ? xScale : 1.0f;
 	float _yScale = gameConf.resize_select_window ? yScale : 1.2f;
 	irr::s32 gap = 5 * _xScale + 0.5f;
