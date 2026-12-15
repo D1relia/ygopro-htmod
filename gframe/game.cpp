@@ -2479,14 +2479,10 @@ void Game::ShowCardInfo(int code, bool resize) {
 	auto cit = _datas.find(code);
 	bool is_valid = (cit != _datas.end());
 	imgCard->setImage(imageManager.GetTexture(code, true));
-	if (is_valid) {
-		auto& cd = cit->second;
-		myswprintf(formatBuffer, L"%ls[%08d]", dataManager.GetName(cd.get_original_code()), cd.get_original_code());
-	}
-	else {
-		myswprintf(formatBuffer, L"%ls[%08d]", dataManager.GetName(code), code);
-	}
-	stName->setText(formatBuffer);
+	const uint32_t display_code = is_valid ? cit->second.get_original_code() : static_cast<uint32_t>(code);
+	const wchar_t* card_name = dataManager.GetName(display_code);
+	std::wstring nameText = card_name ? card_name : L"";
+	myswprintf(formatBuffer, L"%ls[%08u]", nameText.c_str(), display_code);
 	if(gameConf.modern_ui) {
 		stName->setOverrideColor(0xfff8fafc);     // 卡名：纯净柔白
 		stInfo->setOverrideColor(0xff7dd3fc);     // 种类/种族/属性：柔和冰蓝
@@ -2509,10 +2505,37 @@ void Game::ShowCardInfo(int code, bool resize) {
 		irr::s32 nameH = std::max<irr::s32>(22, fontH + 8);
 		stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, infoW - padX, padTop + nameH));
 	}
-	if((int)guiFont->getDimension(formatBuffer).Width > stName->getRelativePosition().getWidth() - gameConf.textfontsize)
+	{
+		const auto& nameRc = stName->getRelativePosition();
+		irr::s32 curNameH = nameRc.getHeight();
+		irr::s32 barW = std::max<irr::s32>(3, curNameH / 8);
+		irr::s32 safePadX = std::max<irr::s32>(4, barW) + barW + std::max<irr::s32>(6, curNameH / 5);
+		irr::s32 maxNameW = std::max<irr::s32>(16, nameRc.getWidth() - safePadX * 2);
+		std::wstring displayName = nameText;
+		if(guiFont && !displayName.empty() && static_cast<irr::s32>(guiFont->getDimension(displayName.c_str()).Width) > maxNameW) {
+			const wchar_t* ellipsis = L"\u2026";
+			std::wstring trimmed = displayName;
+			bool fitted = false;
+			while(!trimmed.empty()) {
+				trimmed.pop_back();
+				if(!trimmed.empty() && trimmed.back() >= 0xD800 && trimmed.back() <= 0xDBFF)
+					trimmed.pop_back();
+				std::wstring candidate = trimmed;
+				while(!candidate.empty() && candidate.back() == L' ')
+					candidate.pop_back();
+				candidate += ellipsis;
+				if(static_cast<irr::s32>(guiFont->getDimension(candidate.c_str()).Width) <= maxNameW) {
+					displayName = std::move(candidate);
+					fitted = true;
+					break;
+				}
+			}
+			if(!fitted)
+				displayName = ellipsis;
+		}
+		stName->setText(displayName.c_str());
 		stName->setToolTipText(formatBuffer);
-	else
-		stName->setToolTipText(nullptr);
+	}
 	irr::s32 rightX = infoW - padX;
 	irr::s32 infoTop = stName->getRelativePosition().LowerRightCorner.Y
 		+ std::max<irr::s32>(docked ? 5 : 8, static_cast<irr::s32>((docked ? 5 : 8) * uiScale + 0.5f));
@@ -2651,6 +2674,7 @@ void Game::ClearCardInfo(int player) {
 	imgCard->setImage(imageManager.tCover[player]);
 	showingcode = 0;
 	stName->setText(L"");
+	stName->setToolTipText(nullptr);
 	stInfo->setText(L"");
 	stDataInfo->setText(L"");
 	stSetName->setText(L"");
