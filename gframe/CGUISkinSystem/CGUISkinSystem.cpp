@@ -781,6 +781,11 @@ void CModernLightSkin::draw2DRectangle(IGUIElement* element, const video::SColor
 		drawRoundedBox(pos, 8, video::SColor(244, 22, 30, 46), video::SColor(220, 71, 85, 105), clip, true);
 		return;
 	}
+	if(element && element->getType() == EGUIET_SCROLL_BAR) {
+		s32 trackRad = std::min<s32>(10, std::max<s32>(3, std::min(pos.getWidth(), pos.getHeight()) / 3));
+		drawRoundedBox(pos, trackRad, video::SColor(145, 26, 39, 60), video::SColor(125, 76, 104, 142), clip, true);
+		return;
+	}
 	VideoDriver->draw2DRectangle(color, pos, clip);
 }
 

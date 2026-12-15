@@ -75,6 +75,7 @@ void DeckBuilder::Initialize() {
 	mainGame->wSort->setVisible(true);
 	mainGame->btnLeaveGame->setVisible(true);
 	mainGame->btnLeaveGame->setText(dataManager.GetSysString(1306));
+	mainGame->LayoutLeaveGameButton();
 	mainGame->btnSideOK->setVisible(false);
 	mainGame->btnSideShuffle->setVisible(false);
 	mainGame->btnSideSort->setVisible(false);
@@ -112,6 +113,7 @@ void DeckBuilder::Terminate() {
 	mainGame->wCardImg->setVisible(false);
 	mainGame->wInfos->setVisible(false);
 	mainGame->btnLeaveGame->setVisible(false);
+	mainGame->LayoutLeaveGameButton();
 	mainGame->wBigCard->setVisible(false);
 	mainGame->btnBigCardOriginalSize->setVisible(false);
 	mainGame->btnBigCardZoomIn->setVisible(false);

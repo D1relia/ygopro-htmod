@@ -2542,7 +2542,7 @@ void Game::ShowCardInfo(int code, bool resize) {
 	irr::s32 infoTop = stName->getRelativePosition().LowerRightCorner.Y
 		+ std::max<irr::s32>(docked ? 5 : 8, static_cast<irr::s32>((docked ? 5 : 8) * uiScale + 0.5f));
 	irr::s32 sepGap = std::max<irr::s32>(docked ? 4 : 10, static_cast<irr::s32>((docked ? 4 : 7) * uiScale + 0.5f));
-	irr::s32 sbW = std::max<irr::s32>(docked ? 18 : 16, env->getSkin()->getSize(irr::gui::EGDS_SCROLLBAR_SIZE));
+	irr::s32 sbW = std::max<irr::s32>(18, env->getSkin()->getSize(irr::gui::EGDS_SCROLLBAR_SIZE));
 	irr::s32 textRight = std::max<irr::s32>(padX + 1, rightX - sbW - 4);
 	irr::s32 textBot = docked
 		? (wDuelCardInfo->getRelativePosition().getHeight() - padTop)
@@ -3095,6 +3095,8 @@ void Game::OnResize() {
 	}
 	env->getSkin()->setSize(irr::gui::EGDS_WINDOW_BUTTON_WIDTH, static_cast<irr::s32>(15 * uiScale + 0.5f));
 	env->getSkin()->setSize(irr::gui::EGDS_CHECK_BOX_WIDTH, static_cast<irr::s32>(18 * uiScale + 0.5f));
+	irr::s32 barWidth = (xScale > 1) ? static_cast<irr::s32>(gameConf.textfontsize * xScale) : gameConf.textfontsize;
+	env->getSkin()->setSize(irr::gui::EGDS_SCROLLBAR_SIZE, barWidth);
 	wInfos->setTabHeight(static_cast<irr::s32>(24 * uiScale + 0.5f));
 	irr::s32 listItemH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height) + 6;
 	irr::gui::IGUIElement* scaledPanels[] = {
@@ -3230,7 +3232,7 @@ void Game::OnResize() {
 	irr::s32 infoBodyH = infoWinRect.getHeight() - (wInfos->getTabHeight() + 2);
 	irr::s32 tabPadX = std::max<irr::s32>(10, static_cast<irr::s32>(10 * uiScale + 0.5f));
 	irr::s32 tabPadY = std::max<irr::s32>(10, static_cast<irr::s32>(10 * uiScale + 0.5f));
-	irr::s32 tabSbW = std::max<irr::s32>(14, static_cast<irr::s32>(10 * uiScale + 0.5f));
+	irr::s32 tabSbW = std::max<irr::s32>(18, env->getSkin()->getSize(irr::gui::EGDS_SCROLLBAR_SIZE));
 	irr::s32 tabSbGap = std::max<irr::s32>(4, static_cast<irr::s32>(4 * uiScale + 0.5f));
 	irr::s32 tabContentW = std::max<irr::s32>(100, infoW - tabPadX * 2 - tabSbW - tabSbGap);
 	irr::s32 ctrlRight = tabContentW - 4;
@@ -3239,17 +3241,22 @@ void Game::OnResize() {
 		irr::core::recti r = ctrl->getRelativePosition();
 		ctrl->setRelativePosition(irr::core::recti(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, std::max<irr::s32>(r.UpperLeftCorner.X + 40, ctrlRight), r.LowerRightCorner.Y));
 	};
+	fitTabCtrlRight(cbLFlist);
 	fitTabCtrlRight(scrSoundVolume);
 	fitTabCtrlRight(scrMusicVolume);
 	fitTabCtrlRight(cbLocale);
 	fitTabCtrlRight(cbSkin);
 	fitTabCtrlRight(cbResolution);
+	fitTabCtrlRight(cbAntialias);
 	fitTabCtrlRight(scrResizePopupMenu);
 	fitTabCtrlRight(scrFieldAlpha);
 
+	irr::s32 tabStepSmall = std::max<irr::s32>(20, static_cast<irr::s32>(30 * uiScale + 0.5f));
 	irr::core::recti tabHelperPos(tabPadX, tabPadY, tabPadX + tabContentW, infoBodyH - tabPadY);
 	tabHelper->setRelativePosition(tabHelperPos);
 	scrTabHelper->setRelativePosition(irr::core::recti(infoW - tabPadX - tabSbW, tabPadY, infoW - tabPadX, infoBodyH - tabPadY));
+	scrTabHelper->setSmallStep(tabStepSmall);
+	scrTabHelper->setLargeStep(std::max<irr::s32>(tabStepSmall * 2, tabHelperPos.getHeight() / 2));
 	irr::s32 tabHelperLastY = elmTabHelperLast->getRelativePosition().LowerRightCorner.Y;
 	if(tabHelperLastY > tabHelperPos.getHeight()) {
 		scrTabHelper->setMax(tabHelperLastY - tabHelperPos.getHeight() + tabPadY);
@@ -3262,6 +3269,8 @@ void Game::OnResize() {
 	irr::core::recti tabSystemPos(tabPadX, tabPadY, tabPadX + tabContentW, infoBodyH - tabPadY);
 	tabSystem->setRelativePosition(tabSystemPos);
 	scrTabSystem->setRelativePosition(irr::core::recti(infoW - tabPadX - tabSbW, tabPadY, infoW - tabPadX, infoBodyH - tabPadY));
+	scrTabSystem->setSmallStep(tabStepSmall);
+	scrTabSystem->setLargeStep(std::max<irr::s32>(tabStepSmall * 2, tabSystemPos.getHeight() / 2));
 	irr::s32 tabSystemLastY = elmTabSystemLast->getRelativePosition().LowerRightCorner.Y;
 	if(tabSystemLastY > tabSystemPos.getHeight()) {
 		scrTabSystem->setMax(tabSystemLastY - tabSystemPos.getHeight() + tabPadY);
@@ -3284,7 +3293,21 @@ void Game::OnResize() {
 	irr::s32 infoPadTop = std::max<irr::s32>(10, static_cast<irr::s32>(10 * uiScale + 0.5f));
 	irr::s32 nameH = std::max<irr::s32>(26, static_cast<irr::s32>(26 * uiScale + 0.5f));
 	stName->setRelativePosition(irr::core::recti(infoPadX, infoPadTop, infoBox.getWidth() - infoPadX, infoPadTop + nameH));
-	lstLog->setRelativePosition(Resize(10, 10, 290, 290));
+	irr::s32 logBottom = std::max<irr::s32>(tabPadY + 60, static_cast<irr::s32>(290 * yScale));
+	lstLog->setRelativePosition(irr::core::recti(tabPadX, tabPadY, infoW - tabPadX, logBottom));
+	{
+		irr::core::recti logRect = lstLog->getRelativePosition();
+		irr::s32 logW = logRect.getWidth();
+		irr::s32 logH = logRect.getHeight();
+		const auto& logChildren = lstLog->getChildren();
+		for(auto it = logChildren.begin(); it != logChildren.end(); ++it) {
+			irr::gui::IGUIElement* ch = *it;
+			if(ch && ch->getType() == irr::gui::EGUIET_SCROLL_BAR) {
+				ch->setRelativePosition(irr::core::recti(std::max<irr::s32>(0, logW - tabSbW), 0, logW, logH));
+				break;
+			}
+		}
+	}
 	if(showingcode)
 		ShowCardInfo(showingcode, true);
 	else
@@ -3312,9 +3335,6 @@ void Game::OnResize() {
 	btnBigCardZoomIn->setRelativePosition(Resize(205, 140, 295, 175));
 	btnBigCardZoomOut->setRelativePosition(Resize(205, 180, 295, 215));
 	btnBigCardClose->setRelativePosition(Resize(205, 230, 295, 265));
-
-	irr::s32 barWidth = (xScale > 1) ? gameConf.textfontsize * xScale : gameConf.textfontsize;
-	env->getSkin()->setSize(irr::gui::EGDS_SCROLLBAR_SIZE, barWidth);
 }
 void Game::ResizeChatInputWindow() {
 	irr::s32 x = wInfos->getRelativePosition().LowerRightCorner.X + 6;
@@ -4375,6 +4395,46 @@ void Game::UpdateDuelCardInfoDock(bool wantDocked) {
 		wDuelCardInfo->setVisible(showDocked);
 }
 
+void Game::LayoutLeaveGameButton() {
+	if(!btnLeaveGame)
+		return;
+	if(is_building) {
+		irr::core::recti cardRc = wCardImg ? wCardImg->getRelativePosition() : ResizeCardImgWin(1, 1, 20, 18);
+		irr::core::recti infoRc = wInfos ? wInfos->getRelativePosition() : Resize(1, 275, 301, 639);
+		irr::core::recti deckRc = wDeckEdit ? wDeckEdit->getRelativePosition() : Resize(309, 5, 605, 130);
+		irr::s32 gap = std::max<irr::s32>(6, deckRc.UpperLeftCorner.X - infoRc.LowerRightCorner.X);
+		irr::s32 left = cardRc.LowerRightCorner.X + gap;
+		irr::s32 right = infoRc.LowerRightCorner.X;
+		if(right - left < std::max<irr::s32>(60, static_cast<irr::s32>(70 * xScale + 0.5f)))
+			right = deckRc.UpperLeftCorner.X - std::max<irr::s32>(4, gap / 2);
+		irr::s32 top = deckRc.UpperLeftCorner.Y;
+		irr::s32 btnH = std::max<irr::s32>(36, static_cast<irr::s32>(60 * yScale + 0.5f));
+		btnLeaveGame->setRelativePosition(irr::core::recti(left, top, right, top + btnH));
+		btnLeaveGame->setOverrideFont(nullptr);
+		leave_btn_deck_mode = true;
+	} else {
+		ZoneSummaryLayout L = GetZoneSummaryLayout();
+		float sx = std::max(1u, window_size.Width) / 2560.0f;
+		float sy = std::max(1u, window_size.Height) / 1440.0f;
+		auto pxX = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sx + 0.5f); };
+		auto pxY = [&](float v) -> irr::s32 { return static_cast<irr::s32>(v * sy + 0.5f); };
+		irr::s32 ctrlL = L.ctrlFull.UpperLeftCorner.X;
+		irr::s32 ctrlT = L.ctrlFull.UpperLeftCorner.Y;
+		irr::s32 ctrlW = L.ctrlFull.getWidth();
+		irr::s32 ctrlH = L.ctrlFull.getHeight();
+		irr::s32 padX = std::max<irr::s32>(5, pxX(10));
+		irr::s32 padY = std::max<irr::s32>(4, pxY(8));
+		irr::s32 rowGap = std::max<irr::s32>(3, pxY(6));
+		irr::s32 rowH = std::max<irr::s32>(14, (ctrlH - padY * 2 - rowGap) / 2);
+		irr::s32 g2 = std::max<irr::s32>(4, pxX(8));
+		irr::s32 w2 = (ctrlW - padX * 2 - g2) / 2;
+		irr::core::recti topLeft(ctrlL + padX, ctrlT + padY, ctrlL + padX + w2, ctrlT + padY + rowH);
+		btnLeaveGame->setRelativePosition(topLeft);
+		btnLeaveGame->setOverrideFont(zoneMiniFont ? zoneMiniFont : guiFont);
+		leave_btn_deck_mode = false;
+	}
+}
+
 void Game::LayoutMiniControlBar() {
 	zone_layout_size = window_size;
 	ZoneSummaryLayout L = GetZoneSummaryLayout();
@@ -4397,7 +4457,6 @@ void Game::LayoutMiniControlBar() {
 	irr::s32 r1B = r1T + rowH;
 	irr::s32 g2 = std::max<irr::s32>(4, pxX(8));
 	irr::s32 w2 = (ctrlW - padX * 2 - g2) / 2;
-	irr::core::recti topLeft(ctrlL + padX, r1T, ctrlL + padX + w2, r1B);
 	irr::core::recti topRight(ctrlL + padX + w2 + g2, r1T, ctrlR - padX, r1B);
 
 	auto setBtn = [&](irr::gui::IGUIButton* btn, const irr::core::recti& rc, const wchar_t* text = nullptr, irr::gui::CGUITTFont* fontOverride = nullptr) {
@@ -4409,7 +4468,7 @@ void Game::LayoutMiniControlBar() {
 			btn->setText(text);
 	};
 
-	setBtn(btnLeaveGame, topLeft);
+	LayoutLeaveGameButton();
 	setBtn(btnShuffle, topRight);
 	irr::core::recti cancelRc = Resize(493, 315, 547, 339);
 	if(wPhase && btnPhaseStatus && btnPhaseStatus->getRelativePosition().getWidth() > 0) {

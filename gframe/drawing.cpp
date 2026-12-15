@@ -2850,7 +2850,7 @@ void Game::DrawSetcodeDrawer() {
 }
 
 void Game::DrawDuelPanelsBack() {
-	if(zone_layout_size != window_size)
+	if(zone_layout_size != window_size || leave_btn_deck_mode)
 		LayoutMiniControlBar();
 	zone_summary_active = true;
 
@@ -2877,7 +2877,7 @@ void Game::DrawDuelPanelsBack() {
 					irr::core::recti(L.cardInfo.UpperLeftCorner.X + pad, sepY, L.cardInfo.LowerRightCorner.X - pad, sepY + 1));
 			}
 		}
-		if(scrCardText && scrCardText->isVisible() && scrCardText->getMax() > 0) {
+		if(!gameConf.modern_ui && scrCardText && scrCardText->isVisible() && scrCardText->getMax() > 0) {
 			auto sbRc = scrCardText->getAbsolutePosition();
 			irr::s32 trackRad = std::max<irr::s32>(3, sbRc.getWidth() / 3);
 			ZoneDrawRoundedFill(driver, sbRc, trackRad, irr::video::SColor(145, 26, 39, 60));
