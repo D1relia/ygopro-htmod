@@ -15,6 +15,8 @@
 namespace ygo {
 
 bool ClientField::OnEvent(const irr::SEvent& event) {
+	if(mainGame->HandleCardGridEvent(event))
+		return true;
 	if(mainGame->HandleDuelCardInfoEvent(event))
 		return true;
 	if(OnCommonEvent(event))
@@ -658,186 +660,16 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			case BUTTON_CARD_2:
 			case BUTTON_CARD_3:
 			case BUTTON_CARD_4: {
-				if(mainGame->dInfo.isReplay)
-					break;
-				switch(mainGame->dInfo.curMsg) {
-				case MSG_SELECT_IDLECMD:
-				case MSG_SELECT_BATTLECMD:
-				case MSG_SELECT_CHAIN: {
-					if(list_command == COMMAND_LIST)
-						break;
-					if(list_command == COMMAND_SPSUMMON) {
-						command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
-						int index = 0;
-						while(spsummonable_cards[index] != command_card) index++;
-						DuelClient::SetResponseI((index << 16) + 1);
-						mainGame->HideElement(mainGame->wCardSelect, true);
-						ShowCancelOrFinishButton(0);
-						break;
-					}
-					if(list_command == COMMAND_ACTIVATE || list_command == COMMAND_OPERATION) {
-						command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
-						select_options.clear();
-						select_options_index.clear();
-						for (size_t i = 0; i < activatable_cards.size(); ++i) {
-							if (activatable_cards[i] == command_card) {
-								if(activatable_descs[i].second & EDESC_OPERATION) {
-									if(list_command == COMMAND_ACTIVATE) continue;
-								} else {
-									if(list_command == COMMAND_OPERATION) continue;
-								}
-								select_options.push_back(activatable_descs[i].first);
-								select_options_index.push_back(i);
-							}
-						}
-						if (select_options.size() == 1) {
-							int index = select_options_index[0];
-							if (mainGame->dInfo.curMsg == MSG_SELECT_IDLECMD) {
-								DuelClient::SetResponseI((index << 16) + 5);
-							} else if (mainGame->dInfo.curMsg == MSG_SELECT_BATTLECMD) {
-								DuelClient::SetResponseI(index << 16);
-							} else {
-								DuelClient::SetResponseI(index);
-							}
-							mainGame->HideElement(mainGame->wCardSelect, true);
-						} else {
-							mainGame->wCardSelect->setVisible(false);
-							ShowSelectOption();
-						}
-						break;
-					}
-					break;
-				}
-				case MSG_SELECT_CARD: {
-					command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
-					if (command_card->is_selected) {
-						command_card->is_selected = false;
-						auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
-						if(it != selected_cards.end())
-							selected_cards.erase(it);
-					} else {
-						command_card->is_selected = true;
-						selected_cards.push_back(command_card);
-					}
-					SetCardListLabel(mainGame->stCardPos[id - BUTTON_CARD_0], command_card, true);
-					int sel = selected_cards.size();
-					if (sel >= select_max) {
-						SetResponseSelectedCards();
-						ShowCancelOrFinishButton(0);
-						mainGame->HideElement(mainGame->wCardSelect, true);
-					} else if (sel >= select_min) {
-						select_ready = true;
-						mainGame->btnSelectOK->setVisible(true);
-						ShowCancelOrFinishButton(2);
-					} else {
-						select_ready = false;
-						mainGame->btnSelectOK->setVisible(false);
-						if (select_cancelable && sel == 0)
-							ShowCancelOrFinishButton(1);
-						else
-							ShowCancelOrFinishButton(0);
-					}
-					break;
-				}
-				case MSG_SELECT_UNSELECT_CARD: {
-					command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
-					if (command_card->is_selected) {
-						command_card->is_selected = false;
-					} else {
-						command_card->is_selected = true;
-					}
-					SetCardListLabel(mainGame->stCardPos[id - BUTTON_CARD_0], command_card, true);
-					selected_cards.push_back(command_card);
-					if (selected_cards.size() > 0) {
-						SetResponseSelectedCards();
-						ShowCancelOrFinishButton(0);
-						mainGame->HideElement(mainGame->wCardSelect, true);
-					}
-					break;
-				}
-				case MSG_SELECT_SUM: {
-					command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
-					if (command_card->is_selected) {
-						command_card->is_selected = false;
-						auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
-						if(it != selected_cards.end())
-							selected_cards.erase(it);
-					} else {
-						command_card->is_selected = true;
-						selected_cards.push_back(command_card);
-					}
-					SetCardListLabel(mainGame->stCardPos[id - BUTTON_CARD_0], command_card, true);
-					ShowSelectSum(true);
-					break;
-				}
-				case MSG_SORT_CARD: {
-					int offset = mainGame->scrCardList->getPos() / 10;
-					int sel_seq = id - BUTTON_CARD_0 + offset;
-					wchar_t formatBuffer[2048];
-					if(sort_list[sel_seq]) {
-						select_min--;
-						int sel = sort_list[sel_seq];
-						sort_list[sel_seq] = 0;
-						for(int i = 0; i < select_max; ++i)
-							if(sort_list[i] > sel)
-								sort_list[i]--;
-						for(int i = 0; i < 5; ++i) {
-							if(offset + i >= select_max)
-								break;
-							if(sort_list[offset + i]) {
-								myswprintf(formatBuffer, L"%d", sort_list[offset + i]);
-								mainGame->stCardPos[i]->setText(formatBuffer);
-							} else mainGame->stCardPos[i]->setText(L"");
-						}
-					} else {
-						select_min++;
-						sort_list[sel_seq] = select_min;
-						myswprintf(formatBuffer, L"%d", select_min);
-						mainGame->stCardPos[id - BUTTON_CARD_0]->setText(formatBuffer);
-						if(select_min == select_max) {
-							unsigned char respbuf[SIZE_RETURN_VALUE];
-							for(int i = 0; i < select_max; ++i)
-								respbuf[i] = sort_list[i] - 1;
-							DuelClient::SetResponseB(respbuf, select_max);
-							mainGame->HideElement(mainGame->wCardSelect, true);
-							sort_list.clear();
-						}
-					}
-					break;
-				}
-				}
+				int index = id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10;
+				OnSelectCardIndex(index);
 				break;
 			}
 			case BUTTON_CARD_SEL_OK: {
-				if(mainGame->dInfo.isReplay) {
-					mainGame->HideElement(mainGame->wCardSelect);
-					break;
-				}
-				if(mainGame->dInfo.curMsg == MSG_SELECT_CARD || mainGame->dInfo.curMsg == MSG_SELECT_SUM) {
-					if(select_ready) {
-						SetResponseSelectedCards();
-						ShowCancelOrFinishButton(0);
-						mainGame->HideElement(mainGame->wCardSelect, true);
-					}
-					break;
-				} else if(mainGame->dInfo.curMsg == MSG_CONFIRM_CARDS) {
-					mainGame->HideElement(mainGame->wCardSelect);
-					mainGame->actionSignal.Set();
-					break;
-				} else if(mainGame->dInfo.curMsg == MSG_SELECT_UNSELECT_CARD){
-					DuelClient::SetResponseI(-1);
-					ShowCancelOrFinishButton(0);
-					mainGame->HideElement(mainGame->wCardSelect, true);
-				} else {
-					mainGame->HideElement(mainGame->wCardSelect);
-					if(mainGame->dInfo.curMsg == MSG_SELECT_CHAIN && !chain_forced)
-						ShowCancelOrFinishButton(1);
-					break;
-				}
+				OnSelectCardOK();
 				break;
 			}
 			case BUTTON_CARD_DISP_OK: {
-				mainGame->HideElement(mainGame->wCardDisplay);
+				OnDisplayCardOK();
 				break;
 			}
 			}
@@ -2550,11 +2382,15 @@ void ClientField::SetShowMark(ClientCard* pcard, bool enable) {
 			ch.chain_card->is_showchaintarget = enable;
 	}
 }
-void ClientField::ShowCardInfoInList(ClientCard* pcard, irr::gui::IGUIElement* element, irr::gui::IGUIElement* parent) {
+std::wstring ClientField::BuildCardInfoInListText(ClientCard* pcard) const {
 	std::wstring str(L"");
+	if(!pcard)
+		return str;
 	wchar_t formatBuffer[2048];
 	if(pcard->code) {
 		str.append(dataManager.GetName(pcard->code));
+	} else if(select_continuous && pcard->chain_code) {
+		str.append(dataManager.GetName(pcard->chain_code));
 	}
 	if (pcard->location != LOCATION_DECK) {
 		if (pcard->overlayTarget) {
@@ -2580,6 +2416,10 @@ void ClientField::ShowCardInfoInList(ClientCard* pcard, irr::gui::IGUIElement* e
 			}
 		}
 	}
+	return str;
+}
+void ClientField::ShowCardInfoInList(ClientCard* pcard, irr::gui::IGUIElement* element, irr::gui::IGUIElement* parent) {
+	std::wstring str = BuildCardInfoInListText(pcard);
 	if(str.length() > 0) {
 		parent->addChild(mainGame->stCardListTip);
 		irr::core::rect<irr::s32> ePos = element->getRelativePosition();
@@ -2595,6 +2435,199 @@ void ClientField::ShowCardInfoInList(ClientCard* pcard, irr::gui::IGUIElement* e
 		mainGame->stCardListTip->setRelativePosition(irr::core::recti(x - w, y - 10, x + w, y - 10 + dTip.Height));
 		mainGame->stCardListTip->setVisible(true);
 	}
+}
+void ClientField::OnSelectCardIndex(int index) {
+	if(mainGame->dInfo.isReplay)
+		return;
+	if(index < 0 || index >= static_cast<int>(selectable_cards.size()))
+		return;
+	auto updateLegacyLabel = [&](int idx, ClientCard* card) {
+		if(mainGame->gameConf.modern_ui)
+			return;
+		int offset = mainGame->scrCardList->getPos() / 10;
+		int slot = idx - offset;
+		if(slot >= 0 && slot < 5)
+			SetCardListLabel(mainGame->stCardPos[slot], card, true);
+	};
+	switch(mainGame->dInfo.curMsg) {
+	case MSG_SELECT_IDLECMD:
+	case MSG_SELECT_BATTLECMD:
+	case MSG_SELECT_CHAIN: {
+		if(list_command == COMMAND_LIST)
+			break;
+		if(list_command == COMMAND_SPSUMMON) {
+			command_card = selectable_cards[index];
+			int idx = 0;
+			while(spsummonable_cards[idx] != command_card) idx++;
+			DuelClient::SetResponseI((idx << 16) + 1);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+			ShowCancelOrFinishButton(0);
+			break;
+		}
+		if(list_command == COMMAND_ACTIVATE || list_command == COMMAND_OPERATION) {
+			command_card = selectable_cards[index];
+			select_options.clear();
+			select_options_index.clear();
+			for(size_t i = 0; i < activatable_cards.size(); ++i) {
+				if(activatable_cards[i] == command_card) {
+					if(activatable_descs[i].second & EDESC_OPERATION) {
+						if(list_command == COMMAND_ACTIVATE) continue;
+					} else {
+						if(list_command == COMMAND_OPERATION) continue;
+					}
+					select_options.push_back(activatable_descs[i].first);
+					select_options_index.push_back(i);
+				}
+			}
+			if(select_options.size() == 1) {
+				int idx = select_options_index[0];
+				if(mainGame->dInfo.curMsg == MSG_SELECT_IDLECMD) {
+					DuelClient::SetResponseI((idx << 16) + 5);
+				} else if(mainGame->dInfo.curMsg == MSG_SELECT_BATTLECMD) {
+					DuelClient::SetResponseI(idx << 16);
+				} else {
+					DuelClient::SetResponseI(idx);
+				}
+				mainGame->HideElement(mainGame->wCardSelect, true);
+			} else {
+				mainGame->wCardSelect->setVisible(false);
+				ShowSelectOption();
+			}
+			break;
+		}
+		break;
+	}
+	case MSG_SELECT_CARD: {
+		command_card = selectable_cards[index];
+		if(command_card->is_selected) {
+			command_card->is_selected = false;
+			auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
+			if(it != selected_cards.end())
+				selected_cards.erase(it);
+		} else {
+			command_card->is_selected = true;
+			selected_cards.push_back(command_card);
+		}
+		updateLegacyLabel(index, command_card);
+		int sel = static_cast<int>(selected_cards.size());
+		if(sel >= select_max) {
+			SetResponseSelectedCards();
+			ShowCancelOrFinishButton(0);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+		} else if(sel >= select_min) {
+			select_ready = true;
+			mainGame->btnSelectOK->setVisible(true);
+			ShowCancelOrFinishButton(2);
+		} else {
+			select_ready = false;
+			mainGame->btnSelectOK->setVisible(false);
+			if(select_cancelable && sel == 0)
+				ShowCancelOrFinishButton(1);
+			else
+				ShowCancelOrFinishButton(0);
+		}
+		break;
+	}
+	case MSG_SELECT_UNSELECT_CARD: {
+		command_card = selectable_cards[index];
+		command_card->is_selected = !command_card->is_selected;
+		updateLegacyLabel(index, command_card);
+		selected_cards.push_back(command_card);
+		if(selected_cards.size() > 0) {
+			SetResponseSelectedCards();
+			ShowCancelOrFinishButton(0);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+		}
+		break;
+	}
+	case MSG_SELECT_SUM: {
+		command_card = selectable_cards[index];
+		if(command_card->is_selected) {
+			command_card->is_selected = false;
+			auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
+			if(it != selected_cards.end())
+				selected_cards.erase(it);
+		} else {
+			command_card->is_selected = true;
+			selected_cards.push_back(command_card);
+		}
+		updateLegacyLabel(index, command_card);
+		ShowSelectSum(true);
+		break;
+	}
+	case MSG_SORT_CARD: {
+		if(index < 0 || index >= static_cast<int>(sort_list.size()))
+			break;
+		wchar_t formatBuffer[2048];
+		if(sort_list[index]) {
+			select_min--;
+			int sel = sort_list[index];
+			sort_list[index] = 0;
+			for(int i = 0; i < select_max; ++i)
+				if(sort_list[i] > sel)
+					sort_list[i]--;
+			if(!mainGame->gameConf.modern_ui) {
+				int offset = mainGame->scrCardList->getPos() / 10;
+				for(int i = 0; i < 5; ++i) {
+					if(offset + i >= select_max)
+						break;
+					if(sort_list[offset + i]) {
+						myswprintf(formatBuffer, L"%d", sort_list[offset + i]);
+						mainGame->stCardPos[i]->setText(formatBuffer);
+					} else
+						mainGame->stCardPos[i]->setText(L"");
+				}
+			}
+		} else {
+			select_min++;
+			sort_list[index] = select_min;
+			if(!mainGame->gameConf.modern_ui) {
+				int offset = mainGame->scrCardList->getPos() / 10;
+				int slot = index - offset;
+				if(slot >= 0 && slot < 5) {
+					myswprintf(formatBuffer, L"%d", select_min);
+					mainGame->stCardPos[slot]->setText(formatBuffer);
+				}
+			}
+			if(select_min == select_max) {
+				unsigned char respbuf[SIZE_RETURN_VALUE];
+				for(int i = 0; i < select_max; ++i)
+					respbuf[i] = sort_list[i] - 1;
+				DuelClient::SetResponseB(respbuf, select_max);
+				mainGame->HideElement(mainGame->wCardSelect, true);
+				sort_list.clear();
+			}
+		}
+		break;
+	}
+	}
+}
+void ClientField::OnSelectCardOK() {
+	if(mainGame->dInfo.isReplay) {
+		mainGame->HideElement(mainGame->wCardSelect);
+		return;
+	}
+	if(mainGame->dInfo.curMsg == MSG_SELECT_CARD || mainGame->dInfo.curMsg == MSG_SELECT_SUM) {
+		if(select_ready) {
+			SetResponseSelectedCards();
+			ShowCancelOrFinishButton(0);
+			mainGame->HideElement(mainGame->wCardSelect, true);
+		}
+	} else if(mainGame->dInfo.curMsg == MSG_CONFIRM_CARDS) {
+		mainGame->HideElement(mainGame->wCardSelect);
+		mainGame->actionSignal.Set();
+	} else if(mainGame->dInfo.curMsg == MSG_SELECT_UNSELECT_CARD) {
+		DuelClient::SetResponseI(-1);
+		ShowCancelOrFinishButton(0);
+		mainGame->HideElement(mainGame->wCardSelect, true);
+	} else {
+		mainGame->HideElement(mainGame->wCardSelect);
+		if(mainGame->dInfo.curMsg == MSG_SELECT_CHAIN && !chain_forced)
+			ShowCancelOrFinishButton(1);
+	}
+}
+void ClientField::OnDisplayCardOK() {
+	mainGame->HideElement(mainGame->wCardDisplay);
 }
 void ClientField::SetResponseSelectedCards() const {
 	unsigned char respbuf[SIZE_RETURN_VALUE]{};

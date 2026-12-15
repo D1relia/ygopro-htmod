@@ -2,6 +2,7 @@
 #define CLIENT_FIELD_H
 
 #include "config.h"
+#include <string>
 #include <vector>
 #include <set>
 #include <map>
@@ -167,7 +168,11 @@ public:
 	void UpdateChainButtons();
 	void ShowCancelOrFinishButton(int buttonOp);
 	void SetShowMark(ClientCard* pcard, bool enable);
+	std::wstring BuildCardInfoInListText(ClientCard* pcard) const;
 	void ShowCardInfoInList(ClientCard* pcard, irr::gui::IGUIElement* element, irr::gui::IGUIElement* parent);
+	void OnSelectCardIndex(int index);
+	void OnSelectCardOK();
+	void OnDisplayCardOK();
 	void SetResponseSelectedCards() const;
 	void SetResponseSelectedOption() const;
 	void CancelOrFinish();

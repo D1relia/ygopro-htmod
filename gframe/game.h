@@ -360,6 +360,70 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	void DrawZoneSummary();
 	void DrawZoneRevealDrawer();
 	void DrawMiniControlAccents();
+
+	struct CardGridItem {
+		int origIndex{ -1 };
+		int section{ 0 };            // 0=单一区块/我方, 1=对手
+		irr::core::recti cellRect;   // 相对 viewRect 左上角 (未减去 scrollY)
+		irr::core::recti labelRect;  // 相对 viewRect 左上角
+		irr::core::recti cardRect;   // 相对 viewRect 左上角
+	};
+	struct CardGridSection {
+		bool isOpp{ false };
+		int count{ 0 };
+		irr::core::recti headerRect; // 相对 viewRect 左上角 (仅分双区时有效)
+	};
+	struct CardGridLayout {
+		bool isSelect{ true };
+		bool splitBySide{ false };
+		int singleSide{ -1 };        // -1=中性/连续效果/混合, 0=全我方, 1=全对手
+		int meCount{ 0 };
+		int oppCount{ 0 };
+		int cols{ 1 };
+		irr::s32 winW{ 0 };
+		irr::s32 winH{ 0 };
+		irr::s32 panelRad{ 10 };
+		irr::s32 headerH{ 0 };
+		irr::s32 footerH{ 0 };
+		irr::s32 padX{ 0 };
+		irr::s32 padY{ 0 };
+		irr::s32 cardW{ 0 };
+		irr::s32 cardH{ 0 };
+		irr::s32 labelH{ 0 };
+		irr::s32 gapX{ 0 };
+		irr::s32 gapY{ 0 };
+		irr::s32 sbW{ 0 };
+		irr::s32 contentH{ 0 };
+		irr::s32 maxScroll{ 0 };
+		irr::core::recti winRect;     // 绝对屏幕坐标
+		irr::core::recti headerRect;  // 绝对坐标
+		irr::core::recti closeBtnRect;// 绝对坐标 (可关闭查看模式时有效)
+		irr::core::recti viewRect;    // 绝对坐标 (卡片裁剪视口)
+		irr::core::recti sbTrackRect; // 绝对坐标
+		irr::core::recti sbThumbRect; // 绝对坐标
+		irr::core::recti footerRect;  // 绝对坐标
+		irr::core::recti okBtnRect;   // 绝对坐标
+		std::vector<CardGridSection> sections;
+		std::vector<CardGridItem> items;
+	};
+	struct CardGridState {
+		irr::s32 scrollY{ 0 };
+		int hoverItem{ -1 };          // -1=无, -2=OK按钮, -3=关闭按钮, >=0=items索引
+		int hoverOrigIndex{ -1 };     // 用于安全清理 SetShowMark
+		bool draggingSb{ false };
+		irr::s32 dragSbOffset{ 0 };
+		bool draggingWin{ false };
+		irr::core::vector2di dragWinOffset{ 0, 0 };
+		bool userMoved{ false };
+		uint32_t openSeq{ 0 };
+	};
+	CardGridState card_grid[2];       // 0=wCardSelect, 1=wCardDisplay
+	uint32_t card_grid_seq{ 0 };
+
+	void ResetCardGridState(int which, bool clearPosition = true);
+	CardGridLayout BuildCardGridLayout(int which) const;
+	bool HandleCardGridEvent(const irr::SEvent& event);
+	void DrawCardGrid();
 	void LoadExpansions(const char* expansions_path, std::vector<std::string>* deferred_text_dbs = nullptr, std::vector<std::string>* deferred_strings = nullptr);
 	void LoadExpansionsAll();
 	std::vector<std::wstring> GetExpansionsList(const wchar_t * suffix = nullptr);

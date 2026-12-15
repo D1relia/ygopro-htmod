@@ -467,6 +467,13 @@ void ClientField::ShowSelectCard(bool buttonok, bool is_continuous) {
 			std::shuffle(selectable_cards.begin(), selectable_cards.end(), rnd);
 		}
 	}
+	if(mainGame->gameConf.modern_ui) {
+		mainGame->ResetCardGridState(0, true);
+		mainGame->btnSelectOK->setVisible(buttonok);
+		mainGame->ResizeCardSelectButtons(mainGame->wCardSelect, mainGame->stCardPos, mainGame->btnCardSelect, mainGame->scrCardList, mainGame->btnSelectOK, selectable_cards);
+		mainGame->PopupElement(mainGame->wCardSelect);
+		return;
+	}
 	int ct = 5;
 	if(selectable_cards.size() <= 5) {
 		ct = selectable_cards.size();
@@ -516,6 +523,15 @@ void ClientField::ShowSelectCard(bool buttonok, bool is_continuous) {
 	mainGame->PopupElement(mainGame->wCardSelect);
 }
 void ClientField::ShowChainCard() {
+	if(mainGame->gameConf.modern_ui) {
+		if(mainGame->stHintMsg && mainGame->stHintMsg->getText() && mainGame->stHintMsg->getText()[0])
+			mainGame->wCardSelect->setText(mainGame->stHintMsg->getText());
+		mainGame->ResetCardGridState(0, true);
+		mainGame->btnSelectOK->setVisible(!chain_forced);
+		mainGame->ResizeCardSelectButtons(mainGame->wCardSelect, mainGame->stCardPos, mainGame->btnCardSelect, mainGame->scrCardList, mainGame->btnSelectOK, selectable_cards);
+		mainGame->PopupElement(mainGame->wCardSelect);
+		return;
+	}
 	int ct = 5;
 	if(selectable_cards.size() <= 5) {
 		ct = selectable_cards.size();
@@ -551,6 +567,13 @@ void ClientField::ShowChainCard() {
 	mainGame->PopupElement(mainGame->wCardSelect);
 }
 void ClientField::ShowLocationCard() {
+	if(mainGame->gameConf.modern_ui) {
+		mainGame->ResetCardGridState(1, true);
+		mainGame->btnDisplayOK->setVisible(true);
+		mainGame->ResizeCardSelectButtons(mainGame->wCardDisplay, mainGame->stDisplayPos, mainGame->btnCardDisplay, mainGame->scrDisplayList, mainGame->btnDisplayOK, display_cards);
+		mainGame->PopupElement(mainGame->wCardDisplay);
+		return;
+	}
 	int ct = 5;
 	if(display_cards.size() <= 5) {
 		ct = display_cards.size();
@@ -1134,7 +1157,7 @@ bool ClientField::ShowSelectSum(bool panelmode) {
 	if(panelmode) {
 		mainGame->wCardSelect->setText(textBuffer);
 		mainGame->wCardSelect->setVisible(false);
-		mainGame->dField.ShowSelectCard();
+		mainGame->dField.ShowSelectCard(select_ready);
 	} else {
 		mainGame->stHintMsg->setText(textBuffer);
 		mainGame->stHintMsg->setVisible(true);

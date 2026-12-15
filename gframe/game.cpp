@@ -2828,6 +2828,8 @@ void Game::CloseGameWindow() {
 	wANRace->setVisible(false);
 	wCardSelect->setVisible(false);
 	wCardDisplay->setVisible(false);
+	ResetCardGridState(0, true);
+	ResetCardGridState(1, true);
 	wCmdMenu->setVisible(false);
 	wFTSelect->setVisible(false);
 	wHand->setVisible(false);
@@ -3367,6 +3369,49 @@ void Game::ResizeCardSelectButtons(irr::gui::IGUIWindow* window,
 								   irr::gui::IGUIScrollBar* scrollbar,
 								   irr::gui::IGUIButton* buttonOK,
 								   const std::vector<ClientCard*>& cards) {
+	if(gameConf.modern_ui && (window == wCardSelect || window == wCardDisplay)) {
+		int which = (window == wCardSelect) ? 0 : 1;
+		window->setDrawTitlebar(false);
+		window->setDrawBackground(false);
+		for(int i = 0; i < 5; ++i) {
+			if(labels[i]) labels[i]->setVisible(false);
+			if(images[i]) images[i]->setVisible(false);
+		}
+		if(scrollbar)
+			scrollbar->setVisible(false);
+		if(buttonOK)
+			buttonOK->setRelativePosition(irr::core::recti(0, 0, 0, 0));
+		if(stCardListTip)
+			stCardListTip->setVisible(false);
+		CardGridLayout layout = BuildCardGridLayout(which);
+		irr::s32 fieldLeft = static_cast<irr::s32>(306.0f * xScale + 0.5f);
+		irr::s32 fieldRight = static_cast<irr::s32>(window_size.Width) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * xScale + 0.5f));
+		irr::s32 fieldTop = static_cast<irr::s32>(56.0f * yScale + 0.5f);
+		irr::s32 fieldBot = static_cast<irr::s32>(window_size.Height) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * yScale + 0.5f));
+		irr::s32 cx = static_cast<irr::s32>(663.0f * xScale + 0.5f);
+		irr::s32 cy = static_cast<irr::s32>(342.0f * yScale + 0.5f);
+		irr::s32 winX = cx - layout.winW / 2;
+		irr::s32 winY = cy - layout.winH / 2;
+		if(winX + layout.winW > fieldRight)
+			winX = fieldRight - layout.winW;
+		if(winX < fieldLeft)
+			winX = fieldLeft;
+		if(winY + layout.winH > fieldBot)
+			winY = fieldBot - layout.winH;
+		if(winY < fieldTop)
+			winY = fieldTop;
+		if(winX < 4) winX = 4;
+		if(winY < 4) winY = 4;
+		window->setRelativePosition(irr::core::recti(winX, winY, winX + layout.winW, winY + layout.winH));
+		CardGridLayout finalLayout = BuildCardGridLayout(which);
+		card_grid[which].scrollY = std::max<irr::s32>(0, std::min<irr::s32>(finalLayout.maxScroll, card_grid[which].scrollY));
+		card_grid[which].userMoved = false;
+		return;
+	}
+	if(window) {
+		window->setDrawTitlebar(true);
+		window->setDrawBackground(true);
+	}
 	float _xScale = gameConf.resize_select_window ? xScale : 1.0f;
 	float _yScale = gameConf.resize_select_window ? yScale : 1.2f;
 	irr::s32 gap = 5 * _xScale + 0.5f;
@@ -4967,6 +5012,540 @@ bool Game::HandleZoneSummaryEvent(const irr::SEvent& event) {
 		zone_hover_panel = -1;
 		zone_hover_slot = -1;
 		zone_hover_part = 0;
+	}
+	return false;
+}
+
+void Game::ResetCardGridState(int which, bool clearPosition) {
+	if(which < 0 || which > 1)
+		return;
+	auto& st = card_grid[which];
+	const auto& cards = (which == 0) ? dField.selectable_cards : dField.display_cards;
+	if(st.hoverOrigIndex >= 0 && st.hoverOrigIndex < static_cast<int>(cards.size())) {
+		if(cards[st.hoverOrigIndex])
+			dField.SetShowMark(cards[st.hoverOrigIndex], false);
+	}
+	st.scrollY = 0;
+	st.hoverItem = -1;
+	st.hoverOrigIndex = -1;
+	st.draggingSb = false;
+	st.dragSbOffset = 0;
+	st.draggingWin = false;
+	if(clearPosition)
+		st.userMoved = false;
+}
+
+Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
+	CardGridLayout L;
+	L.isSelect = (which == 0);
+	irr::gui::IGUIWindow* window = L.isSelect ? wCardSelect : wCardDisplay;
+	const auto& cards = L.isSelect ? dField.selectable_cards : dField.display_cards;
+
+	auto isCardOpp = [](const ClientCard* pcard) -> bool {
+		if(!pcard)
+			return false;
+		if(pcard->location == LOCATION_OVERLAY && pcard->overlayTarget)
+			return pcard->overlayTarget->controler != 0;
+		return pcard->controler != 0;
+	};
+
+	const bool preserveOrder = L.isSelect && (dInfo.curMsg == MSG_SORT_CARD || dField.select_continuous);
+	for(auto* c : cards) {
+		if(isCardOpp(c))
+			++L.oppCount;
+		else
+			++L.meCount;
+	}
+	L.splitBySide = (!preserveOrder && L.meCount > 0 && L.oppCount > 0);
+	if(L.isSelect && dField.select_continuous) {
+		L.singleSide = -1;
+	} else if(L.splitBySide) {
+		L.singleSide = -1;
+	} else if(L.meCount > 0 && L.oppCount == 0) {
+		L.singleSide = 0;
+	} else if(L.oppCount > 0 && L.meCount == 0) {
+		L.singleSide = 1;
+	} else {
+		L.singleSide = -1;
+	}
+
+	const float uiScale = std::min(xScale, yScale);
+	const irr::s32 fieldLeft = static_cast<irr::s32>(306.0f * xScale + 0.5f);
+	const irr::s32 fieldRight = static_cast<irr::s32>(window_size.Width) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * xScale + 0.5f));
+	const irr::s32 fieldTop = static_cast<irr::s32>(56.0f * yScale + 0.5f);
+	const irr::s32 fieldBot = static_cast<irr::s32>(window_size.Height) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * yScale + 0.5f));
+	const irr::s32 availW = std::max<irr::s32>(320, fieldRight - fieldLeft);
+	const irr::s32 availH = std::max<irr::s32>(240, fieldBot - fieldTop);
+
+	auto* hdrFont = zoneHdrFont ? zoneHdrFont : guiFont;
+	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
+	auto* tagFont = zoneTagFont ? zoneTagFont : miniFont;
+	const irr::s32 hdrTxtH = hdrFont ? static_cast<irr::s32>(hdrFont->getDimension(L"墓地").Height) : static_cast<irr::s32>(16.0f * uiScale + 0.5f);
+	const irr::s32 tagTxtH = tagFont ? static_cast<irr::s32>(tagFont->getDimension(L"墓地[18]").Height) : static_cast<irr::s32>(12.0f * uiScale + 0.5f);
+
+	L.padX = std::max<irr::s32>(10, static_cast<irr::s32>(14.0f * uiScale + 0.5f));
+	L.padY = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	L.gapX = std::max<irr::s32>(6, static_cast<irr::s32>(8.0f * uiScale + 0.5f));
+	L.gapY = std::max<irr::s32>(6, static_cast<irr::s32>(9.0f * uiScale + 0.5f));
+	L.sbW = std::max<irr::s32>(6, static_cast<irr::s32>(7.0f * uiScale + 0.5f));
+	const irr::s32 sbGap = std::max<irr::s32>(6, static_cast<irr::s32>(8.0f * uiScale + 0.5f));
+	L.panelRad = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	L.headerH = std::max<irr::s32>(static_cast<irr::s32>(34.0f * uiScale + 0.5f), hdrTxtH + L.padY + 4);
+	L.footerH = std::max<irr::s32>(static_cast<irr::s32>(38.0f * uiScale + 0.5f), hdrTxtH + L.padY + 10);
+	L.labelH = std::max<irr::s32>(static_cast<irr::s32>(17.0f * uiScale + 0.5f), tagTxtH + 4);
+	const irr::s32 labelGap = std::max<irr::s32>(2, static_cast<irr::s32>(3.0f * uiScale + 0.5f));
+	const irr::s32 secHdrH = std::max<irr::s32>(static_cast<irr::s32>(22.0f * uiScale + 0.5f), tagTxtH + 8);
+	const irr::s32 secGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	const irr::s32 secBodyGap = std::max<irr::s32>(4, L.gapY / 2);
+
+	constexpr int MAX_COLS = 8;
+	constexpr int MAX_VISIBLE_ROWS = 3;
+	const int totalCards = static_cast<int>(cards.size());
+	const int maxSecCards = L.splitBySide ? std::max<int>(L.meCount, L.oppCount) : totalCards;
+	L.cols = std::max<int>(1, std::min<int>(MAX_COLS, maxSecCards));
+
+	const int meRows = L.splitBySide ? ((L.meCount + L.cols - 1) / L.cols) : 0;
+	const int oppRows = L.splitBySide ? ((L.oppCount + L.cols - 1) / L.cols) : 0;
+	const int totalRows = L.splitBySide ? (meRows + oppRows) : std::max<int>(1, (totalCards + L.cols - 1) / L.cols);
+
+	const irr::s32 sbReserve = L.sbW + sbGap;
+	const irr::s32 maxWFromWidth = (availW - L.padX * 2 - sbReserve - L.gapX * (MAX_COLS - 1)) / MAX_COLS;
+	const irr::s32 maxViewH = std::max<irr::s32>(120, availH - L.headerH - L.footerH - L.padY * 2);
+	const irr::s32 extraSecH = L.splitBySide ? (secHdrH * 2 + secGap + secBodyGap * 2) : 0;
+	const irr::s32 maxCellH = std::max<irr::s32>(64, (maxViewH - extraSecH - L.gapY * (MAX_VISIBLE_ROWS - 1)) / MAX_VISIBLE_ROWS);
+	const irr::s32 maxCardHFromHeight = std::max<irr::s32>(48, maxCellH - L.labelH - labelGap);
+	const irr::s32 maxWFromHeight = static_cast<irr::s32>(maxCardHFromHeight * static_cast<float>(CARD_IMG_WIDTH) / CARD_IMG_HEIGHT);
+
+	irr::s32 cardW = std::max<irr::s32>(44, std::min<irr::s32>(maxWFromWidth, maxWFromHeight));
+	if(!L.splitBySide && totalRows == 1 && L.cols <= 5) {
+		irr::s32 boostW = static_cast<irr::s32>(cardW * 1.18f + 0.5f);
+		irr::s32 maxW5 = (availW - L.padX * 2 - L.gapX * 4) / 5;
+		irr::s32 maxH1 = std::max<irr::s32>(48, maxViewH - L.labelH - labelGap);
+		irr::s32 maxW1 = static_cast<irr::s32>(maxH1 * static_cast<float>(CARD_IMG_WIDTH) / CARD_IMG_HEIGHT);
+		cardW = std::min<irr::s32>(boostW, std::min<irr::s32>(maxW5, maxW1));
+	}
+	L.cardW = cardW;
+	L.cardH = static_cast<irr::s32>(cardW * static_cast<float>(CARD_IMG_HEIGHT) / CARD_IMG_WIDTH + 0.5f);
+	const irr::s32 cellH = L.labelH + labelGap + L.cardH;
+
+	const irr::s32 gridW = L.cols * L.cardW + std::max<irr::s32>(0, L.cols - 1) * L.gapX;
+	irr::s32 contentH = 0;
+	if(!L.splitBySide) {
+		contentH = totalRows * cellH + std::max<irr::s32>(0, totalRows - 1) * L.gapY;
+	} else {
+		contentH = secHdrH + secBodyGap + meRows * cellH + std::max<irr::s32>(0, meRows - 1) * L.gapY
+			+ secGap + secHdrH + secBodyGap + oppRows * cellH + std::max<irr::s32>(0, oppRows - 1) * L.gapY;
+	}
+	L.contentH = contentH;
+
+	const irr::s32 visibleRowsCap = std::min<irr::s32>(maxViewH,
+		MAX_VISIBLE_ROWS * cellH + (MAX_VISIBLE_ROWS - 1) * L.gapY + extraSecH);
+	const bool needScroll = (contentH > visibleRowsCap);
+	const irr::s32 viewH = needScroll ? visibleRowsCap : std::max<irr::s32>(cellH, contentH);
+	L.maxScroll = needScroll ? std::max<irr::s32>(0, contentH - viewH) : 0;
+
+	irr::s32 titleMinW = static_cast<irr::s32>(340.0f * uiScale + 0.5f);
+	if(window && hdrFont) {
+		const wchar_t* title = window->getText();
+		if(title && title[0]) {
+			irr::s32 tw = static_cast<irr::s32>(hdrFont->getDimension(title).Width);
+			irr::s32 chromeW = static_cast<irr::s32>(165.0f * uiScale + 0.5f);
+			titleMinW = std::max<irr::s32>(titleMinW, tw + chromeW);
+		}
+	}
+	const irr::s32 rawW = std::max<irr::s32>(titleMinW, gridW + L.padX * 2 + (needScroll ? sbReserve : 0));
+	L.winW = std::min<irr::s32>(availW, rawW);
+	L.winH = std::min<irr::s32>(availH, L.headerH + L.padY + viewH + L.padY + L.footerH);
+
+	if(window) {
+		L.winRect = window->getAbsolutePosition();
+		if(L.winRect.getWidth() <= 0 || L.winRect.getHeight() <= 0)
+			L.winRect = irr::core::recti(0, 0, L.winW, L.winH);
+	} else {
+		L.winRect = irr::core::recti(0, 0, L.winW, L.winH);
+	}
+
+	const irr::s32 wx = L.winRect.UpperLeftCorner.X;
+	const irr::s32 wy = L.winRect.UpperLeftCorner.Y;
+	const irr::s32 curW = L.winRect.getWidth();
+	const irr::s32 curH = L.winRect.getHeight();
+
+	L.headerRect = irr::core::recti(wx, wy, wx + curW, wy + L.headerH);
+	const irr::s32 closeSz = std::max<irr::s32>(18, L.headerH - L.padY * 2 + 2);
+	const irr::s32 hCy = wy + L.headerH / 2;
+	L.closeBtnRect = irr::core::recti(wx + curW - L.padX - closeSz, hCy - closeSz / 2,
+		wx + curW - L.padX, hCy + closeSz / 2);
+
+	const irr::s32 viewTop = wy + L.headerH + L.padY;
+	const irr::s32 viewBot = std::max<irr::s32>(viewTop + 1, wy + curH - L.footerH - L.padY);
+	const irr::s32 viewLeft = wx + L.padX;
+	const irr::s32 viewRight = wx + curW - L.padX - (needScroll ? sbReserve : 0);
+	L.viewRect = irr::core::recti(viewLeft, viewTop, std::max<irr::s32>(viewLeft + 1, viewRight), viewBot);
+
+	if(needScroll) {
+		L.sbTrackRect = irr::core::recti(wx + curW - L.padX - L.sbW, viewTop, wx + curW - L.padX, viewBot);
+		const irr::s32 actualViewH = std::max<irr::s32>(1, L.viewRect.getHeight());
+		const irr::s32 actualMaxScroll = std::max<irr::s32>(0, L.contentH - actualViewH);
+		L.maxScroll = actualMaxScroll;
+		const irr::s32 clampedScroll = std::max<irr::s32>(0, std::min<irr::s32>(actualMaxScroll, card_grid[which].scrollY));
+		const irr::s32 trackH = std::max<irr::s32>(1, L.sbTrackRect.getHeight());
+		const irr::s32 thumbH = std::max<irr::s32>(24, trackH * actualViewH / std::max<irr::s32>(1, L.contentH));
+		const irr::s32 travel = std::max<irr::s32>(0, trackH - thumbH);
+		const irr::s32 thumbY = L.sbTrackRect.UpperLeftCorner.Y + ((actualMaxScroll > 0 && travel > 0)
+			? static_cast<irr::s32>(static_cast<long long>(travel) * clampedScroll / actualMaxScroll) : 0);
+		L.sbThumbRect = irr::core::recti(L.sbTrackRect.UpperLeftCorner.X, thumbY, L.sbTrackRect.LowerRightCorner.X, thumbY + thumbH);
+	}
+
+	L.footerRect = irr::core::recti(wx, wy + curH - L.footerH, wx + curW, wy + curH);
+	const irr::s32 okW = std::max<irr::s32>(static_cast<irr::s32>(96.0f * uiScale + 0.5f), static_cast<irr::s32>(108.0f * uiScale + 0.5f));
+	const irr::s32 okH = std::max<irr::s32>(24, L.footerH - L.padY - 2);
+	const irr::s32 fCx = wx + curW / 2;
+	const irr::s32 fCy = L.footerRect.UpperLeftCorner.Y + L.footerH / 2;
+	L.okBtnRect = irr::core::recti(fCx - okW / 2, fCy - okH / 2, fCx + okW / 2, fCy + okH / 2);
+
+	const irr::s32 viewW = std::max<irr::s32>(1, L.viewRect.getWidth());
+	const irr::s32 gridOffsetX = std::max<irr::s32>(0, (viewW - gridW) / 2);
+
+	L.items.reserve(cards.size());
+	if(!L.splitBySide) {
+		for(int i = 0; i < totalCards; ++i) {
+			const int r = i / L.cols;
+			const int c = i % L.cols;
+			const irr::s32 x = gridOffsetX + c * (L.cardW + L.gapX);
+			const irr::s32 y = r * (cellH + L.gapY);
+			CardGridItem item;
+			item.origIndex = i;
+			item.section = isCardOpp(cards[i]) ? 1 : 0;
+			item.labelRect = irr::core::recti(x, y, x + L.cardW, y + L.labelH);
+			item.cardRect = irr::core::recti(x, y + L.labelH + labelGap, x + L.cardW, y + cellH);
+			item.cellRect = irr::core::recti(x, y, x + L.cardW, y + cellH);
+			L.items.push_back(item);
+		}
+	} else {
+		irr::s32 curY = 0;
+		auto appendSection = [&](bool wantOpp) {
+			CardGridSection sec;
+			sec.isOpp = wantOpp;
+			sec.count = wantOpp ? L.oppCount : L.meCount;
+			sec.headerRect = irr::core::recti(gridOffsetX, curY, gridOffsetX + std::max<irr::s32>(gridW, viewW - gridOffsetX * 2), curY + secHdrH);
+			L.sections.push_back(sec);
+			curY += secHdrH + secBodyGap;
+			int idxInSec = 0;
+			for(int i = 0; i < totalCards; ++i) {
+				if(isCardOpp(cards[i]) != wantOpp)
+					continue;
+				const int r = idxInSec / L.cols;
+				const int c = idxInSec % L.cols;
+				const irr::s32 x = gridOffsetX + c * (L.cardW + L.gapX);
+				const irr::s32 y = curY + r * (cellH + L.gapY);
+				CardGridItem item;
+				item.origIndex = i;
+				item.section = wantOpp ? 1 : 0;
+				item.labelRect = irr::core::recti(x, y, x + L.cardW, y + L.labelH);
+				item.cardRect = irr::core::recti(x, y + L.labelH + labelGap, x + L.cardW, y + cellH);
+				item.cellRect = irr::core::recti(x, y, x + L.cardW, y + cellH);
+				L.items.push_back(item);
+				++idxInSec;
+			}
+			const int rows = (idxInSec + L.cols - 1) / L.cols;
+			curY += rows * cellH + std::max<irr::s32>(0, rows - 1) * L.gapY;
+		};
+		appendSection(false);
+		curY += secGap;
+		appendSection(true);
+	}
+	return L;
+}
+
+bool Game::HandleCardGridEvent(const irr::SEvent& event) {
+	if(!gameConf.modern_ui || !dInfo.isStarted || is_building)
+		return false;
+	if(wBigCard && wBigCard->isVisible())
+		return false;
+	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
+		return false;
+
+	const auto ev = event.MouseInput.Event;
+	if(ev != irr::EMIE_MOUSE_MOVED
+		&& ev != irr::EMIE_LMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_LMOUSE_LEFT_UP
+		&& ev != irr::EMIE_RMOUSE_PRESSED_DOWN
+		&& ev != irr::EMIE_RMOUSE_LEFT_UP
+		&& ev != irr::EMIE_MOUSE_WHEEL)
+		return false;
+
+	const bool selVis = (wCardSelect && wCardSelect->isVisible());
+	const bool dispVis = (wCardDisplay && wCardDisplay->isVisible());
+	if(!selVis && !dispVis)
+		return false;
+
+	const irr::core::vector2di mousepos(event.MouseInput.X, event.MouseInput.Y);
+
+	// 若有更高优先级的模态弹窗覆盖当前鼠标位置，则不拦截事件
+	irr::gui::IGUIElement* modals[] = {
+		wSurrender, wOptions, wQuery, wMessage, wACMessage, wCmdMenu
+	};
+	bool anyDragging = card_grid[0].draggingSb || card_grid[0].draggingWin
+		|| card_grid[1].draggingSb || card_grid[1].draggingWin;
+	if(!anyDragging) {
+		for(auto* m : modals) {
+			if(m && m->isVisible() && m->getAbsolutePosition().isPointInside(mousepos))
+				return false;
+		}
+	}
+
+	// 决定处理顺序：先处理正在拖拽的弹窗，否则按打开顺序从顶到底
+	int order[2] = { -1, -1 };
+	int orderCount = 0;
+	if(selVis && dispVis) {
+		if(card_grid[1].openSeq >= card_grid[0].openSeq) {
+			order[0] = 1; order[1] = 0;
+		} else {
+			order[0] = 0; order[1] = 1;
+		}
+		orderCount = 2;
+	} else if(selVis) {
+		order[0] = 0; orderCount = 1;
+	} else {
+		order[0] = 1; orderCount = 1;
+	}
+
+	auto isWindowFading = [&](irr::gui::IGUIWindow* win) -> bool {
+		for(const auto& fu : fadingList) {
+			if(fu.guiFading == win && fu.fadingFrame > 0)
+				return true;
+		}
+		return false;
+	};
+
+	auto clearHover = [&](int which) {
+		auto& st = card_grid[which];
+		const auto& cards = (which == 0) ? dField.selectable_cards : dField.display_cards;
+		if(st.hoverOrigIndex >= 0 && st.hoverOrigIndex < static_cast<int>(cards.size())) {
+			if(cards[st.hoverOrigIndex])
+				dField.SetShowMark(cards[st.hoverOrigIndex], false);
+		}
+		st.hoverItem = -1;
+		st.hoverOrigIndex = -1;
+	};
+
+	// 处理进行中的滚动条/标题栏拖拽
+	for(int k = 0; k < orderCount; ++k) {
+		const int which = order[k];
+		auto& st = card_grid[which];
+		irr::gui::IGUIWindow* win = (which == 0) ? wCardSelect : wCardDisplay;
+		if(st.draggingSb) {
+			if(ev == irr::EMIE_LMOUSE_LEFT_UP || !event.MouseInput.isLeftPressed()) {
+				st.draggingSb = false;
+				return true;
+			}
+			if(ev == irr::EMIE_MOUSE_MOVED) {
+				CardGridLayout L = BuildCardGridLayout(which);
+				const irr::s32 trackH = std::max<irr::s32>(1, L.sbTrackRect.getHeight());
+				const irr::s32 thumbH = std::max<irr::s32>(24, L.sbThumbRect.getHeight());
+				const irr::s32 travel = std::max<irr::s32>(0, trackH - thumbH);
+				if(L.maxScroll > 0 && travel > 0) {
+					irr::s32 relY = mousepos.Y - st.dragSbOffset - L.sbTrackRect.UpperLeftCorner.Y;
+					relY = std::max<irr::s32>(0, std::min<irr::s32>(travel, relY));
+					st.scrollY = static_cast<irr::s32>(static_cast<long long>(relY) * L.maxScroll / travel);
+				}
+			}
+			return true;
+		}
+		if(st.draggingWin) {
+			if(ev == irr::EMIE_LMOUSE_LEFT_UP || !event.MouseInput.isLeftPressed()) {
+				st.draggingWin = false;
+				return true;
+			}
+			if(ev == irr::EMIE_MOUSE_MOVED && win) {
+				auto rc = win->getRelativePosition();
+				irr::s32 w = rc.getWidth();
+				irr::s32 h = rc.getHeight();
+				irr::s32 nx = mousepos.X - st.dragWinOffset.X;
+				irr::s32 ny = mousepos.Y - st.dragWinOffset.Y;
+				irr::s32 maxX = std::max<irr::s32>(4, static_cast<irr::s32>(window_size.Width) - w - 4);
+				irr::s32 maxY = std::max<irr::s32>(4, static_cast<irr::s32>(window_size.Height) - 36);
+				nx = std::max<irr::s32>(4, std::min<irr::s32>(maxX, nx));
+				ny = std::max<irr::s32>(4, std::min<irr::s32>(maxY, ny));
+				win->setRelativePosition(irr::core::recti(nx, ny, nx + w, ny + h));
+				st.userMoved = true;
+			}
+			return true;
+		}
+	}
+
+	for(int k = 0; k < orderCount; ++k) {
+		const int which = order[k];
+		irr::gui::IGUIWindow* win = (which == 0) ? wCardSelect : wCardDisplay;
+		if(!win || !win->getAbsolutePosition().isPointInside(mousepos))
+			continue;
+
+		// 清理另一个窗口的悬停态
+		if(orderCount == 2)
+			clearHover(order[1 - k]);
+
+		if(isWindowFading(win))
+			return true;
+
+		auto& st = card_grid[which];
+		const auto& cards = (which == 0) ? dField.selectable_cards : dField.display_cards;
+		irr::gui::IGUIButton* okBtn = (which == 0) ? btnSelectOK : btnDisplayOK;
+		const bool okVisible = (okBtn && okBtn->isVisible());
+		const bool isActionMsg = (dInfo.curMsg == MSG_SELECT_CARD || dInfo.curMsg == MSG_SELECT_UNSELECT_CARD
+			|| dInfo.curMsg == MSG_SELECT_SUM || dInfo.curMsg == MSG_SORT_CARD);
+		const bool isCmdSelect = ((dInfo.curMsg == MSG_SELECT_IDLECMD || dInfo.curMsg == MSG_SELECT_BATTLECMD
+			|| dInfo.curMsg == MSG_SELECT_CHAIN) && dField.list_command != COMMAND_LIST);
+		const bool isInteractiveSelect = (which == 0) && !dInfo.isReplay && (dInfo.player_type != 7) && (isActionMsg || isCmdSelect);
+		const bool showCloseBtn = !isInteractiveSelect && okVisible;
+
+		CardGridLayout L = BuildCardGridLayout(which);
+		st.scrollY = std::max<irr::s32>(0, std::min<irr::s32>(L.maxScroll, st.scrollY));
+
+		if(stTip && stTip->isVisible())
+			stTip->setVisible(false);
+
+		// 右键：查看窗口快捷关闭；选卡窗口交给原版 CancelOrFinish
+		if(ev == irr::EMIE_RMOUSE_PRESSED_DOWN) {
+			if(which == 1 || dInfo.isReplay)
+				return true;
+			return false;
+		}
+		if(ev == irr::EMIE_RMOUSE_LEFT_UP) {
+			if(which == 1) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				dField.OnDisplayCardOK();
+				return true;
+			}
+			if(dInfo.isReplay) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				dField.OnSelectCardOK();
+				return true;
+			}
+			return false;
+		}
+
+		// 滚轮滚动
+		if(ev == irr::EMIE_MOUSE_WHEEL && event.MouseInput.Wheel != 0.0f) {
+			if(L.maxScroll > 0) {
+				const irr::s32 rowStep = L.labelH + L.cardH + L.gapY;
+				const irr::s32 wheelStep = std::max<irr::s32>(28, rowStep * 3 / 5);
+				const irr::s32 delta = (event.MouseInput.Wheel > 0.0f) ? -wheelStep : wheelStep;
+				st.scrollY = std::max<irr::s32>(0, std::min<irr::s32>(L.maxScroll, st.scrollY + delta));
+			}
+			return true;
+		}
+
+		// 关闭按钮 (×)
+		if(showCloseBtn && L.closeBtnRect.isPointInside(mousepos)) {
+			clearHover(which);
+			st.hoverItem = -3;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				if(which == 0)
+					dField.OnSelectCardOK();
+				else
+					dField.OnDisplayCardOK();
+			}
+			return true;
+		}
+
+		// 标题栏拖拽
+		if(L.headerRect.isPointInside(mousepos)) {
+			clearHover(which);
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+				st.draggingWin = true;
+				st.dragWinOffset = mousepos - win->getAbsolutePosition().UpperLeftCorner;
+				if(win->getParent())
+					win->getParent()->bringToFront(win);
+				st.openSeq = ++card_grid_seq;
+			}
+			return true;
+		}
+
+		// 底部确定按钮
+		if(okVisible && L.okBtnRect.isPointInside(mousepos)) {
+			clearHover(which);
+			st.hoverItem = -2;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				if(which == 0)
+					dField.OnSelectCardOK();
+				else
+					dField.OnDisplayCardOK();
+			}
+			return true;
+		}
+
+		// 滚动条点击/拖拽
+		if(L.maxScroll > 0 && L.sbTrackRect.isPointInside(mousepos)) {
+			clearHover(which);
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
+				const irr::s32 trackH = std::max<irr::s32>(1, L.sbTrackRect.getHeight());
+				const irr::s32 thumbH = std::max<irr::s32>(24, L.sbThumbRect.getHeight());
+				const irr::s32 travel = std::max<irr::s32>(0, trackH - thumbH);
+				if(L.sbThumbRect.isPointInside(mousepos)) {
+					st.dragSbOffset = mousepos.Y - L.sbThumbRect.UpperLeftCorner.Y;
+				} else if(travel > 0) {
+					st.dragSbOffset = thumbH / 2;
+					irr::s32 relY = mousepos.Y - st.dragSbOffset - L.sbTrackRect.UpperLeftCorner.Y;
+					relY = std::max<irr::s32>(0, std::min<irr::s32>(travel, relY));
+					st.scrollY = static_cast<irr::s32>(static_cast<long long>(relY) * L.maxScroll / travel);
+				}
+				st.draggingSb = true;
+			}
+			return true;
+		}
+
+		// 卡片网格命中检测
+		int hitIdx = -1;
+		if(L.viewRect.isPointInside(mousepos)) {
+			const irr::s32 localX = mousepos.X - L.viewRect.UpperLeftCorner.X;
+			const irr::s32 localY = mousepos.Y - L.viewRect.UpperLeftCorner.Y + st.scrollY;
+			const irr::core::vector2di localPt(localX, localY);
+			for(int i = 0; i < static_cast<int>(L.items.size()); ++i) {
+				if(L.items[i].cellRect.isPointInside(localPt)) {
+					hitIdx = i;
+					break;
+				}
+			}
+		}
+
+		if(hitIdx >= 0) {
+			const int origIdx = L.items[hitIdx].origIndex;
+			ClientCard* mcard = (origIdx >= 0 && origIdx < static_cast<int>(cards.size())) ? cards[origIdx] : nullptr;
+			if(st.hoverOrigIndex != origIdx) {
+				if(st.hoverOrigIndex >= 0 && st.hoverOrigIndex < static_cast<int>(cards.size()) && cards[st.hoverOrigIndex])
+					dField.SetShowMark(cards[st.hoverOrigIndex], false);
+				st.hoverOrigIndex = origIdx;
+				if(mcard) {
+					dField.SetShowMark(mcard, true);
+					if(mcard->code)
+						ShowCardInfo(mcard->code);
+					else if(which == 0 && dField.select_continuous && mcard->chain_code)
+						ShowCardInfo(mcard->chain_code);
+					else
+						ClearCardInfo(mcard->controler);
+				}
+			}
+			st.hoverItem = hitIdx;
+			if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN && mcard) {
+				soundManager.PlaySoundEffect(SOUND_BUTTON);
+				if(mcard->code)
+					ShowCardInfo(mcard->code);
+				else if(which == 0 && dField.select_continuous && mcard->chain_code)
+					ShowCardInfo(mcard->chain_code);
+				if(isInteractiveSelect)
+					dField.OnSelectCardIndex(origIdx);
+			}
+		} else {
+			clearHover(which);
+		}
+		return true;
+	}
+
+	if(ev == irr::EMIE_MOUSE_MOVED) {
+		if(selVis) clearHover(0);
+		if(dispVis) clearHover(1);
 	}
 	return false;
 }
