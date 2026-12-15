@@ -2511,13 +2511,10 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 		: std::max<irr::s32>(10, stName->getRelativePosition().UpperLeftCorner.X);
 	irr::s32 padTop = docked ? std::max<irr::s32>(5, static_cast<irr::s32>(9 * sy + 0.5f))
 		: stName->getRelativePosition().UpperLeftCorner.Y;
-	irr::s32 nameH = docked
-		? std::max<irr::s32>(22, fontH + 8)
-		: std::max<irr::s32>(26, stName->getRelativePosition().getHeight());
-	irr::s32 pinW = std::max<irr::s32>(24, nameH);
-	irr::s32 pinGap = 4;
-	irr::s32 nameRight = std::max<irr::s32>(padX + 24, infoW - padX - pinW - pinGap);
-	stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, nameRight, padTop + nameH));
+	if(docked) {
+		irr::s32 nameH = std::max<irr::s32>(22, fontH + 8);
+		stName->setRelativePosition(irr::core::rect<irr::s32>(padX, padTop, infoW - padX, padTop + nameH));
+	}
 	{
 		const auto& nameRc = stName->getRelativePosition();
 		irr::s32 curNameH = nameRc.getHeight();
@@ -2581,6 +2578,9 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 	else {
 		stSetName->setText(L"");
 	}
+	irr::s32 pinH = std::max<irr::s32>(16, std::min<irr::s32>(lineH - 2, fontH + 2));
+	irr::s32 pinW = pinH + 4;
+	irr::s32 pinGap = 6;
 	if(is_valid && cit->second.type & TYPE_MONSTER) {
 		auto& cd = cit->second;
 		const auto& type = dataManager.FormatType(cd.type);
@@ -2621,13 +2621,19 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 		stDataInfo->setText(formatBuffer);
 		int offset_arrows = offset_info;
 		dtxt = guiFont->getDimension(formatBuffer);
-		if(dtxt.Width > (unsigned int)(rightX - padX))
+		irr::s32 dataMaxW = std::max<irr::s32>(24, rightX - padX - pinW - pinGap);
+		if(dtxt.Width > (unsigned int)dataMaxW)
 			offset_arrows += lineH;
 		irr::s32 y1 = infoTop + lineH + offset_info;
 		irr::s32 y2 = infoTop + lineH * 2 + offset_arrows;
 		irr::s32 textTop = y2 + offset + sepGap;
 		stInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, infoTop, rightX, y1));
-		stDataInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, rightX, y2));
+		stDataInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, rightX - pinW - pinGap, y2));
+		irr::s32 pinRowTop = y2 - lineH;
+		irr::s32 pinTop = pinRowTop + std::max<irr::s32>(0, (lineH - pinH) / 2 - 1);
+		if(pinTop + pinH > y2 - 2)
+			pinTop = std::max<irr::s32>(pinRowTop, y2 - 2 - pinH);
+		cardinfo_pin_rel_rect = irr::core::recti(rightX - pinW, pinTop, rightX, pinTop + pinH);
 		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
 		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
 		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y2, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y2 + offset));
@@ -2650,7 +2656,11 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 		stDataInfo->setText(L"");
 		irr::s32 y1 = infoTop + lineH;
 		irr::s32 textTop = y1 + offset + sepGap;
-		stInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, infoTop, rightX, y1));
+		stInfo->setRelativePosition(irr::core::rect<irr::s32>(padX, infoTop, std::max<irr::s32>(padX + 24, rightX - pinW - pinGap), y1));
+		irr::s32 pinTop = infoTop + std::max<irr::s32>(0, (lineH - pinH) / 2 - 1);
+		if(pinTop + pinH > y1 - 2)
+			pinTop = std::max<irr::s32>(infoTop, y1 - 2 - pinH);
+		cardinfo_pin_rel_rect = irr::core::recti(rightX - pinW, pinTop, rightX, pinTop + pinH);
 		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
 		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
 		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y1 + offset));
@@ -2769,26 +2779,17 @@ bool Game::ScrollCardInfoText(float wheelDelta) {
 irr::core::recti Game::GetCardInfoPinRect() const {
 	if(!IsCardInfoVisible() || showingcode <= 0 || !stName)
 		return irr::core::recti(0, 0, 0, 0);
-	const irr::core::recti nameAbs = stName->getAbsolutePosition();
-	const irr::s32 h = nameAbs.getHeight();
-	if(h <= 0 || nameAbs.getWidth() <= 0)
+	if(cardinfo_pin_rel_rect.getWidth() <= 0 || cardinfo_pin_rel_rect.getHeight() <= 0)
 		return irr::core::recti(0, 0, 0, 0);
-	const irr::s32 pinW = std::max<irr::s32>(24, h);
-	const irr::s32 pinGap = 4;
-	irr::s32 left = nameAbs.LowerRightCorner.X + pinGap;
-	irr::s32 right = left + pinW;
-	irr::core::recti hostAbs(0, 0, 0, 0);
-	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible())
-		hostAbs = wDuelCardInfo->getAbsolutePosition();
-	else if(wInfos && wInfos->isVisible())
-		hostAbs = wInfos->getAbsolutePosition();
-	if(hostAbs.getWidth() > 0 && right > hostAbs.LowerRightCorner.X - 4) {
-		right = hostAbs.LowerRightCorner.X - 4;
-		left = std::max<irr::s32>(nameAbs.LowerRightCorner.X + 2, right - pinW);
-	}
-	if(right <= left)
+	auto* parent = stName->getParent();
+	if(!parent)
 		return irr::core::recti(0, 0, 0, 0);
-	return irr::core::recti(left, nameAbs.UpperLeftCorner.Y, right, nameAbs.LowerRightCorner.Y);
+	const irr::core::vector2di origin = parent->getAbsolutePosition().UpperLeftCorner;
+	return irr::core::recti(
+		origin.X + cardinfo_pin_rel_rect.UpperLeftCorner.X,
+		origin.Y + cardinfo_pin_rel_rect.UpperLeftCorner.Y,
+		origin.X + cardinfo_pin_rel_rect.LowerRightCorner.X,
+		origin.Y + cardinfo_pin_rel_rect.LowerRightCorner.Y);
 }
 bool Game::HandleCardInfoPinAndKeyEvent(const irr::SEvent& event) {
 	if(event.EventType == irr::EET_KEY_INPUT_EVENT && event.KeyInput.Key == irr::KEY_ESCAPE) {

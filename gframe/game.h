@@ -608,6 +608,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	int cardinfo_locked_code{ 0 };
 	bool cardinfo_pin_hovered{ false };
 	bool cardinfo_esc_consumed{ false };
+	irr::core::recti cardinfo_pin_rel_rect{};
 	const wchar_t* showingtext{};
 	std::wstring formatted_card_text;
 	std::vector<size_t> formatted_card_text_index;
