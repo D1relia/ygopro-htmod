@@ -708,55 +708,108 @@ bool Game::Initialize() {
 	}
 	LayoutHandSelectWindow();
 	//
-	wFTSelect = env->addWindow(irr::core::rect<irr::s32>(550, 240, 780, 340), false, L"");
-	wFTSelect->getCloseButton()->setVisible(false);
-	wFTSelect->setVisible(false);
-	btnFirst = env->addButton(irr::core::rect<irr::s32>(10, 30, 220, 55), wFTSelect, BUTTON_FIRST, dataManager.GetSysString(100));
-	btnSecond = env->addButton(irr::core::rect<irr::s32>(10, 60, 220, 85), wFTSelect, BUTTON_SECOND, dataManager.GetSysString(101));
-	//message (310)
-	wMessage = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, dataManager.GetSysString(1216));
-	wMessage->getCloseButton()->setVisible(false);
-	wMessage->setVisible(false);
-	stMessage =  env->addStaticText(L"", irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wMessage, -1, false);
-	stMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
-	btnMsgOK = env->addButton(irr::core::rect<irr::s32>(130, 105, 220, 130), wMessage, BUTTON_MSG_OK, dataManager.GetSysString(1211));
-	//auto fade message (310)
-	wACMessage = env->addWindow(irr::core::rect<irr::s32>(490, 240, 840, 300), false, L"");
-	wACMessage->getCloseButton()->setVisible(false);
-	wACMessage->setVisible(false);
-	wACMessage->setDrawBackground(false);
-	stACMessage = env->addStaticText(L"", irr::core::rect<irr::s32>(0, 0, 350, 60), true, true, wACMessage, -1, true);
-	stACMessage->setBackgroundColor(0xc0c0c0ff);
-	stACMessage->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
-	//yes/no (310)
-	wQuery = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, dataManager.GetSysString(560));
-	wQuery->getCloseButton()->setVisible(false);
-	wQuery->setVisible(false);
-	stQMessage =  env->addStaticText(L"", irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wQuery, -1, false);
-	stQMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
-	btnYes = env->addButton(irr::core::rect<irr::s32>(100, 105, 150, 130), wQuery, BUTTON_YES, dataManager.GetSysString(1213));
-	btnNo = env->addButton(irr::core::rect<irr::s32>(200, 105, 250, 130), wQuery, BUTTON_NO, dataManager.GetSysString(1214));
-	//surrender yes/no (310)
-	wSurrender = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, dataManager.GetSysString(560));
-	wSurrender->getCloseButton()->setVisible(false);
-	wSurrender->setVisible(false);
-	stSurrenderMessage = env->addStaticText(dataManager.GetSysString(1359), irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wSurrender, -1, false);
-	stSurrenderMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
-	btnSurrenderYes = env->addButton(irr::core::rect<irr::s32>(100, 105, 150, 130), wSurrender, BUTTON_SURRENDER_YES, dataManager.GetSysString(1213));
-	btnSurrenderNo = env->addButton(irr::core::rect<irr::s32>(200, 105, 250, 130), wSurrender, BUTTON_SURRENDER_NO, dataManager.GetSysString(1214));
-	//options (310)
-	wOptions = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, L"");
-	wOptions->getCloseButton()->setVisible(false);
-	wOptions->setVisible(false);
-	stOptions = env->addStaticText(L"", irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wOptions, -1, false);
-	stOptions->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
-	btnOptionOK = env->addButton(irr::core::rect<irr::s32>(130, 105, 220, 130), wOptions, BUTTON_OPTION_OK, dataManager.GetSysString(1211));
-	btnOptionp = env->addButton(irr::core::rect<irr::s32>(20, 105, 60, 130), wOptions, BUTTON_OPTION_PREV, L"<<<");
-	btnOptionn = env->addButton(irr::core::rect<irr::s32>(290, 105, 330, 130), wOptions, BUTTON_OPTION_NEXT, L">>>");
-	for(int i = 0; i < 5; ++i) {
-		btnOption[i] = env->addButton(irr::core::rect<irr::s32>(10, 30 + 40 * i, 340, 60 + 40 * i), wOptions, BUTTON_OPTION_0 + i, L"");
+	if(gameConf.modern_ui) {
+		wFTSelect = env->addWindow(irr::core::rect<irr::s32>(508, 246, 818, 354), false, L"请选择先攻或后攻");
+		wFTSelect->getCloseButton()->setVisible(false);
+		wFTSelect->setVisible(false);
+		btnFirst = env->addButton(irr::core::rect<irr::s32>(16, 46, 148, 92), wFTSelect, BUTTON_FIRST, dataManager.GetSysString(100));
+		btnSecond = env->addButton(irr::core::rect<irr::s32>(162, 46, 294, 92), wFTSelect, BUTTON_SECOND, dataManager.GetSysString(101));
+		//message
+		wMessage = env->addWindow(irr::core::rect<irr::s32>(468, 200, 858, 354), false, dataManager.GetSysString(1216));
+		wMessage->getCloseButton()->setVisible(false);
+		wMessage->setVisible(false);
+		stMessage = env->addStaticText(L"", irr::core::rect<irr::s32>(20, 42, 370, 102), false, true, wMessage, -1, false);
+		stMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnMsgOK = env->addButton(irr::core::rect<irr::s32>(140, 110, 250, 140), wMessage, BUTTON_MSG_OK, dataManager.GetSysString(1211));
+		//auto fade message
+		wACMessage = env->addWindow(irr::core::rect<irr::s32>(468, 240, 858, 296), false, L"");
+		wACMessage->getCloseButton()->setVisible(false);
+		wACMessage->setVisible(false);
+		wACMessage->setDrawBackground(false);
+		stACMessage = env->addStaticText(L"", irr::core::rect<irr::s32>(0, 0, 390, 56), true, true, wACMessage, -1, false);
+		stACMessage->enableOverrideColor(true);
+		stACMessage->setOverrideColor(irr::video::SColor(255, 241, 245, 249));
+		stACMessage->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		//yes/no
+		wQuery = env->addWindow(irr::core::rect<irr::s32>(468, 200, 858, 360), false, dataManager.GetSysString(560));
+		wQuery->getCloseButton()->setVisible(false);
+		wQuery->setVisible(false);
+		stQMessage = env->addStaticText(L"", irr::core::rect<irr::s32>(20, 42, 370, 108), false, true, wQuery, -1, false);
+		stQMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnYes = env->addButton(irr::core::rect<irr::s32>(78, 116, 182, 146), wQuery, BUTTON_YES, dataManager.GetSysString(1213));
+		btnNo = env->addButton(irr::core::rect<irr::s32>(208, 116, 312, 146), wQuery, BUTTON_NO, dataManager.GetSysString(1214));
+		//surrender yes/no
+		wSurrender = env->addWindow(irr::core::rect<irr::s32>(468, 200, 858, 354), false, dataManager.GetSysString(560));
+		wSurrender->getCloseButton()->setVisible(false);
+		wSurrender->setVisible(false);
+		stSurrenderMessage = env->addStaticText(dataManager.GetSysString(1359), irr::core::rect<irr::s32>(20, 42, 370, 102), false, true, wSurrender, -1, false);
+		stSurrenderMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnSurrenderYes = env->addButton(irr::core::rect<irr::s32>(78, 110, 182, 140), wSurrender, BUTTON_SURRENDER_YES, dataManager.GetSysString(1213));
+		btnSurrenderNo = env->addButton(irr::core::rect<irr::s32>(208, 110, 312, 140), wSurrender, BUTTON_SURRENDER_NO, dataManager.GetSysString(1214));
+		//options
+		wOptions = env->addWindow(irr::core::rect<irr::s32>(468, 200, 858, 364), false, L"");
+		wOptions->getCloseButton()->setVisible(false);
+		wOptions->setVisible(false);
+		stOptions = env->addStaticText(L"", irr::core::rect<irr::s32>(20, 44, 370, 114), false, true, wOptions, -1, false);
+		stOptions->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnOptionOK = env->addButton(irr::core::rect<irr::s32>(140, 122, 250, 152), wOptions, BUTTON_OPTION_OK, dataManager.GetSysString(1211));
+		btnOptionp = env->addButton(irr::core::rect<irr::s32>(20, 122, 74, 152), wOptions, BUTTON_OPTION_PREV, L"<<<");
+		btnOptionn = env->addButton(irr::core::rect<irr::s32>(316, 122, 370, 152), wOptions, BUTTON_OPTION_NEXT, L">>>");
+		for(int i = 0; i < 5; ++i) {
+			btnOption[i] = env->addButton(irr::core::rect<irr::s32>(14, 44 + 42 * i, 376, 78 + 42 * i), wOptions, BUTTON_OPTION_0 + i, L"");
+		}
+		scrOption = env->addScrollBar(false, irr::core::rect<irr::s32>(382, 44, 396, 246), wOptions, SCROLL_OPTION_SELECT);
+	} else {
+		wFTSelect = env->addWindow(irr::core::rect<irr::s32>(550, 240, 780, 340), false, L"");
+		wFTSelect->getCloseButton()->setVisible(false);
+		wFTSelect->setVisible(false);
+		btnFirst = env->addButton(irr::core::rect<irr::s32>(10, 30, 220, 55), wFTSelect, BUTTON_FIRST, dataManager.GetSysString(100));
+		btnSecond = env->addButton(irr::core::rect<irr::s32>(10, 60, 220, 85), wFTSelect, BUTTON_SECOND, dataManager.GetSysString(101));
+		//message (310)
+		wMessage = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, dataManager.GetSysString(1216));
+		wMessage->getCloseButton()->setVisible(false);
+		wMessage->setVisible(false);
+		stMessage =  env->addStaticText(L"", irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wMessage, -1, false);
+		stMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnMsgOK = env->addButton(irr::core::rect<irr::s32>(130, 105, 220, 130), wMessage, BUTTON_MSG_OK, dataManager.GetSysString(1211));
+		//auto fade message (310)
+		wACMessage = env->addWindow(irr::core::rect<irr::s32>(490, 240, 840, 300), false, L"");
+		wACMessage->getCloseButton()->setVisible(false);
+		wACMessage->setVisible(false);
+		wACMessage->setDrawBackground(false);
+		stACMessage = env->addStaticText(L"", irr::core::rect<irr::s32>(0, 0, 350, 60), true, true, wACMessage, -1, true);
+		stACMessage->setBackgroundColor(0xc0c0c0ff);
+		stACMessage->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		//yes/no (310)
+		wQuery = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, dataManager.GetSysString(560));
+		wQuery->getCloseButton()->setVisible(false);
+		wQuery->setVisible(false);
+		stQMessage =  env->addStaticText(L"", irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wQuery, -1, false);
+		stQMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnYes = env->addButton(irr::core::rect<irr::s32>(100, 105, 150, 130), wQuery, BUTTON_YES, dataManager.GetSysString(1213));
+		btnNo = env->addButton(irr::core::rect<irr::s32>(200, 105, 250, 130), wQuery, BUTTON_NO, dataManager.GetSysString(1214));
+		//surrender yes/no (310)
+		wSurrender = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, dataManager.GetSysString(560));
+		wSurrender->getCloseButton()->setVisible(false);
+		wSurrender->setVisible(false);
+		stSurrenderMessage = env->addStaticText(dataManager.GetSysString(1359), irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wSurrender, -1, false);
+		stSurrenderMessage->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnSurrenderYes = env->addButton(irr::core::rect<irr::s32>(100, 105, 150, 130), wSurrender, BUTTON_SURRENDER_YES, dataManager.GetSysString(1213));
+		btnSurrenderNo = env->addButton(irr::core::rect<irr::s32>(200, 105, 250, 130), wSurrender, BUTTON_SURRENDER_NO, dataManager.GetSysString(1214));
+		//options (310)
+		wOptions = env->addWindow(irr::core::rect<irr::s32>(490, 200, 840, 340), false, L"");
+		wOptions->getCloseButton()->setVisible(false);
+		wOptions->setVisible(false);
+		stOptions = env->addStaticText(L"", irr::core::rect<irr::s32>(20, 20, 350, 100), false, true, wOptions, -1, false);
+		stOptions->setTextAlignment(irr::gui::EGUIA_UPPERLEFT, irr::gui::EGUIA_CENTER);
+		btnOptionOK = env->addButton(irr::core::rect<irr::s32>(130, 105, 220, 130), wOptions, BUTTON_OPTION_OK, dataManager.GetSysString(1211));
+		btnOptionp = env->addButton(irr::core::rect<irr::s32>(20, 105, 60, 130), wOptions, BUTTON_OPTION_PREV, L"<<<");
+		btnOptionn = env->addButton(irr::core::rect<irr::s32>(290, 105, 330, 130), wOptions, BUTTON_OPTION_NEXT, L">>>");
+		for(int i = 0; i < 5; ++i) {
+			btnOption[i] = env->addButton(irr::core::rect<irr::s32>(10, 30 + 40 * i, 340, 60 + 40 * i), wOptions, BUTTON_OPTION_0 + i, L"");
+		}
+		scrOption = env->addScrollBar(false, irr::core::rect<irr::s32>(350, 30, 365, 220), wOptions, SCROLL_OPTION_SELECT);
 	}
-	scrOption = env->addScrollBar(false, irr::core::rect<irr::s32>(350, 30, 365, 220), wOptions, SCROLL_OPTION_SELECT);
 	scrOption->setLargeStep(1);
 	scrOption->setSmallStep(1);
 	scrOption->setMin(0);
@@ -802,40 +855,78 @@ bool Game::Initialize() {
 	scrDisplayList = env->addScrollBar(true, irr::core::rect<irr::s32>(30, 235, 650, 255), wCardDisplay, SCROLL_CARD_DISPLAY);
 	btnDisplayOK = env->addButton(irr::core::rect<irr::s32>(300, 265, 380, 290), wCardDisplay, BUTTON_CARD_DISP_OK, dataManager.GetSysString(1211));
 	//announce number
-	wANNumber = env->addWindow(irr::core::rect<irr::s32>(550, 180, 780, 430), false, L"");
-	wANNumber->getCloseButton()->setVisible(false);
-	wANNumber->setVisible(false);
-	cbANNumber =  env->addComboBox(irr::core::rect<irr::s32>(40, 30, 190, 50), wANNumber, -1);
-	cbANNumber->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
-	for(int i = 0; i < 12; ++i) {
-		myswprintf(strbuf, L"%d", i + 1);
-		btnANNumber[i] = env->addButton(irr::core::rect<irr::s32>(20 + 50 * (i % 4), 40 + 50 * (i / 4), 60 + 50 * (i % 4), 80 + 50 * (i / 4)), wANNumber, BUTTON_ANNUMBER_1 + i, strbuf);
-		btnANNumber[i]->setIsPushButton(true);
+	if(gameConf.modern_ui) {
+		wANNumber = env->addWindow(irr::core::rect<irr::s32>(539, 180, 787, 412), false, L"");
+		wANNumber->getCloseButton()->setVisible(false);
+		wANNumber->setVisible(false);
+		cbANNumber = env->addComboBox(irr::core::rect<irr::s32>(24, 46, 224, 72), wANNumber, -1);
+		cbANNumber->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		for(int i = 0; i < 12; ++i) {
+			myswprintf(strbuf, L"%d", i + 1);
+			btnANNumber[i] = env->addButton(irr::core::rect<irr::s32>(20 + 54 * (i % 4), 44 + 46 * (i / 4), 66 + 54 * (i % 4), 82 + 46 * (i / 4)), wANNumber, BUTTON_ANNUMBER_1 + i, strbuf);
+			btnANNumber[i]->setIsPushButton(true);
+		}
+		btnANNumberOK = env->addButton(irr::core::rect<irr::s32>(20, 186, 228, 218), wANNumber, BUTTON_ANNUMBER_OK, dataManager.GetSysString(1211));
+		//announce card
+		wANCard = env->addWindow(irr::core::rect<irr::s32>(498, 120, 828, 442), false, L"");
+		wANCard->getCloseButton()->setVisible(false);
+		wANCard->setVisible(false);
+		ebANCard = env->addEditBox(L"", irr::core::rect<irr::s32>(16, 44, 314, 70), true, wANCard, EDITBOX_ANCARD);
+		ebANCard->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		editbox_list.push_back(ebANCard);
+		lstANCard = env->addListBox(irr::core::rect<irr::s32>(16, 78, 314, 272), wANCard, LISTBOX_ANCARD, true);
+		btnANCardOK = env->addButton(irr::core::rect<irr::s32>(110, 282, 220, 312), wANCard, BUTTON_ANCARD_OK, dataManager.GetSysString(1211));
+		//announce attribute
+		wANAttribute = env->addWindow(irr::core::rect<irr::s32>(483, 200, 843, 318), false, dataManager.GetSysString(562));
+		wANAttribute->getCloseButton()->setVisible(false);
+		wANAttribute->setVisible(false);
+		for (int i = 0; i < ATTRIBUTES_COUNT; ++i)
+			chkAttribute[i] = env->addCheckBox(false, irr::core::rect<irr::s32>(16 + (i % 4) * 84, 44 + (i / 4) * 32, 96 + (i % 4) * 84, 72 + (i / 4) * 32),
+				wANAttribute, CHECK_ATTRIBUTE, dataManager.GetSysString(DataManager::STRING_ID_ATTRIBUTE + i));
+		//announce race
+		const irr::s32 raceH = 44 + ((RACES_COUNT + 3) / 4) * 26 + 14;
+		wANRace = env->addWindow(irr::core::rect<irr::s32>(465, 190, 861, 190 + raceH), false, dataManager.GetSysString(563));
+		wANRace->getCloseButton()->setVisible(false);
+		wANRace->setVisible(false);
+		for (int i = 0; i < RACES_COUNT; ++i)
+			chkRace[i] = env->addCheckBox(false, irr::core::rect<irr::s32>(16 + (i % 4) * 92, 44 + (i / 4) * 26, 106 + (i % 4) * 92, 68 + (i / 4) * 26),
+				wANRace, CHECK_RACE, dataManager.GetSysString(DataManager::STRING_ID_RACE + i));
+	} else {
+		wANNumber = env->addWindow(irr::core::rect<irr::s32>(550, 180, 780, 430), false, L"");
+		wANNumber->getCloseButton()->setVisible(false);
+		wANNumber->setVisible(false);
+		cbANNumber =  env->addComboBox(irr::core::rect<irr::s32>(40, 30, 190, 50), wANNumber, -1);
+		cbANNumber->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		for(int i = 0; i < 12; ++i) {
+			myswprintf(strbuf, L"%d", i + 1);
+			btnANNumber[i] = env->addButton(irr::core::rect<irr::s32>(20 + 50 * (i % 4), 40 + 50 * (i / 4), 60 + 50 * (i % 4), 80 + 50 * (i / 4)), wANNumber, BUTTON_ANNUMBER_1 + i, strbuf);
+			btnANNumber[i]->setIsPushButton(true);
+		}
+		btnANNumberOK = env->addButton(irr::core::rect<irr::s32>(80, 60, 150, 85), wANNumber, BUTTON_ANNUMBER_OK, dataManager.GetSysString(1211));
+		//announce card
+		wANCard = env->addWindow(irr::core::rect<irr::s32>(510, 120, 820, 420), false, L"");
+		wANCard->getCloseButton()->setVisible(false);
+		wANCard->setVisible(false);
+		ebANCard = env->addEditBox(L"", irr::core::rect<irr::s32>(20, 25, 290, 45), true, wANCard, EDITBOX_ANCARD);
+		ebANCard->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
+		editbox_list.push_back(ebANCard);
+		lstANCard = env->addListBox(irr::core::rect<irr::s32>(20, 50, 290, 265), wANCard, LISTBOX_ANCARD, true);
+		btnANCardOK = env->addButton(irr::core::rect<irr::s32>(110, 270, 200, 295), wANCard, BUTTON_ANCARD_OK, dataManager.GetSysString(1211));
+		//announce attribute
+		wANAttribute = env->addWindow(irr::core::rect<irr::s32>(500, 200, 830, 285), false, dataManager.GetSysString(562));
+		wANAttribute->getCloseButton()->setVisible(false);
+		wANAttribute->setVisible(false);
+		for (int i = 0; i < ATTRIBUTES_COUNT; ++i)
+			chkAttribute[i] = env->addCheckBox(false, irr::core::rect<irr::s32>(10 + (i % 4) * 80, 25 + (i / 4) * 25, 90 + (i % 4) * 80, 50 + (i / 4) * 25),
+				wANAttribute, CHECK_ATTRIBUTE, dataManager.GetSysString(DataManager::STRING_ID_ATTRIBUTE + i));
+		//announce race
+		wANRace = env->addWindow(irr::core::rect<irr::s32>(480, 200, 850, 410), false, dataManager.GetSysString(563));
+		wANRace->getCloseButton()->setVisible(false);
+		wANRace->setVisible(false);
+		for (int i = 0; i < RACES_COUNT; ++i)
+			chkRace[i] = env->addCheckBox(false, irr::core::rect<irr::s32>(10 + (i % 4) * 90, 25 + (i / 4) * 25, 100 + (i % 4) * 90, 50 + (i / 4) * 25),
+				wANRace, CHECK_RACE, dataManager.GetSysString(DataManager::STRING_ID_RACE + i));
 	}
-	btnANNumberOK = env->addButton(irr::core::rect<irr::s32>(80, 60, 150, 85), wANNumber, BUTTON_ANNUMBER_OK, dataManager.GetSysString(1211));
-	//announce card
-	wANCard = env->addWindow(irr::core::rect<irr::s32>(510, 120, 820, 420), false, L"");
-	wANCard->getCloseButton()->setVisible(false);
-	wANCard->setVisible(false);
-	ebANCard = env->addEditBox(L"", irr::core::rect<irr::s32>(20, 25, 290, 45), true, wANCard, EDITBOX_ANCARD);
-	ebANCard->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
-	editbox_list.push_back(ebANCard);
-	lstANCard = env->addListBox(irr::core::rect<irr::s32>(20, 50, 290, 265), wANCard, LISTBOX_ANCARD, true);
-	btnANCardOK = env->addButton(irr::core::rect<irr::s32>(110, 270, 200, 295), wANCard, BUTTON_ANCARD_OK, dataManager.GetSysString(1211));
-	//announce attribute
-	wANAttribute = env->addWindow(irr::core::rect<irr::s32>(500, 200, 830, 285), false, dataManager.GetSysString(562));
-	wANAttribute->getCloseButton()->setVisible(false);
-	wANAttribute->setVisible(false);
-	for (int i = 0; i < ATTRIBUTES_COUNT; ++i)
-		chkAttribute[i] = env->addCheckBox(false, irr::core::rect<irr::s32>(10 + (i % 4) * 80, 25 + (i / 4) * 25, 90 + (i % 4) * 80, 50 + (i / 4) * 25),
-			wANAttribute, CHECK_ATTRIBUTE, dataManager.GetSysString(DataManager::STRING_ID_ATTRIBUTE + i));
-	//announce race
-	wANRace = env->addWindow(irr::core::rect<irr::s32>(480, 200, 850, 410), false, dataManager.GetSysString(563));
-	wANRace->getCloseButton()->setVisible(false);
-	wANRace->setVisible(false);
-	for (int i = 0; i < RACES_COUNT; ++i)
-		chkRace[i] = env->addCheckBox(false, irr::core::rect<irr::s32>(10 + (i % 4) * 90, 25 + (i / 4) * 25, 100 + (i % 4) * 90, 50 + (i / 4) * 25),
-			wANRace, CHECK_RACE, dataManager.GetSysString(DataManager::STRING_ID_RACE + i));
 	//selection hint
 	stHintMsg = env->addStaticText(L"", irr::core::rect<irr::s32>(500, 60, 820, 90), true, false, 0, -1, false);
 	if(gameConf.modern_ui) {
@@ -3100,29 +3191,47 @@ int Game::ChatLocalPlayer(int player) {
 const wchar_t* Game::LocalName(int local_player) {
 	return local_player == 0 ? dInfo.hostname : dInfo.clientname;
 }
-void Game::SwapYesNoButtons(bool no_first) {
-	if(no_first) {
-		btnYes->setRelativePosition(irr::core::rect<irr::s32>(200, 105, 250, 130));
-		btnNo->setRelativePosition(irr::core::rect<irr::s32>(100, 105, 150, 130));
-		btnSurrenderYes->setRelativePosition(irr::core::rect<irr::s32>(200, 105, 250, 130));
-		btnSurrenderNo->setRelativePosition(irr::core::rect<irr::s32>(100, 105, 150, 130));
-		btnRSYes->setRelativePosition(irr::core::rect<irr::s32>(170, 80, 240, 105));
-		btnRSNo->setRelativePosition(irr::core::rect<irr::s32>(70, 80, 140, 105));
-		btnDMOK->setRelativePosition(irr::core::rect<irr::s32>(170, 80, 240, 105));
-		btnDMCancel->setRelativePosition(irr::core::rect<irr::s32>(70, 80, 140, 105));
-	} else {
-		btnYes->setRelativePosition(irr::core::rect<irr::s32>(100, 105, 150, 130));
-		btnNo->setRelativePosition(irr::core::rect<irr::s32>(200, 105, 250, 130));
-		btnSurrenderYes->setRelativePosition(irr::core::rect<irr::s32>(100, 105, 150, 130));
-		btnSurrenderNo->setRelativePosition(irr::core::rect<irr::s32>(200, 105, 250, 130));
-		btnRSYes->setRelativePosition(irr::core::rect<irr::s32>(70, 80, 140, 105));
-		btnRSNo->setRelativePosition(irr::core::rect<irr::s32>(170, 80, 240, 105));
-		btnDMOK->setRelativePosition(irr::core::rect<irr::s32>(70, 80, 140, 105));
-		btnDMCancel->setRelativePosition(irr::core::rect<irr::s32>(170, 80, 240, 105));
-	}
-}
 static std::unordered_map<irr::gui::IGUIElement*, irr::core::recti> g_baseGuiRects;
 static std::unordered_map<irr::gui::IGUIElement*, irr::s32> g_baseTabHeights;
+
+void Game::SwapYesNoButtons(bool no_first) {
+	const float uiScale = std::min(xScale, yScale);
+	auto applyRect = [&](irr::gui::IGUIElement* el, const irr::core::recti& base) {
+		if(!el)
+			return;
+		g_baseGuiRects[el] = base;
+		el->setRelativePosition(irr::core::recti(
+			static_cast<irr::s32>(base.UpperLeftCorner.X * uiScale + 0.5f),
+			static_cast<irr::s32>(base.UpperLeftCorner.Y * uiScale + 0.5f),
+			static_cast<irr::s32>(base.LowerRightCorner.X * uiScale + 0.5f),
+			static_cast<irr::s32>(base.LowerRightCorner.Y * uiScale + 0.5f)));
+	};
+	const irr::core::recti qLeft  = gameConf.modern_ui ? irr::core::recti(78, 116, 182, 146) : irr::core::recti(100, 105, 150, 130);
+	const irr::core::recti qRight = gameConf.modern_ui ? irr::core::recti(208, 116, 312, 146) : irr::core::recti(200, 105, 250, 130);
+	const irr::core::recti sLeft  = gameConf.modern_ui ? irr::core::recti(78, 110, 182, 140) : irr::core::recti(100, 105, 150, 130);
+	const irr::core::recti sRight = gameConf.modern_ui ? irr::core::recti(208, 110, 312, 140) : irr::core::recti(200, 105, 250, 130);
+	const irr::core::recti dLeft(70, 80, 140, 105);
+	const irr::core::recti dRight(170, 80, 240, 105);
+	if(no_first) {
+		applyRect(btnYes, qRight);
+		applyRect(btnNo, qLeft);
+		applyRect(btnSurrenderYes, sRight);
+		applyRect(btnSurrenderNo, sLeft);
+		applyRect(btnRSYes, dRight);
+		applyRect(btnRSNo, dLeft);
+		applyRect(btnDMOK, dRight);
+		applyRect(btnDMCancel, dLeft);
+	} else {
+		applyRect(btnYes, qLeft);
+		applyRect(btnNo, qRight);
+		applyRect(btnSurrenderYes, sLeft);
+		applyRect(btnSurrenderNo, sRight);
+		applyRect(btnRSYes, dLeft);
+		applyRect(btnRSNo, dRight);
+		applyRect(btnDMOK, dLeft);
+		applyRect(btnDMCancel, dRight);
+	}
+}
 
 static void ScaleGuiChildren(irr::gui::IGUIElement* parent, float scale, irr::s32 listItemHeight) {
 	if(!parent)
@@ -3366,16 +3475,30 @@ void Game::OnResize() {
 	wSinglePlay->setRelativePosition(ResizeWin(220, 100, 800, 520));
 
 	LayoutHandSelectWindow();
-	wFTSelect->setRelativePosition(ResizeWin(550, 240, 780, 340));
-	wMessage->setRelativePosition(ResizeWin(490, 200, 840, 340));
-	wACMessage->setRelativePosition(ResizeWin(490, 240, 840, 300));
-	wQuery->setRelativePosition(ResizeWin(490, 200, 840, 340));
-	wSurrender->setRelativePosition(ResizeWin(490, 200, 840, 340));
-	wOptions->setRelativePosition(ResizeWin(490, 200, 840, 340));
-	wANNumber->setRelativePosition(ResizeWin(550, 180, 780, 430));
-	wANCard->setRelativePosition(ResizeWin(510, 120, 820, 420));
-	wANAttribute->setRelativePosition(ResizeWin(500, 200, 830, 285));
-	wANRace->setRelativePosition(ResizeWin(480, 200, 850, 410));
+	if(gameConf.modern_ui) {
+		const irr::s32 raceH = 44 + ((RACES_COUNT + 3) / 4) * 26 + 14;
+		wFTSelect->setRelativePosition(ResizeWin(508, 246, 818, 354));
+		wMessage->setRelativePosition(ResizeWin(468, 200, 858, 354));
+		wACMessage->setRelativePosition(ResizeWin(468, 240, 858, 296));
+		wQuery->setRelativePosition(ResizeWin(468, 200, 858, 360));
+		wSurrender->setRelativePosition(ResizeWin(468, 200, 858, 354));
+		wOptions->setRelativePosition(ResizeWin(468, 200, 858, 364));
+		wANNumber->setRelativePosition(ResizeWin(539, 180, 787, 412));
+		wANCard->setRelativePosition(ResizeWin(498, 120, 828, 442));
+		wANAttribute->setRelativePosition(ResizeWin(483, 200, 843, 318));
+		wANRace->setRelativePosition(ResizeWin(465, 190, 861, 190 + raceH));
+	} else {
+		wFTSelect->setRelativePosition(ResizeWin(550, 240, 780, 340));
+		wMessage->setRelativePosition(ResizeWin(490, 200, 840, 340));
+		wACMessage->setRelativePosition(ResizeWin(490, 240, 840, 300));
+		wQuery->setRelativePosition(ResizeWin(490, 200, 840, 340));
+		wSurrender->setRelativePosition(ResizeWin(490, 200, 840, 340));
+		wOptions->setRelativePosition(ResizeWin(490, 200, 840, 340));
+		wANNumber->setRelativePosition(ResizeWin(550, 180, 780, 430));
+		wANCard->setRelativePosition(ResizeWin(510, 120, 820, 420));
+		wANAttribute->setRelativePosition(ResizeWin(500, 200, 830, 285));
+		wANRace->setRelativePosition(ResizeWin(480, 200, 850, 410));
+	}
 	wReplaySave->setRelativePosition(ResizeWin(510, 200, 820, 320));
 	wDeckCode->setRelativePosition(ResizeWin(510, 200, 820, 320));
 	wDMQuery->setRelativePosition(ResizeWin(400, 200, 710, 320));
@@ -3554,6 +3677,15 @@ void Game::ResizePosSelectButtons() {
 	irr::s32 posY = 19 + 16 * _yScale;
 	irr::s32 windowWidth = 30 * _xScale * 2 + stride * 3 - gap;
 	irr::s32 windowHeight = posY + 155 * _yScale;
+	if(gameConf.modern_ui) {
+		const float uiScale = std::min(xScale, yScale);
+		const irr::s32 padX = std::max<irr::s32>(14, static_cast<irr::s32>(18.0f * uiScale + 0.5f));
+		const irr::s32 padY = std::max<irr::s32>(12, static_cast<irr::s32>(16.0f * uiScale + 0.5f));
+		const irr::s32 barH = std::max<irr::s32>(static_cast<irr::s32>(15 * uiScale + 0.5f) + 12, static_cast<irr::s32>(32.0f * uiScale + 0.5f));
+		posY = barH + padY;
+		windowWidth = std::max<irr::s32>(static_cast<irr::s32>(300.0f * uiScale + 0.5f), totalWidth + padX * 2);
+		windowHeight = posY + btnPosWidth + padY;
+	}
 	irr::s32 posX = (windowWidth - totalWidth) / 2;
 	if(btnPSAU->isVisible()) {
 		btnPSAU->setRelativePosition(irr::core::recti(posX, posY, posX + btnPosWidth, posY + btnPosWidth));

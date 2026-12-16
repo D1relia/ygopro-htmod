@@ -1771,7 +1771,12 @@ void Game::DrawSpec() {
 			break;
 		}
 		case 100: {
-			if(showcardp < 60) {
+			if((wFTSelect && wFTSelect->isVisible()) || (wHand && wHand->isVisible())) {
+				showcard = 0;
+				break;
+			}
+			const int maxFrame = gameConf.quick_animation ? 52 : 60;
+			if(showcardp < maxFrame) {
 				const float uiScale = std::min(xScale, yScale);
 				auto drawHandTex = [&](irr::video::ITexture* tex, irr::f32 cx, irr::f32 cy, bool isOpp) {
 					if(!tex)
@@ -1812,10 +1817,13 @@ void Game::DrawSpec() {
 				};
 				drawHandTex(imageManager.tHand[(showcardcode >> 16) & 0x3], (615.0f + 44.5f) * xScale, (showcarddif + 64.0f) * yScale, true);
 				drawHandTex(imageManager.tHand[showcardcode & 0x3], (615.0f + 44.5f) * xScale, (540.0f - showcarddif + 64.0f) * yScale, false);
-				float dy = -0.333333f * showcardp + 10;
-				showcardp++;
-				if(showcardp < 30)
-					showcarddif += (int)dy;
+				const int stepCount = gameConf.quick_animation ? 2 : 1;
+				for(int s = 0; s < stepCount && showcardp < maxFrame; ++s) {
+					float dy = -0.333333f * showcardp + 10;
+					showcardp++;
+					if(showcardp < 30)
+						showcarddif += (int)dy;
+				}
 			} else
 				showcard = 0;
 			break;

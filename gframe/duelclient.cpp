@@ -498,11 +498,15 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		break;
 	}
 	case STOC_SELECT_HAND: {
+		if(mainGame->showcard == 100)
+			mainGame->showcard = 0;
 		mainGame->wHand->setVisible(true);
 		break;
 	}
 	case STOC_SELECT_TP: {
 		mainGame->gMutex.lock();
+		if(mainGame->showcard == 100)
+			mainGame->showcard = 0;
 		mainGame->PopupElement(mainGame->wFTSelect);
 		mainGame->gMutex.unlock();
 		break;
@@ -518,7 +522,13 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		mainGame->showcarddif = 50;
 		mainGame->showcardp = 0;
 		mainGame->showcard = 100;
-		mainGame->WaitFrameSignal(60);
+		if(mainGame->gameConf.quick_animation) {
+			mainGame->frameSignal.Reset();
+			mainGame->signalFrame = 26;
+			mainGame->frameSignal.Wait();
+		} else {
+			mainGame->WaitFrameSignal(60);
+		}
 		break;
 	}
 	case STOC_TP_RESULT: {
@@ -3928,7 +3938,13 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->showcarddif = 50;
 		mainGame->showcardp = 0;
 		mainGame->showcard = 100;
-		mainGame->WaitFrameSignal(60);
+		if(mainGame->gameConf.quick_animation) {
+			mainGame->frameSignal.Reset();
+			mainGame->signalFrame = 26;
+			mainGame->frameSignal.Wait();
+		} else {
+			mainGame->WaitFrameSignal(60);
+		}
 		return false;
 	}
 	case MSG_ANNOUNCE_RACE: {
@@ -4016,20 +4032,26 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		auto sc = [uiScale](int v) -> irr::s32 { return static_cast<irr::s32>(v * uiScale + 0.5f); };
 		if(quickmode) {
 			mainGame->cbANNumber->setVisible(false);
-			mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(20), sc(195), sc(210), sc(230)));
+			if(mainGame->gameConf.modern_ui)
+				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(20), sc(186), sc(228), sc(218)));
+			else
+				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(20), sc(195), sc(210), sc(230)));
 			mainGame->btnANNumberOK->setEnabled(false);
 			irr::core::recti pos = mainGame->wANNumber->getRelativePosition();
-			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(250);
+			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(mainGame->gameConf.modern_ui ? 232 : 250);
 			mainGame->wANNumber->setRelativePosition(pos);
 		} else {
 			for(int i = 0; i < 12; ++i) {
 				mainGame->btnANNumber[i]->setVisible(false);
 			}
 			mainGame->cbANNumber->setVisible(true);
-			mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(80), sc(60), sc(150), sc(85)));
+			if(mainGame->gameConf.modern_ui)
+				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(74), sc(84), sc(174), sc(114)));
+			else
+				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(80), sc(60), sc(150), sc(85)));
 			mainGame->btnANNumberOK->setEnabled(true);
 			irr::core::recti pos = mainGame->wANNumber->getRelativePosition();
-			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(95);
+			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(mainGame->gameConf.modern_ui ? 128 : 95);
 			mainGame->wANNumber->setRelativePosition(pos);
 		}
 		int hint = select_hint ? select_hint : 565;

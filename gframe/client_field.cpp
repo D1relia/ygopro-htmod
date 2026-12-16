@@ -631,9 +631,9 @@ void ClientField::ShowSelectOption(int select_hint) {
 		const wchar_t* option = dataManager.GetDesc(select_options[i]);
 		mainGame->btnOption[i]->setText(option);
 	}
-	irr::s32 pad = static_cast<irr::s32>(16.0f * uiScale + 0.5f);
-	irr::s32 newwidth = static_cast<irr::s32>(350.0f * uiScale + 0.5f);
-	irr::s32 newheight = static_cast<irr::s32>(140.0f * uiScale + 0.5f);
+	irr::s32 pad = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? 14.0f : 16.0f) * uiScale + 0.5f);
+	irr::s32 newwidth = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? 390.0f : 350.0f) * uiScale + 0.5f);
+	irr::s32 newheight = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? 164.0f : 140.0f) * uiScale + 0.5f);
 	if(quickmode) {
 		bool scrollbar = count > 5;
 		int visibleCount = scrollbar ? 5 : count;
@@ -646,8 +646,8 @@ void ClientField::ShowSelectOption(int select_hint) {
 		mainGame->btnOptionOK->setVisible(false);
 		for(int i = 0; i < 5; i++)
 			mainGame->btnOption[i]->setVisible(i < count);
-		newwidth = static_cast<irr::s32>((scrollbar ? 375.0f : 350.0f) * uiScale + 0.5f);
-		newheight = static_cast<irr::s32>((30.0f + 40.0f * (visibleCount > 0 ? visibleCount : 1)) * uiScale + 0.5f);
+		newwidth = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? (scrollbar ? 410.0f : 390.0f) : (scrollbar ? 375.0f : 350.0f)) * uiScale + 0.5f);
+		newheight = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? (44.0f + 42.0f * (visibleCount > 0 ? visibleCount : 1) + 6.0f) : (30.0f + 40.0f * (visibleCount > 0 ? visibleCount : 1))) * uiScale + 0.5f);
 		if(visibleCount > 0) {
 			irr::core::recti lastBtn = mainGame->btnOption[visibleCount - 1]->getRelativePosition();
 			if(lastBtn.LowerRightCorner.Y + pad > newheight)
