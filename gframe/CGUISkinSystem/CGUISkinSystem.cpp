@@ -810,15 +810,12 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 			tone = DuelPopupTone::Cyan;
 			const auto msg = mg->dInfo.curMsg;
 			const wchar_t* qtxt = mg->stQMessage ? mg->stQMessage->getText() : nullptr;
-			if(msg == MSG_SELECT_EFFECTYN) {
+			if(qtxt && (std::wcsstr(qtxt, L"诱发") || std::wcsstr(qtxt, L"誘発") || std::wcsstr(qtxt, L"trigger"))) {
+				badgeTxt = L"诱发";
+			} else if(msg == MSG_SELECT_EFFECTYN) {
 				badgeTxt = L"发动";
 			} else if(msg == MSG_SELECT_CHAIN) {
-				if(mg->dField.activatable_cards.empty())
-					badgeTxt = L"确认";
-				else if(qtxt && (std::wcsstr(qtxt, L"诱发") || std::wcsstr(qtxt, L"誘発") || std::wcsstr(qtxt, L"trigger")))
-					badgeTxt = L"发动";
-				else
-					badgeTxt = L"连锁";
+				badgeTxt = mg->dField.activatable_cards.empty() ? L"确认" : L"连锁";
 			} else if(qtxt && std::wcsstr(qtxt, L"发动") && !std::wcsstr(qtxt, L"没有可以发动")) {
 				badgeTxt = L"发动";
 			} else {
@@ -838,8 +835,8 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 
 	if(tone != DuelPopupTone::None && ::ygo::mainGame) {
 		const float uiScale = std::min(::ygo::mainGame->xScale, ::ygo::mainGame->yScale);
-		const s32 panelRad = std::min<s32>(12, std::max<s32>(8, static_cast<s32>(10.0f * uiScale + 0.5f)));
-		const s32 barH = std::max<s32>(getSize(EGDS_WINDOW_BUTTON_WIDTH) + 12, static_cast<s32>(32.0f * uiScale + 0.5f));
+		const s32 panelRad = std::min<s32>(11, std::max<s32>(7, static_cast<s32>(9.0f * uiScale + 0.5f)));
+		const s32 barH = std::max<s32>(getSize(EGDS_WINDOW_BUTTON_WIDTH) + 9, static_cast<s32>(27.0f * uiScale + 0.5f));
 		if(checkClientArea) {
 			*checkClientArea = rect;
 			checkClientArea->UpperLeftCorner.X += 1;
@@ -903,9 +900,9 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 			IGUIFont* fnt = getFont(EGDF_WINDOW);
 			if(badgeTxt && badgeTxt[0]) {
 				const s32 pw = fnt
-					? (static_cast<s32>(fnt->getDimension(badgeTxt).Width) + std::max<s32>(12, static_cast<s32>(14.0f * uiScale + 0.5f)))
-					: static_cast<s32>(42.0f * uiScale + 0.5f);
-				const s32 ph = std::max<s32>(18, barH - std::max<s32>(10, static_cast<s32>(10.0f * uiScale + 0.5f)));
+					? (static_cast<s32>(fnt->getDimension(badgeTxt).Width) + std::max<s32>(10, static_cast<s32>(12.0f * uiScale + 0.5f)))
+					: static_cast<s32>(38.0f * uiScale + 0.5f);
+				const s32 ph = std::max<s32>(16, barH - std::max<s32>(7, static_cast<s32>(8.0f * uiScale + 0.5f)));
 				core::rect<s32> badgeRc(titleStartX, hCy - ph / 2, titleStartX + pw, hCy + ph / 2);
 				drawRoundedBox(badgeRc, 5, badgeFill, badgeBd, clip, true);
 				if(fnt)

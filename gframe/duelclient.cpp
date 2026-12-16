@@ -4033,12 +4033,12 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		if(quickmode) {
 			mainGame->cbANNumber->setVisible(false);
 			if(mainGame->gameConf.modern_ui)
-				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(20), sc(186), sc(228), sc(218)));
+				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(16), sc(174), sc(216), sc(202)));
 			else
 				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(20), sc(195), sc(210), sc(230)));
 			mainGame->btnANNumberOK->setEnabled(false);
 			irr::core::recti pos = mainGame->wANNumber->getRelativePosition();
-			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(mainGame->gameConf.modern_ui ? 232 : 250);
+			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(mainGame->gameConf.modern_ui ? 216 : 250);
 			mainGame->wANNumber->setRelativePosition(pos);
 		} else {
 			for(int i = 0; i < 12; ++i) {
@@ -4046,12 +4046,12 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			}
 			mainGame->cbANNumber->setVisible(true);
 			if(mainGame->gameConf.modern_ui)
-				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(74), sc(84), sc(174), sc(114)));
+				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(70), sc(74), sc(162), sc(100)));
 			else
 				mainGame->btnANNumberOK->setRelativePosition(irr::core::rect<irr::s32>(sc(80), sc(60), sc(150), sc(85)));
 			mainGame->btnANNumberOK->setEnabled(true);
 			irr::core::recti pos = mainGame->wANNumber->getRelativePosition();
-			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(mainGame->gameConf.modern_ui ? 128 : 95);
+			pos.LowerRightCorner.Y = pos.UpperLeftCorner.Y + sc(mainGame->gameConf.modern_ui ? 114 : 95);
 			mainGame->wANNumber->setRelativePosition(pos);
 		}
 		int hint = select_hint ? select_hint : 565;
