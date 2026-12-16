@@ -1976,6 +1976,8 @@ void Game::ShowElement(irr::gui::IGUIElement * win, int autoframe) {
 	fadingList.push_back(fu);
 }
 void Game::HideElement(irr::gui::IGUIElement * win, bool set_action) {
+	if(cardinfo_locked && cardinfo_autolock_win && cardinfo_autolock_win == win)
+		UnlockCardInfo(false);
 	if(!win->isVisible() && !set_action)
 		return;
 	FadingUnit fu;
@@ -3021,48 +3023,42 @@ void Game::DrawDuelPanelsBack() {
 }
 
 void Game::DrawCardInfoLockVisuals() {
-	if(!IsCardInfoVisible() || showingcode <= 0)
+	if(!cardinfo_locked || !IsCardInfoVisible() || showingcode <= 0)
 		return;
 
 	// 1. 锁定态外框温润暖琥珀细描边（与星级/攻守同色系，柔和克制）
-	if(cardinfo_locked) {
-		if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible()) {
-			ZoneSummaryLayout L = GetZoneSummaryLayout();
-			ZoneDrawRoundedBorder(driver, L.cardInfo, L.panelRad, irr::video::SColor(195, 245, 208, 138));
+	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible()) {
+		ZoneSummaryLayout L = GetZoneSummaryLayout();
+		ZoneDrawRoundedBorder(driver, L.cardInfo, L.panelRad, irr::video::SColor(195, 245, 208, 138));
+		irr::core::recti inner(
+			L.cardInfo.UpperLeftCorner.X + 1, L.cardInfo.UpperLeftCorner.Y + 1,
+			L.cardInfo.LowerRightCorner.X - 1, L.cardInfo.LowerRightCorner.Y - 1);
+		if(inner.getWidth() > 4 && inner.getHeight() > 4)
+			ZoneDrawRoundedBorder(driver, inner, std::max<irr::s32>(2, L.panelRad - 1), irr::video::SColor(42, 245, 208, 138));
+	} else if(wInfos && wInfos->isVisible()) {
+		auto* tab0 = wInfos->getTab(0);
+		irr::core::recti box = tab0 ? tab0->getAbsolutePosition() : wInfos->getAbsolutePosition();
+		if(box.getWidth() > 4 && box.getHeight() > 4) {
+			ZoneDrawRoundedBorder(driver, box, 4, irr::video::SColor(190, 245, 208, 138));
 			irr::core::recti inner(
-				L.cardInfo.UpperLeftCorner.X + 1, L.cardInfo.UpperLeftCorner.Y + 1,
-				L.cardInfo.LowerRightCorner.X - 1, L.cardInfo.LowerRightCorner.Y - 1);
+				box.UpperLeftCorner.X + 1, box.UpperLeftCorner.Y + 1,
+				box.LowerRightCorner.X - 1, box.LowerRightCorner.Y - 1);
 			if(inner.getWidth() > 4 && inner.getHeight() > 4)
-				ZoneDrawRoundedBorder(driver, inner, std::max<irr::s32>(2, L.panelRad - 1), irr::video::SColor(42, 245, 208, 138));
-		} else if(wInfos && wInfos->isVisible()) {
-			auto* tab0 = wInfos->getTab(0);
-			irr::core::recti box = tab0 ? tab0->getAbsolutePosition() : wInfos->getAbsolutePosition();
-			if(box.getWidth() > 4 && box.getHeight() > 4) {
-				ZoneDrawRoundedBorder(driver, box, 4, irr::video::SColor(190, 245, 208, 138));
-				irr::core::recti inner(
-					box.UpperLeftCorner.X + 1, box.UpperLeftCorner.Y + 1,
-					box.LowerRightCorner.X - 1, box.LowerRightCorner.Y - 1);
-				if(inner.getWidth() > 4 && inner.getHeight() > 4)
-					ZoneDrawRoundedBorder(driver, inner, 3, irr::video::SColor(40, 245, 208, 138));
-			}
+				ZoneDrawRoundedBorder(driver, inner, 3, irr::video::SColor(40, 245, 208, 138));
 		}
 	}
 
-	// 2. 「系列」按钮正上方的小巧圆角挂锁按钮（低饱和极简暗色风格）
+	// 2. 「系列」按钮正上方的小巧圆角挂锁按钮（仅锁定态亮起，点击可一键解锁）
 	const irr::core::recti pinRc = GetCardInfoPinRect();
 	if(pinRc.getWidth() <= 0 || pinRc.getHeight() <= 0)
 		return;
 
 	const irr::s32 rad = std::max<irr::s32>(3, std::min<irr::s32>(5, pinRc.getHeight() / 3));
-	const irr::video::SColor bgCol = cardinfo_locked
-		? (cardinfo_pin_hovered ? irr::video::SColor(165, 130, 96, 36) : irr::video::SColor(115, 110, 82, 30))
-		: (cardinfo_pin_hovered ? irr::video::SColor(165, 36, 52, 78) : irr::video::SColor(95, 22, 32, 48));
-	const irr::video::SColor borderCol = cardinfo_locked
-		? irr::video::SColor(215, 245, 208, 138)
-		: (cardinfo_pin_hovered ? irr::video::SColor(195, 125, 211, 252) : irr::video::SColor(115, 78, 98, 128));
-	const irr::video::SColor iconCol = cardinfo_locked
-		? irr::video::SColor(255, 245, 208, 138)
-		: (cardinfo_pin_hovered ? irr::video::SColor(245, 226, 232, 240) : irr::video::SColor(185, 148, 163, 184));
+	const irr::video::SColor bgCol = cardinfo_pin_hovered
+		? irr::video::SColor(165, 130, 96, 36)
+		: irr::video::SColor(115, 110, 82, 30);
+	const irr::video::SColor borderCol(215, 245, 208, 138);
+	const irr::video::SColor iconCol(255, 245, 208, 138);
 
 	ZoneDrawRoundedFill(driver, pinRc, rad, bgCol);
 	ZoneDrawRoundedBorder(driver, pinRc, rad, borderCol);
@@ -3085,8 +3081,8 @@ void Game::DrawCardInfoLockVisuals() {
 	const irr::core::recti bodyRc(bodyLeft, bodyTop, bodyLeft + bodyW, bodyTop + bodyH);
 	ZoneDrawRoundedFill(driver, bodyRc, 1, iconCol);
 
-	// 锁孔细节（锁定态中央精致暗点）
-	if(cardinfo_locked && bodyW >= 7 && bodyH >= 5) {
+	// 锁孔细节（中央精致暗点）
+	if(bodyW >= 7 && bodyH >= 5) {
 		const irr::s32 kw = stroke;
 		const irr::s32 kh = std::max<irr::s32>(2, bodyH / 2);
 		driver->draw2DRectangle(irr::video::SColor(230, 44, 34, 18),
@@ -3095,17 +3091,11 @@ void Game::DrawCardInfoLockVisuals() {
 
 	// 锁梁（圆拱 U 型：顶横梁左右内缩 1px 呈现柔和弧顶）
 	const irr::s32 shackleW = std::max<irr::s32>(5, bodyW - 2);
-	const irr::s32 shackleLeft = cardinfo_locked ? (cx - shackleW / 2) : (cx - shackleW / 2 + 1);
+	const irr::s32 shackleLeft = cx - shackleW / 2;
 	const irr::s32 shackleRight = shackleLeft + shackleW;
-	// 顶部圆拱横梁（两端收角 1px）
 	driver->draw2DRectangle(iconCol, irr::core::recti(shackleLeft + 1, topY, shackleRight - 1, topY + stroke));
-	// 左侧立柱（从 topY + 1 接至锁体）
 	driver->draw2DRectangle(iconCol, irr::core::recti(shackleLeft, topY + 1, shackleLeft + stroke, bodyTop + 1));
-	// 右侧立柱（锁定时完整插入锁体；未锁定时缩短悬空呈解锁态）
-	const irr::s32 rightLegBottom = cardinfo_locked
-		? (bodyTop + 1)
-		: std::max<irr::s32>(topY + stroke + 1, bodyTop - std::max<irr::s32>(2, shackleH / 2));
-	driver->draw2DRectangle(iconCol, irr::core::recti(shackleRight - stroke, topY + 1, shackleRight, rightLegBottom));
+	driver->draw2DRectangle(iconCol, irr::core::recti(shackleRight - stroke, topY + 1, shackleRight, bodyTop + 1));
 }
 
 void Game::DrawHintMsg() {

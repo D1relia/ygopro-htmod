@@ -707,8 +707,8 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			switch(id) {
 			case LISTBOX_ANCARD: {
 				int sel = mainGame->lstANCard->getSelected();
-				if(sel != -1) {
-					mainGame->ShowCardInfo(ancard[sel]);
+				if(sel != -1 && sel < static_cast<int>(ancard.size())) {
+					mainGame->LockCardInfo(ancard[sel], mainGame->wANCard);
 				}
 				break;
 			}
@@ -2555,6 +2555,25 @@ void ClientField::OnSelectCardIndex(int index) {
 		if(slot >= 0 && slot < 5)
 			SetCardListLabel(mainGame->stCardPos[slot], card, true);
 	};
+	auto getSelectCardCode = [&](ClientCard* card) -> int {
+		if(!card)
+			return 0;
+		if(card->code)
+			return static_cast<int>(card->code);
+		if(select_continuous && card->chain_code)
+			return static_cast<int>(card->chain_code);
+		return 0;
+	};
+	auto autoLockSelected = [&](ClientCard* card, irr::gui::IGUIElement* win) {
+		int code = getSelectCardCode(card);
+		if(code > 0)
+			mainGame->LockCardInfo(code, win);
+	};
+	auto autoUnlockIfSame = [&](ClientCard* card) {
+		int code = getSelectCardCode(card);
+		if(code > 0 && mainGame->cardinfo_locked && mainGame->cardinfo_locked_code == code)
+			mainGame->UnlockCardInfo(false);
+	};
 	switch(mainGame->dInfo.curMsg) {
 	case MSG_SELECT_IDLECMD:
 	case MSG_SELECT_BATTLECMD:
@@ -2598,6 +2617,7 @@ void ClientField::OnSelectCardIndex(int index) {
 			} else {
 				mainGame->wCardSelect->setVisible(false);
 				ShowSelectOption();
+				autoLockSelected(command_card, mainGame->wOptions);
 			}
 			break;
 		}
@@ -2631,17 +2651,23 @@ void ClientField::OnSelectCardIndex(int index) {
 			SetResponseSelectedCards();
 			ShowCancelOrFinishButton(0);
 			mainGame->HideElement(mainGame->wCardSelect, true);
-		} else if(sel >= select_min) {
-			select_ready = true;
-			mainGame->btnSelectOK->setVisible(true);
-			ShowCancelOrFinishButton(2);
 		} else {
-			select_ready = false;
-			mainGame->btnSelectOK->setVisible(false);
-			if(select_cancelable && sel == 0)
-				ShowCancelOrFinishButton(1);
+			if(sel >= select_min) {
+				select_ready = true;
+				mainGame->btnSelectOK->setVisible(true);
+				ShowCancelOrFinishButton(2);
+			} else {
+				select_ready = false;
+				mainGame->btnSelectOK->setVisible(false);
+				if(select_cancelable && sel == 0)
+					ShowCancelOrFinishButton(1);
+				else
+					ShowCancelOrFinishButton(0);
+			}
+			if(command_card->is_selected)
+				autoLockSelected(command_card, mainGame->wCardSelect);
 			else
-				ShowCancelOrFinishButton(0);
+				autoUnlockIfSame(command_card);
 		}
 		break;
 	}
@@ -2659,9 +2685,11 @@ void ClientField::OnSelectCardIndex(int index) {
 				if(pending == index) {
 					pending = -1;
 					mainGame->btnSelectOK->setVisible(select_cancelable);
+					autoUnlockIfSame(command_card);
 				} else {
 					pending = index;
 					mainGame->btnSelectOK->setVisible(true);
+					autoLockSelected(command_card, mainGame->wCardSelect);
 				}
 				break;
 			}
@@ -2691,7 +2719,12 @@ void ClientField::OnSelectCardIndex(int index) {
 			selected_cards.push_back(command_card);
 		}
 		updateLegacyLabel(index, command_card);
-		ShowSelectSum(true);
+		if(!ShowSelectSum(true)) {
+			if(command_card->is_selected)
+				autoLockSelected(command_card, mainGame->wCardSelect);
+			else
+				autoUnlockIfSame(command_card);
+		}
 		break;
 	}
 	case MSG_SORT_CARD: {
@@ -2722,6 +2755,7 @@ void ClientField::OnSelectCardIndex(int index) {
 						mainGame->stCardPos[i]->setText(L"");
 				}
 			}
+			autoUnlockIfSame(selectable_cards[index]);
 		} else {
 			select_min++;
 			sort_list[index] = select_min;
@@ -2737,6 +2771,7 @@ void ClientField::OnSelectCardIndex(int index) {
 				if(useConfirm) {
 					select_ready = true;
 					mainGame->btnSelectOK->setVisible(true);
+					autoLockSelected(selectable_cards[index], mainGame->wCardSelect);
 				} else {
 					unsigned char respbuf[SIZE_RETURN_VALUE];
 					for(int i = 0; i < select_max; ++i)
@@ -2745,6 +2780,8 @@ void ClientField::OnSelectCardIndex(int index) {
 					mainGame->HideElement(mainGame->wCardSelect, true);
 					sort_list.clear();
 				}
+			} else {
+				autoLockSelected(selectable_cards[index], mainGame->wCardSelect);
 			}
 		}
 		break;

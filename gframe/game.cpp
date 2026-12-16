@@ -2700,6 +2700,7 @@ void Game::ClearCardInfo(int player, bool force) {
 		cardinfo_locked = false;
 		cardinfo_locked_code = 0;
 		cardinfo_pin_hovered = false;
+		cardinfo_autolock_win = nullptr;
 	}
 	imgCard->setImage(imageManager.tCover[player]);
 	showingcode = 0;
@@ -2715,11 +2716,12 @@ void Game::ClearCardInfo(int player, bool force) {
 	card_text_search_links.clear();
 	scrCardText->setVisible(false);
 }
-void Game::LockCardInfo(int code) {
+void Game::LockCardInfo(int code, irr::gui::IGUIElement* autolockWin) {
 	if(code <= 0)
 		return;
 	cardinfo_locked = true;
 	cardinfo_locked_code = code;
+	cardinfo_autolock_win = autolockWin;
 	ShowCardInfo(code, false, true);
 }
 void Game::ToggleCardInfoLock(int code) {
@@ -2736,6 +2738,8 @@ void Game::UnlockCardInfo(bool refreshHovered) {
 		return;
 	cardinfo_locked = false;
 	cardinfo_locked_code = 0;
+	cardinfo_pin_hovered = false;
+	cardinfo_autolock_win = nullptr;
 	if(refreshHovered) {
 		if(is_building) {
 			if(deckBuilder.hovered_code > 0)
@@ -2810,7 +2814,7 @@ bool Game::HandleCardInfoPinAndKeyEvent(const irr::SEvent& event) {
 	}
 	if(event.EventType != irr::EET_MOUSE_INPUT_EVENT)
 		return false;
-	if(!IsCardInfoVisible() || showingcode <= 0) {
+	if(!cardinfo_locked || !IsCardInfoVisible() || showingcode <= 0) {
 		cardinfo_pin_hovered = false;
 		return false;
 	}
@@ -2837,10 +2841,7 @@ bool Game::HandleCardInfoPinAndKeyEvent(const irr::SEvent& event) {
 	if(inPin) {
 		if(ev == irr::EMIE_LMOUSE_PRESSED_DOWN) {
 			soundManager.PlaySoundEffect(SOUND_BUTTON);
-			if(cardinfo_locked)
-				UnlockCardInfo(true);
-			else
-				LockCardInfo(showingcode);
+			UnlockCardInfo(true);
 		}
 		return true;
 	}
@@ -3007,6 +3008,8 @@ void Game::CloseGameButtons() {
 }
 void Game::CloseGameWindow() {
 	CloseGameButtons();
+	if(cardinfo_locked && cardinfo_autolock_win)
+		UnlockCardInfo(false);
 	for(auto wit = fadingList.begin(); wit != fadingList.end(); ++wit) {
 		if(wit->isFadein)
 			wit->autoFadeoutFrame = 1;
