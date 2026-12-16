@@ -451,6 +451,9 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	void LayoutHandSelectWindow();
 	bool HandleHandSelectEvent(const irr::SEvent& event);
 	void DrawHandSelect();
+
+	std::unordered_map<irr::gui::IGUIStaticText*, std::pair<std::wstring, std::wstring>> popup_raw_text;
+	void FitSystemPopupWindow(irr::gui::IGUIElement* element);
 	void LoadExpansions(const char* expansions_path, std::vector<std::string>* deferred_text_dbs = nullptr, std::vector<std::string>* deferred_strings = nullptr);
 	void LoadExpansionsAll();
 	std::vector<std::wstring> GetExpansionsList(const wchar_t * suffix = nullptr);

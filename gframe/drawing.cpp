@@ -1964,7 +1964,8 @@ void Game::ShowElement(irr::gui::IGUIElement * win, int autoframe) {
 	FadingUnit fu;
 	fu.fadingSize = win->getRelativePosition();
 	for(auto fit = fadingList.begin(); fit != fadingList.end(); ++fit)
-		if(win == fit->guiFading && win != wOptions && win != wANNumber && win != wCardSelect && win != wCardDisplay && win != wHand) // the size of these windows is always set before showing
+		if(win == fit->guiFading && win != wOptions && win != wANNumber && win != wCardSelect && win != wCardDisplay && win != wHand
+			&& win != wQuery && win != wMessage && win != wSurrender && win != wACMessage) // the size of these windows is always set before showing
 			fu.fadingSize = fit->fadingSize;
 	irr::core::vector2di center = fu.fadingSize.getCenter();
 	fu.fadingDiff.X = fu.fadingSize.getWidth() / 10;
@@ -2027,6 +2028,8 @@ void Game::PopupElement(irr::gui::IGUIElement * element, int hideframe) {
 	else if(element == wHand) {
 		hand_select_hover = -1;
 		LayoutHandSelectWindow();
+	} else if(element == wQuery || element == wSurrender || element == wMessage || element == wACMessage) {
+		FitSystemPopupWindow(element);
 	}
 	if(!is_building)
 		dField.panel = element;

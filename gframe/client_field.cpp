@@ -617,68 +617,158 @@ void ClientField::ShowSelectOption(int select_hint) {
 	bool quickmode = true;
 	mainGame->gMutex.lock();
 	float uiScale = (mainGame->xScale < mainGame->yScale) ? mainGame->xScale : mainGame->yScale;
-	irr::u32 maxOptWidth = static_cast<irr::u32>(310.0f * uiScale + 0.5f);
-	irr::s32 btnW = mainGame->btnOption[0]->getRelativePosition().getWidth();
-	if(btnW > 20)
-		maxOptWidth = static_cast<irr::u32>(btnW - 12);
-	for(auto option : select_options) {
-		if(mainGame->GetGUIFontDimension(dataManager.GetDesc(option)).Width > maxOptWidth) {
-			quickmode = false;
-			break;
-		}
-	}
-	for(int i = 0; (i < count) && (i < 5) && quickmode; i++) {
-		const wchar_t* option = dataManager.GetDesc(select_options[i]);
-		mainGame->btnOption[i]->setText(option);
-	}
 	irr::s32 pad = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? 12.0f : 16.0f) * uiScale + 0.5f);
 	irr::s32 newwidth = static_cast<irr::s32>(350.0f * uiScale + 0.5f);
 	irr::s32 newheight = static_cast<irr::s32>(140.0f * uiScale + 0.5f);
-	if(quickmode) {
-		bool scrollbar = count > 5;
-		int visibleCount = scrollbar ? 5 : count;
-		mainGame->scrOption->setVisible(scrollbar);
-		mainGame->scrOption->setPos(0);
-		mainGame->scrOption->setMax(scrollbar ? (count - 5) : 1);
-		mainGame->stOptions->setVisible(false);
-		mainGame->btnOptionp->setVisible(false);
-		mainGame->btnOptionn->setVisible(false);
-		mainGame->btnOptionOK->setVisible(false);
-		for(int i = 0; i < 5; i++)
-			mainGame->btnOption[i]->setVisible(i < count);
-		newwidth = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? (scrollbar ? 370.0f : 350.0f) : (scrollbar ? 375.0f : 350.0f)) * uiScale + 0.5f);
-		newheight = static_cast<irr::s32>((mainGame->gameConf.modern_ui ? (36.0f + 36.0f * (visibleCount > 0 ? visibleCount : 1) + 6.0f) : (30.0f + 40.0f * (visibleCount > 0 ? visibleCount : 1))) * uiScale + 0.5f);
-		if(visibleCount > 0) {
-			irr::core::recti lastBtn = mainGame->btnOption[visibleCount - 1]->getRelativePosition();
-			if(lastBtn.LowerRightCorner.Y + pad > newheight)
-				newheight = lastBtn.LowerRightCorner.Y + pad;
-			if(!scrollbar && lastBtn.LowerRightCorner.X + pad > newwidth)
-				newwidth = lastBtn.LowerRightCorner.X + pad;
+	irr::s32 fieldLeft = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * mainGame->xScale + 0.5f));
+	irr::s32 fieldRight = static_cast<irr::s32>(mainGame->window_size.Width) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * mainGame->xScale + 0.5f));
+	if(mainGame->gameConf.modern_ui && mainGame->dInfo.isStarted && !mainGame->is_building) {
+		fieldLeft = static_cast<irr::s32>(306.0f * mainGame->xScale + 0.5f);
+		const auto zL = mainGame->GetZoneSummaryLayout();
+		const irr::s32 cardInfoGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+		fieldLeft = std::max<irr::s32>(fieldLeft, zL.cardInfo.LowerRightCorner.X + cardInfoGap);
+	}
+	const irr::s32 availW = std::max<irr::s32>(260, fieldRight - fieldLeft);
+
+	if(mainGame->gameConf.modern_ui) {
+		const bool scrollbar = count > 5;
+		const int visibleCount = scrollbar ? 5 : (count > 0 ? count : 1);
+		const irr::s32 sbW = std::max<irr::s32>(12, static_cast<irr::s32>(14.0f * uiScale + 0.5f));
+		const irr::s32 sbGap = std::max<irr::s32>(5, static_cast<irr::s32>(6.0f * uiScale + 0.5f));
+		const irr::s32 sbReserve = scrollbar ? (sbW + sbGap) : 0;
+		const irr::s32 chipReserve = std::max<irr::s32>(24, static_cast<irr::s32>(28.0f * uiScale + 0.5f));
+		const irr::s32 minW = static_cast<irr::s32>((scrollbar ? 370.0f : 350.0f) * uiScale + 0.5f);
+		const irr::s32 maxListW = std::min<irr::s32>(availW, static_cast<irr::s32>(500.0f * uiScale + 0.5f));
+		irr::s32 maxOptW = 0;
+		for(auto option : select_options) {
+			irr::s32 ow = static_cast<irr::s32>(mainGame->GetGUIFontDimension(dataManager.GetDesc(option)).Width);
+			if(ow > maxOptW)
+				maxOptW = ow;
 		}
-		if(scrollbar) {
-			irr::core::recti scrRect = mainGame->scrOption->getRelativePosition();
-			if(scrRect.LowerRightCorner.X + pad > newwidth)
-				newwidth = scrRect.LowerRightCorner.X + pad;
+		const irr::s32 neededListW = maxOptW + chipReserve * 2 + pad * 2 + sbReserve;
+		quickmode = (neededListW <= maxListW);
+		const irr::s32 barH = std::max<irr::s32>(static_cast<irr::s32>(15.0f * uiScale + 0.5f) + 9,
+			static_cast<irr::s32>(27.0f * uiScale + 0.5f));
+		if(quickmode) {
+			newwidth = std::max<irr::s32>(std::min<irr::s32>(minW, maxListW),
+				std::min<irr::s32>(maxListW, neededListW));
+			const irr::s32 btnW = std::max<irr::s32>(120, newwidth - pad * 2 - sbReserve);
+			const irr::s32 rowH = std::max<irr::s32>(26, static_cast<irr::s32>(30.0f * uiScale + 0.5f));
+			const irr::s32 rowGap = std::max<irr::s32>(5, static_cast<irr::s32>(6.0f * uiScale + 0.5f));
+			const irr::s32 topY = barH + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+			for(int i = 0; i < 5; ++i) {
+				const irr::s32 y = topY + i * (rowH + rowGap);
+				mainGame->btnOption[i]->setRelativePosition(irr::core::recti(pad, y, pad + btnW, y + rowH));
+				if(i < count)
+					mainGame->btnOption[i]->setText(dataManager.GetDesc(select_options[i]));
+				mainGame->btnOption[i]->setVisible(i < count);
+			}
+			const irr::s32 listBot = topY + visibleCount * rowH + (visibleCount - 1) * rowGap;
+			mainGame->scrOption->setRelativePosition(irr::core::recti(pad + btnW + sbGap, topY, pad + btnW + sbGap + sbW, listBot));
+			mainGame->scrOption->setVisible(scrollbar);
+			mainGame->scrOption->setPos(0);
+			mainGame->scrOption->setMax(scrollbar ? (count - 5) : 1);
+			mainGame->stOptions->setVisible(false);
+			mainGame->btnOptionp->setVisible(false);
+			mainGame->btnOptionn->setVisible(false);
+			mainGame->btnOptionOK->setVisible(false);
+			newheight = listBot + pad;
+		} else {
+			newwidth = std::min<irr::s32>(availW, static_cast<irr::s32>(420.0f * uiScale + 0.5f));
+			const irr::s32 textW = std::max<irr::s32>(120, newwidth - pad * 2);
+			const irr::s32 topY = barH + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+			mainGame->stOptions->setRelativePosition(irr::core::recti(pad, topY, pad + textW, topY + 40));
+			irr::s32 maxTxtH = 0;
+			for(auto option : select_options) {
+				std::wstring wopt = mainGame->SetStaticText(nullptr, static_cast<irr::u32>(std::max<irr::s32>(80, textW - 4)), mainGame->guiFont, dataManager.GetDesc(option));
+				irr::s32 oh = static_cast<irr::s32>(mainGame->GetGUIFontDimension(wopt.c_str()).Height);
+				if(oh > maxTxtH)
+					maxTxtH = oh;
+			}
+			mainGame->SetStaticText(mainGame->stOptions, static_cast<irr::u32>(std::max<irr::s32>(80, textW - 4)), mainGame->guiFont, dataManager.GetDesc(select_options[0]));
+			const irr::s32 textH = std::max<irr::s32>(static_cast<irr::s32>(52.0f * uiScale + 0.5f), maxTxtH + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f)));
+			mainGame->stOptions->setRelativePosition(irr::core::recti(pad, topY, pad + textW, topY + textH));
+			const irr::s32 btnY = topY + textH + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+			const irr::s32 btnH = std::max<irr::s32>(22, static_cast<irr::s32>(24.0f * uiScale + 0.5f));
+			const irr::s32 okW = std::max<irr::s32>(76, static_cast<irr::s32>(92.0f * uiScale + 0.5f));
+			const irr::s32 navW = std::max<irr::s32>(44, static_cast<irr::s32>(50.0f * uiScale + 0.5f));
+			mainGame->btnOptionp->setRelativePosition(irr::core::recti(pad, btnY, pad + navW, btnY + btnH));
+			mainGame->btnOptionn->setRelativePosition(irr::core::recti(newwidth - pad - navW, btnY, newwidth - pad, btnY + btnH));
+			mainGame->btnOptionOK->setRelativePosition(irr::core::recti((newwidth - okW) / 2, btnY, (newwidth - okW) / 2 + okW, btnY + btnH));
+			mainGame->scrOption->setVisible(false);
+			mainGame->stOptions->setVisible(true);
+			mainGame->btnOptionp->setVisible(false);
+			mainGame->btnOptionn->setVisible(count > 1);
+			mainGame->btnOptionOK->setVisible(true);
+			for(int i = 0; i < 5; i++)
+				mainGame->btnOption[i]->setVisible(false);
+			newheight = btnY + btnH + pad;
 		}
 	} else {
-		mainGame->scrOption->setVisible(false);
-		mainGame->SetStaticText(mainGame->stOptions, maxOptWidth, mainGame->guiFont, dataManager.GetDesc(select_options[0]));
-		mainGame->stOptions->setVisible(true);
-		mainGame->btnOptionp->setVisible(false);
-		mainGame->btnOptionn->setVisible(count > 1);
-		mainGame->btnOptionOK->setVisible(true);
-		for(int i = 0; i < 5; i++)
-			mainGame->btnOption[i]->setVisible(false);
-		irr::core::recti okBtn = mainGame->btnOptionOK->getRelativePosition();
-		irr::core::recti nextBtn = mainGame->btnOptionn->getRelativePosition();
-		if(okBtn.LowerRightCorner.Y + pad > newheight)
-			newheight = okBtn.LowerRightCorner.Y + pad;
-		if(nextBtn.LowerRightCorner.X + pad > newwidth)
-			newwidth = nextBtn.LowerRightCorner.X + pad;
+		irr::u32 maxOptWidth = static_cast<irr::u32>(310.0f * uiScale + 0.5f);
+		irr::s32 btnW = mainGame->btnOption[0]->getRelativePosition().getWidth();
+		if(btnW > 20)
+			maxOptWidth = static_cast<irr::u32>(btnW - 12);
+		for(auto option : select_options) {
+			if(mainGame->GetGUIFontDimension(dataManager.GetDesc(option)).Width > maxOptWidth) {
+				quickmode = false;
+				break;
+			}
+		}
+		for(int i = 0; (i < count) && (i < 5) && quickmode; i++) {
+			const wchar_t* option = dataManager.GetDesc(select_options[i]);
+			mainGame->btnOption[i]->setText(option);
+		}
+		if(quickmode) {
+			bool scrollbar = count > 5;
+			int visibleCount = scrollbar ? 5 : count;
+			mainGame->scrOption->setVisible(scrollbar);
+			mainGame->scrOption->setPos(0);
+			mainGame->scrOption->setMax(scrollbar ? (count - 5) : 1);
+			mainGame->stOptions->setVisible(false);
+			mainGame->btnOptionp->setVisible(false);
+			mainGame->btnOptionn->setVisible(false);
+			mainGame->btnOptionOK->setVisible(false);
+			for(int i = 0; i < 5; i++)
+				mainGame->btnOption[i]->setVisible(i < count);
+			newwidth = static_cast<irr::s32>((scrollbar ? 375.0f : 350.0f) * uiScale + 0.5f);
+			newheight = static_cast<irr::s32>((30.0f + 40.0f * (visibleCount > 0 ? visibleCount : 1)) * uiScale + 0.5f);
+			if(visibleCount > 0) {
+				irr::core::recti lastBtn = mainGame->btnOption[visibleCount - 1]->getRelativePosition();
+				if(lastBtn.LowerRightCorner.Y + pad > newheight)
+					newheight = lastBtn.LowerRightCorner.Y + pad;
+				if(!scrollbar && lastBtn.LowerRightCorner.X + pad > newwidth)
+					newwidth = lastBtn.LowerRightCorner.X + pad;
+			}
+			if(scrollbar) {
+				irr::core::recti scrRect = mainGame->scrOption->getRelativePosition();
+				if(scrRect.LowerRightCorner.X + pad > newwidth)
+					newwidth = scrRect.LowerRightCorner.X + pad;
+			}
+		} else {
+			mainGame->scrOption->setVisible(false);
+			mainGame->SetStaticText(mainGame->stOptions, maxOptWidth, mainGame->guiFont, dataManager.GetDesc(select_options[0]));
+			mainGame->stOptions->setVisible(true);
+			mainGame->btnOptionp->setVisible(false);
+			mainGame->btnOptionn->setVisible(count > 1);
+			mainGame->btnOptionOK->setVisible(true);
+			for(int i = 0; i < 5; i++)
+				mainGame->btnOption[i]->setVisible(false);
+			irr::core::recti okBtn = mainGame->btnOptionOK->getRelativePosition();
+			irr::core::recti nextBtn = mainGame->btnOptionn->getRelativePosition();
+			if(okBtn.LowerRightCorner.Y + pad > newheight)
+				newheight = okBtn.LowerRightCorner.Y + pad;
+			if(nextBtn.LowerRightCorner.X + pad > newwidth)
+				newwidth = nextBtn.LowerRightCorner.X + pad;
+		}
 	}
 	irr::s32 cx = static_cast<irr::s32>(663.0f * mainGame->xScale + 0.5f);
 	irr::s32 cy = static_cast<irr::s32>(303.0f * mainGame->yScale + 0.5f);
-	irr::core::recti pos(cx - newwidth / 2, cy - newheight / 2, cx - newwidth / 2 + newwidth, cy - newheight / 2 + newheight);
+	irr::s32 wx = cx - newwidth / 2;
+	if(mainGame->gameConf.modern_ui) {
+		wx = std::max<irr::s32>(fieldLeft, std::min<irr::s32>(fieldRight - newwidth, wx));
+	}
+	irr::core::recti pos(wx, cy - newheight / 2, wx + newwidth, cy - newheight / 2 + newheight);
 	mainGame->wOptions->setRelativePosition(pos);
 	if(select_hint)
 		myswprintf(textBuffer, L"%ls", dataManager.GetDesc(select_hint));

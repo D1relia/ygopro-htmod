@@ -1588,8 +1588,11 @@ std::wstring Game::SetStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cW
 		formatted_card_text = result;
 		formatted_card_text_index = std::move(card_text_index);
 	}
-	if (pControl)
+	if (pControl) {
 		pControl->setText(result.c_str());
+		if(pControl == stQMessage || pControl == stMessage || pControl == stACMessage || pControl == stSurrenderMessage)
+			popup_raw_text[pControl] = { text ? std::wstring(text) : std::wstring(), result };
+	}
 	return result;
 }
 
@@ -6193,5 +6196,142 @@ bool Game::HandleHandSelectEvent(const irr::SEvent& event) {
 		return true;
 	}
 	return true;
+}
+
+void Game::FitSystemPopupWindow(irr::gui::IGUIElement* element) {
+	if(!gameConf.modern_ui || !element || !guiFont)
+		return;
+	const bool isQuery = (element == wQuery);
+	const bool isSurrender = (element == wSurrender);
+	const bool isMessage = (element == wMessage);
+	const bool isAC = (element == wACMessage);
+	if(!isQuery && !isSurrender && !isMessage && !isAC)
+		return;
+
+	irr::gui::IGUIStaticText* stCtrl = isQuery ? stQMessage
+		: (isSurrender ? stSurrenderMessage : (isMessage ? stMessage : stACMessage));
+	if(!stCtrl)
+		return;
+
+	std::wstring raw = stCtrl->getText() ? std::wstring(stCtrl->getText()) : std::wstring();
+	auto it = popup_raw_text.find(stCtrl);
+	if(it != popup_raw_text.end() && it->second.second == raw)
+		raw = it->second.first;
+
+	const float uiScale = std::min(xScale, yScale);
+	irr::s32 fieldLeft = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * xScale + 0.5f));
+	irr::s32 fieldTop = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * yScale + 0.5f));
+	if(dInfo.isStarted && !is_building) {
+		fieldLeft = static_cast<irr::s32>(306.0f * xScale + 0.5f);
+		const ZoneSummaryLayout zL = GetZoneSummaryLayout();
+		const irr::s32 cardInfoGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+		fieldLeft = std::max<irr::s32>(fieldLeft, zL.cardInfo.LowerRightCorner.X + cardInfoGap);
+		fieldTop = static_cast<irr::s32>(56.0f * yScale + 0.5f);
+	}
+	const irr::s32 fieldRight = static_cast<irr::s32>(window_size.Width) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * xScale + 0.5f));
+	const irr::s32 fieldBot = static_cast<irr::s32>(window_size.Height) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * yScale + 0.5f));
+	const irr::s32 availW = std::max<irr::s32>(260, fieldRight - fieldLeft);
+	const irr::s32 availH = std::max<irr::s32>(120, fieldBot - fieldTop);
+
+	// 实测原始文案（按显式换行拆分）的最宽单行宽度
+	irr::s32 maxLineW = 0;
+	{
+		size_t start = 0;
+		while(start <= raw.size()) {
+			size_t nl = raw.find(L'\n', start);
+			std::wstring line = (nl == std::wstring::npos) ? raw.substr(start) : raw.substr(start, nl - start);
+			while(!line.empty() && line.back() == L'\r')
+				line.pop_back();
+			if(!line.empty()) {
+				irr::s32 lw = static_cast<irr::s32>(guiFont->getDimension(line.c_str()).Width);
+				if(lw > maxLineW)
+					maxLineW = lw;
+			}
+			if(nl == std::wstring::npos)
+				break;
+			start = nl + 1;
+		}
+	}
+
+	const irr::s32 cx = (dInfo.isStarted && !is_building)
+		? static_cast<irr::s32>(663.0f * xScale + 0.5f)
+		: static_cast<irr::s32>(window_size.Width / 2);
+
+	if(isAC) {
+		const irr::s32 padX = std::max<irr::s32>(14, static_cast<irr::s32>(18.0f * uiScale + 0.5f));
+		const irr::s32 padY = std::max<irr::s32>(9, static_cast<irr::s32>(11.0f * uiScale + 0.5f));
+		const irr::s32 minW = static_cast<irr::s32>(320.0f * uiScale + 0.5f);
+		const irr::s32 maxW = std::min<irr::s32>(availW, static_cast<irr::s32>(480.0f * uiScale + 0.5f));
+		const irr::s32 winW = std::max<irr::s32>(std::min<irr::s32>(minW, maxW),
+			std::min<irr::s32>(maxW, maxLineW + padX * 2 + 12));
+		const irr::s32 wrapW = std::max<irr::s32>(80, winW - padX * 2);
+		stACMessage->setRelativePosition(irr::core::recti(0, 0, wrapW + 16, 40));
+		std::wstring wrapped = SetStaticText(stACMessage, static_cast<irr::u32>(wrapW), guiFont, raw.c_str());
+		const irr::s32 txtH = static_cast<irr::s32>(guiFont->getDimension(wrapped.c_str()).Height);
+		const irr::s32 winH = std::min<irr::s32>(availH,
+			std::max<irr::s32>(static_cast<irr::s32>(44.0f * uiScale + 0.5f), txtH + padY * 2));
+		stACMessage->setRelativePosition(irr::core::recti(0, 0, winW, winH));
+		const irr::s32 cy = static_cast<irr::s32>(268.0f * yScale + 0.5f);
+		irr::s32 wx = std::max<irr::s32>(fieldLeft, std::min<irr::s32>(fieldRight - winW, cx - winW / 2));
+		irr::s32 wy = std::max<irr::s32>(fieldTop, std::min<irr::s32>(fieldBot - winH, cy - winH / 2));
+		wACMessage->setRelativePosition(irr::core::recti(wx, wy, wx + winW, wy + winH));
+		return;
+	}
+
+	const irr::s32 barH = std::max<irr::s32>(static_cast<irr::s32>(15.0f * uiScale + 0.5f) + 9,
+		static_cast<irr::s32>(27.0f * uiScale + 0.5f));
+	const irr::s32 padX = std::max<irr::s32>(12, static_cast<irr::s32>(16.0f * uiScale + 0.5f));
+	const irr::s32 topGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	const irr::s32 midGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+	const irr::s32 botPad = std::max<irr::s32>(10, static_cast<irr::s32>(12.0f * uiScale + 0.5f));
+	const irr::s32 btnH = std::max<irr::s32>(22, static_cast<irr::s32>(24.0f * uiScale + 0.5f));
+	const irr::s32 btnW = isMessage
+		? std::max<irr::s32>(76, static_cast<irr::s32>(92.0f * uiScale + 0.5f))
+		: std::max<irr::s32>(70, static_cast<irr::s32>(84.0f * uiScale + 0.5f));
+	const irr::s32 btnGap = std::max<irr::s32>(14, static_cast<irr::s32>(20.0f * uiScale + 0.5f));
+
+	const irr::s32 minW = static_cast<irr::s32>(336.0f * uiScale + 0.5f);
+	const irr::s32 maxW = std::min<irr::s32>(availW, static_cast<irr::s32>(440.0f * uiScale + 0.5f));
+	const irr::s32 winW = std::max<irr::s32>(std::min<irr::s32>(minW, maxW),
+		std::min<irr::s32>(maxW, maxLineW + padX * 2 + 16));
+
+	const irr::s32 textAreaW = std::max<irr::s32>(100, winW - padX * 2);
+	stCtrl->setRelativePosition(irr::core::recti(padX, barH + topGap, padX + textAreaW, barH + topGap + 40));
+	std::wstring wrapped = SetStaticText(stCtrl, static_cast<irr::u32>(std::max<irr::s32>(80, textAreaW - 4)), guiFont, raw.c_str());
+	const irr::s32 txtH = static_cast<irr::s32>(guiFont->getDimension(wrapped.c_str()).Height);
+	const irr::s32 minTextH = static_cast<irr::s32>((isQuery ? 52.0f : 46.0f) * uiScale + 0.5f);
+	const irr::s32 maxTextH = std::max<irr::s32>(minTextH, availH - barH - topGap - midGap - btnH - botPad);
+	const irr::s32 textH = std::min<irr::s32>(maxTextH,
+		std::max<irr::s32>(minTextH, txtH + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f))));
+
+	stCtrl->setRelativePosition(irr::core::recti(padX, barH + topGap, padX + textAreaW, barH + topGap + textH));
+
+	const irr::s32 btnY = barH + topGap + textH + midGap;
+	if(isMessage) {
+		const irr::s32 bx = (winW - btnW) / 2;
+		if(btnMsgOK)
+			btnMsgOK->setRelativePosition(irr::core::recti(bx, btnY, bx + btnW, btnY + btnH));
+	} else {
+		irr::gui::IGUIButton* bYes = isQuery ? btnYes : btnSurrenderYes;
+		irr::gui::IGUIButton* bNo = isQuery ? btnNo : btnSurrenderNo;
+		const irr::s32 totalBtnW = btnW * 2 + btnGap;
+		const irr::s32 leftX = (winW - totalBtnW) / 2;
+		const irr::s32 rightX = leftX + btnW + btnGap;
+		const irr::core::recti rcLeft(leftX, btnY, leftX + btnW, btnY + btnH);
+		const irr::core::recti rcRight(rightX, btnY, rightX + btnW, btnY + btnH);
+		if(gameConf.swap_yes_no_button) {
+			if(bYes) bYes->setRelativePosition(rcRight);
+			if(bNo)  bNo->setRelativePosition(rcLeft);
+		} else {
+			if(bYes) bYes->setRelativePosition(rcLeft);
+			if(bNo)  bNo->setRelativePosition(rcRight);
+		}
+	}
+
+	const irr::s32 winH = std::min<irr::s32>(availH, btnY + btnH + botPad);
+	const irr::s32 cy = static_cast<irr::s32>(280.0f * yScale + 0.5f);
+	irr::s32 wx = std::max<irr::s32>(fieldLeft, std::min<irr::s32>(fieldRight - winW, cx - winW / 2));
+	irr::s32 wy = std::max<irr::s32>(fieldTop, std::min<irr::s32>(fieldBot - winH, cy - winH / 2));
+	element->setRelativePosition(irr::core::recti(wx, wy, wx + winW, wy + winH));
 }
 }
