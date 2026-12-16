@@ -3593,7 +3593,13 @@ void Game::ResizeCardSelectButtons(irr::gui::IGUIWindow* window,
 		if(stCardListTip)
 			stCardListTip->setVisible(false);
 		CardGridLayout layout = BuildCardGridLayout(which);
+		const float uiScale = std::min(xScale, yScale);
 		irr::s32 fieldLeft = static_cast<irr::s32>(306.0f * xScale + 0.5f);
+		if(dInfo.isStarted && !is_building) {
+			const ZoneSummaryLayout zL = GetZoneSummaryLayout();
+			const irr::s32 cardInfoGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+			fieldLeft = std::max<irr::s32>(fieldLeft, zL.cardInfo.LowerRightCorner.X + cardInfoGap);
+		}
 		irr::s32 fieldRight = static_cast<irr::s32>(window_size.Width) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * xScale + 0.5f));
 		irr::s32 fieldTop = static_cast<irr::s32>(56.0f * yScale + 0.5f);
 		irr::s32 fieldBot = static_cast<irr::s32>(window_size.Height) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * yScale + 0.5f));
@@ -5343,7 +5349,12 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	}
 
 	const float uiScale = std::min(xScale, yScale);
-	const irr::s32 fieldLeft = static_cast<irr::s32>(306.0f * xScale + 0.5f);
+	irr::s32 fieldLeft = static_cast<irr::s32>(306.0f * xScale + 0.5f);
+	if(dInfo.isStarted && !is_building) {
+		const ZoneSummaryLayout zL = GetZoneSummaryLayout();
+		const irr::s32 cardInfoGap = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
+		fieldLeft = std::max<irr::s32>(fieldLeft, zL.cardInfo.LowerRightCorner.X + cardInfoGap);
+	}
 	const irr::s32 fieldRight = static_cast<irr::s32>(window_size.Width) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * xScale + 0.5f));
 	const irr::s32 fieldTop = static_cast<irr::s32>(56.0f * yScale + 0.5f);
 	const irr::s32 fieldBot = static_cast<irr::s32>(window_size.Height) - std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * yScale + 0.5f));
@@ -5386,20 +5397,13 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	const irr::s32 maxWFromWidth = (availW - L.padX * 2 - sbReserve - L.gapX * (MAX_COLS - 1)) / MAX_COLS;
 	const irr::s32 maxViewH = std::max<irr::s32>(120, availH - L.headerH - L.footerH - L.padY * 2 + glowPad * 2);
 	const irr::s32 extraSecH = L.splitBySide ? (secHdrH * 2 + secGap + secBodyGap * 2) : 0;
-	const irr::s32 maxCellH = std::max<irr::s32>(64, (maxViewH - glowPad * 2 - extraSecH - L.gapY * (MAX_VISIBLE_ROWS - 1)) / MAX_VISIBLE_ROWS);
+	// 单卡宽高严格固定，不随选项数量、行数或敌我分栏波动
+	const irr::s32 maxCellH = std::max<irr::s32>(64, (maxViewH - glowPad * 2 - L.gapY * (MAX_VISIBLE_ROWS - 1)) / MAX_VISIBLE_ROWS);
 	const irr::s32 maxCardHFromHeight = std::max<irr::s32>(48, maxCellH - L.labelH - labelGap);
 	const irr::s32 maxWFromHeight = static_cast<irr::s32>(maxCardHFromHeight * static_cast<float>(CARD_IMG_WIDTH) / CARD_IMG_HEIGHT);
 
-	irr::s32 cardW = std::max<irr::s32>(44, std::min<irr::s32>(maxWFromWidth, maxWFromHeight));
-	if(!L.splitBySide && totalRows == 1 && L.cols <= 5) {
-		irr::s32 boostW = static_cast<irr::s32>(cardW * 1.18f + 0.5f);
-		irr::s32 maxW5 = (availW - L.padX * 2 - L.gapX * 4) / 5;
-		irr::s32 maxH1 = std::max<irr::s32>(48, maxViewH - glowPad * 2 - L.labelH - labelGap);
-		irr::s32 maxW1 = static_cast<irr::s32>(maxH1 * static_cast<float>(CARD_IMG_WIDTH) / CARD_IMG_HEIGHT);
-		cardW = std::min<irr::s32>(boostW, std::min<irr::s32>(maxW5, maxW1));
-	}
-	L.cardW = cardW;
-	L.cardH = static_cast<irr::s32>(cardW * static_cast<float>(CARD_IMG_HEIGHT) / CARD_IMG_WIDTH + 0.5f);
+	L.cardW = std::max<irr::s32>(44, std::min<irr::s32>(maxWFromWidth, maxWFromHeight));
+	L.cardH = static_cast<irr::s32>(L.cardW * static_cast<float>(CARD_IMG_HEIGHT) / CARD_IMG_WIDTH + 0.5f);
 	const irr::s32 cellH = L.labelH + labelGap + L.cardH;
 
 	const irr::s32 gridW = L.cols * L.cardW + std::max<irr::s32>(0, L.cols - 1) * L.gapX;
@@ -5429,7 +5433,10 @@ Game::CardGridLayout Game::BuildCardGridLayout(int which) const {
 	}
 	const irr::s32 viewPadX = std::max<irr::s32>(4, L.padX - glowPad);
 	const irr::s32 viewPadY = std::max<irr::s32>(2, L.padY - glowPad);
-	const irr::s32 rawW = std::max<irr::s32>(titleMinW, gridW + glowPad * 2 + viewPadX * 2 + (needScroll ? sbReserve : 0));
+	constexpr int MIN_WIN_COLS = 4;
+	const irr::s32 minGridW = MIN_WIN_COLS * L.cardW + (MIN_WIN_COLS - 1) * L.gapX;
+	const irr::s32 effectiveGridW = std::max<irr::s32>(gridW, minGridW);
+	const irr::s32 rawW = std::max<irr::s32>(titleMinW, effectiveGridW + glowPad * 2 + viewPadX * 2 + (needScroll ? sbReserve : 0));
 	L.winW = std::min<irr::s32>(availW, rawW);
 	L.winH = std::min<irr::s32>(availH, L.headerH + viewPadY + viewH + viewPadY + L.footerH);
 
