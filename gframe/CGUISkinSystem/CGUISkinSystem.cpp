@@ -590,47 +590,24 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 		return;
 	}
 
-	auto drawGoldHoverRims = [&](const core::rect<s32>& box, s32 br) {
+	auto drawCyanHoverRims = [&](const core::rect<s32>& box, s32 br) {
 		core::rect<s32> halo(box.UpperLeftCorner.X - 2, box.UpperLeftCorner.Y - 2,
 			box.LowerRightCorner.X + 2, box.LowerRightCorner.Y + 2);
 		core::rect<s32> rim(box.UpperLeftCorner.X - 1, box.UpperLeftCorner.Y - 1,
 			box.LowerRightCorner.X + 1, box.LowerRightCorner.Y + 1);
-		drawRoundedBox(halo, br + 2, video::SColor(0, 0, 0, 0), video::SColor(135, 250, 216, 89), clip, false);
-		drawRoundedBox(rim, br + 1, video::SColor(0, 0, 0, 0), video::SColor(255, 254, 232, 118), clip, false);
+		drawRoundedBox(halo, br + 2, video::SColor(0, 0, 0, 0), video::SColor(110, 56, 189, 248), clip, false);
+		drawRoundedBox(rim, br + 1, video::SColor(0, 0, 0, 0), video::SColor(245, 186, 230, 253), clip, false);
 	};
 
-	auto isQueryAmber = [&]() -> bool {
-		if(!::ygo::mainGame)
-			return false;
-		const auto msg = ::ygo::mainGame->dInfo.curMsg;
-		if(msg == MSG_SELECT_EFFECTYN)
-			return true;
-		if(msg == MSG_SELECT_CHAIN)
-			return !::ygo::mainGame->dField.activatable_cards.empty();
-		const wchar_t* qtxt = ::ygo::mainGame->stQMessage ? ::ygo::mainGame->stQMessage->getText() : nullptr;
-		if(qtxt && std::wcsstr(qtxt, L"发动") && !std::wcsstr(qtxt, L"没有可以发动"))
-			return true;
-		return false;
-	};
-
-	// 统一决斗系统弹窗按钮样式（与选卡网格、猜拳弹窗同色系 + 悬停亮金发光）
-	if(elemId == BUTTON_MSG_OK || elemId == BUTTON_OPTION_OK || elemId == BUTTON_ANNUMBER_OK || elemId == BUTTON_ANCARD_OK
-		|| (elemId == BUTTON_YES && isQueryAmber())) {
-		// 琥珀金主操作按钮（重要确认：诱发发动/连锁询问「是」、各类「确定」）
-		video::SColor fill = hov ? video::SColor(252, 176, 130, 34) : video::SColor(246, 146, 106, 24);
-		video::SColor bd = hov ? video::SColor(255, 254, 232, 118) : video::SColor(242, 245, 200, 56);
+	// 统一决斗系统弹窗按钮样式（纯冷蓝青方案 A，仅投降保留绯红高危色）
+	if(elemId == BUTTON_FIRST || elemId == BUTTON_YES || elemId == BUTTON_MSG_OK
+		|| elemId == BUTTON_OPTION_OK || elemId == BUTTON_ANNUMBER_OK || elemId == BUTTON_ANCARD_OK) {
+		// 深海蓝主操作按钮（先攻、是、各类确定）
+		video::SColor fill = hov ? video::SColor(252, 34, 110, 178) : video::SColor(246, 24, 84, 140);
+		video::SColor bd = hov ? video::SColor(255, 186, 230, 253) : video::SColor(235, 56, 189, 248);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov)
-			drawGoldHoverRims(r, rad);
-		return;
-	}
-	if(elemId == BUTTON_FIRST || elemId == BUTTON_YES) {
-		// 蓝青主操作按钮（先攻、普通确认「是」）
-		video::SColor fill = hov ? video::SColor(252, 32, 98, 156) : video::SColor(246, 22, 76, 126);
-		video::SColor bd = hov ? video::SColor(255, 254, 232, 118) : video::SColor(225, 56, 189, 248);
-		drawRoundedBox(r, rad, fill, bd, clip, true);
-		if(hov)
-			drawGoldHoverRims(r, rad);
+			drawCyanHoverRims(r, rad);
 		return;
 	}
 	if(elemId == BUTTON_SURRENDER_YES) {
@@ -647,20 +624,22 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	if(elemId == BUTTON_SECOND || elemId == BUTTON_NO || elemId == BUTTON_SURRENDER_NO
 		|| elemId == BUTTON_OPTION_PREV || elemId == BUTTON_OPTION_NEXT) {
 		// 次要中性按钮（后攻、否、翻页）
-		video::SColor fill = hov ? video::SColor(252, 32, 48, 76) : video::SColor(244, 22, 33, 52);
-		video::SColor bd = hov ? video::SColor(255, 254, 232, 118) : video::SColor(185, 86, 116, 156);
+		video::SColor fill = hov ? video::SColor(252, 34, 52, 82) : video::SColor(244, 22, 33, 52);
+		video::SColor bd = hov ? video::SColor(245, 125, 211, 252) : video::SColor(185, 86, 116, 156);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
-		if(hov)
-			drawGoldHoverRims(r, rad);
+		if(hov) {
+			core::rect<s32> halo(r.UpperLeftCorner.X - 2, r.UpperLeftCorner.Y - 2, r.LowerRightCorner.X + 2, r.LowerRightCorner.Y + 2);
+			drawRoundedBox(halo, rad + 2, video::SColor(0, 0, 0, 0), video::SColor(90, 56, 189, 248), clip, false);
+		}
 		return;
 	}
 	if(elemId >= BUTTON_OPTION_0 && elemId <= BUTTON_OPTION_4) {
-		// 效果选项行按钮：深蓝框 + 悬停亮金 + 空间充足时左侧序号角标
-		video::SColor fill = hov ? video::SColor(252, 28, 43, 70) : video::SColor(244, 19, 29, 48);
-		video::SColor bd = hov ? video::SColor(255, 254, 232, 118) : video::SColor(168, 56, 168, 232);
+		// 效果选项行按钮：深蓝框 + 悬停冰青蓝高亮 + 空间充足时左侧序号角标
+		video::SColor fill = hov ? video::SColor(252, 26, 44, 72) : video::SColor(244, 19, 29, 48);
+		video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(160, 56, 160, 224);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov)
-			drawGoldHoverRims(r, rad);
+			drawCyanHoverRims(r, rad);
 		IGUIFont* fnt = getFont(EGDF_BUTTON);
 		if(fnt && element && r.getHeight() >= 18) {
 			const s32 chipSz = std::max<s32>(16, std::min<s32>(r.getHeight() - 8, 26));
@@ -671,9 +650,9 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 				const s32 cy = (r.UpperLeftCorner.Y + r.LowerRightCorner.Y) / 2;
 				core::rect<s32> chipRc(r.UpperLeftCorner.X + chipPad, cy - chipSz / 2,
 					r.UpperLeftCorner.X + chipPad + chipSz, cy + chipSz / 2);
-				video::SColor cFill = hov ? video::SColor(248, 245, 196, 36) : video::SColor(210, 20, 76, 124);
-				video::SColor cBd = hov ? video::SColor(255, 255, 250, 220) : video::SColor(200, 56, 189, 248);
-				video::SColor cTxt = hov ? video::SColor(255, 15, 23, 42) : video::SColor(255, 186, 230, 253);
+				video::SColor cFill = hov ? video::SColor(248, 56, 189, 248) : video::SColor(210, 20, 76, 124);
+				video::SColor cBd = hov ? video::SColor(255, 224, 242, 254) : video::SColor(200, 56, 189, 248);
+				video::SColor cTxt = hov ? video::SColor(255, 11, 17, 30) : video::SColor(255, 186, 230, 253);
 				drawRoundedBox(chipRc, 4, cFill, cBd, clip, true);
 				s32 scrollOff = (::ygo::mainGame && ::ygo::mainGame->scrOption && ::ygo::mainGame->scrOption->isVisible())
 					? ::ygo::mainGame->scrOption->getPos() : 0;
@@ -686,12 +665,12 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	}
 	if((elemId >= BUTTON_POS_AU && elemId <= BUTTON_POS_DD)
 		|| (elemId >= BUTTON_ANNUMBER_1 && elemId <= BUTTON_ANNUMBER_12)) {
-		// 表示形式与宣言数字格：深蓝边框 + 悬停亮金
-		video::SColor fill = hov ? video::SColor(252, 28, 43, 70) : video::SColor(244, 19, 29, 48);
-		video::SColor bd = hov ? video::SColor(255, 254, 232, 118) : video::SColor(168, 56, 168, 232);
+		// 表示形式与宣言数字格：深蓝边框 + 悬停冰青蓝高亮
+		video::SColor fill = hov ? video::SColor(252, 26, 44, 72) : video::SColor(244, 19, 29, 48);
+		video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(160, 56, 160, 224);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov)
-			drawGoldHoverRims(r, rad);
+			drawCyanHoverRims(r, rad);
 		return;
 	}
 
@@ -721,9 +700,9 @@ void CModernLightSkin::draw3DButtonPanePressed(IGUIElement* element, const core:
 	if(rad < 4) rad = 4;
 	s32 elemId = element ? element->getID() : -1;
 	if(elemId >= BUTTON_ANNUMBER_1 && elemId <= BUTTON_ANNUMBER_12) {
-		drawRoundedBox(r, rad, video::SColor(248, 120, 88, 22), video::SColor(255, 254, 224, 92), clip, true);
+		drawRoundedBox(r, rad, video::SColor(248, 22, 92, 158), video::SColor(255, 125, 211, 252), clip, true);
 		core::rect<s32> halo(r.UpperLeftCorner.X - 1, r.UpperLeftCorner.Y - 1, r.LowerRightCorner.X + 1, r.LowerRightCorner.Y + 1);
-		drawRoundedBox(halo, rad + 1, video::SColor(0, 0, 0, 0), video::SColor(180, 250, 204, 21), clip, false);
+		drawRoundedBox(halo, rad + 1, video::SColor(0, 0, 0, 0), video::SColor(165, 56, 189, 248), clip, false);
 		return;
 	}
 	if(elemId == BUTTON_SURRENDER_YES) {
@@ -741,11 +720,11 @@ void CModernLightSkin::draw3DSunkenPane(IGUIElement* element, video::SColor bgco
 		s32 elemId = element->getID();
 		if(elemId == CHECK_ATTRIBUTE || elemId == CHECK_RACE) {
 			if(checked) {
-				video::SColor fill = hov ? video::SColor(255, 245, 196, 36) : video::SColor(250, 218, 168, 28);
-				video::SColor bd = video::SColor(255, 254, 240, 138);
+				video::SColor fill = hov ? video::SColor(255, 56, 162, 242) : video::SColor(252, 26, 120, 206);
+				video::SColor bd = video::SColor(255, 186, 230, 253);
 				drawRoundedBox(rect, 5, fill, bd, clip, true);
 			} else {
-				video::SColor bd = hov ? video::SColor(255, 254, 232, 118) : video::SColor(195, 56, 168, 232);
+				video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(195, 56, 168, 232);
 				drawRoundedBox(rect, 5, video::SColor(246, 16, 24, 39), bd, clip, true);
 			}
 			return;
@@ -818,7 +797,7 @@ void CModernLightSkin::draw3DSunkenPane(IGUIElement* element, video::SColor bgco
 }
 
 core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, bool drawTitleBar, video::SColor titleBarColor, const core::rect<s32>& rect, const core::rect<s32>* clip, core::rect<s32>* checkClientArea) {
-	enum class DuelPopupTone { None, Cyan, Amber, Rose };
+	enum class DuelPopupTone { None, Cyan, Rose };
 	DuelPopupTone tone = DuelPopupTone::None;
 	const wchar_t* badgeTxt = nullptr;
 	if(element && ::ygo::mainGame) {
@@ -828,22 +807,22 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 		} else if(element == mg->wSurrender) {
 			tone = DuelPopupTone::Rose; badgeTxt = L"投降";
 		} else if(element == mg->wQuery) {
+			tone = DuelPopupTone::Cyan;
 			const auto msg = mg->dInfo.curMsg;
 			const wchar_t* qtxt = mg->stQMessage ? mg->stQMessage->getText() : nullptr;
 			if(msg == MSG_SELECT_EFFECTYN) {
-				tone = DuelPopupTone::Amber; badgeTxt = L"发动";
+				badgeTxt = L"发动";
 			} else if(msg == MSG_SELECT_CHAIN) {
-				if(mg->dField.activatable_cards.empty()) {
-					tone = DuelPopupTone::Cyan; badgeTxt = L"确认";
-				} else if(qtxt && (std::wcsstr(qtxt, L"诱发") || std::wcsstr(qtxt, L"誘発") || std::wcsstr(qtxt, L"trigger"))) {
-					tone = DuelPopupTone::Amber; badgeTxt = L"发动";
-				} else {
-					tone = DuelPopupTone::Amber; badgeTxt = L"连锁";
-				}
+				if(mg->dField.activatable_cards.empty())
+					badgeTxt = L"确认";
+				else if(qtxt && (std::wcsstr(qtxt, L"诱发") || std::wcsstr(qtxt, L"誘発") || std::wcsstr(qtxt, L"trigger")))
+					badgeTxt = L"发动";
+				else
+					badgeTxt = L"连锁";
 			} else if(qtxt && std::wcsstr(qtxt, L"发动") && !std::wcsstr(qtxt, L"没有可以发动")) {
-				tone = DuelPopupTone::Amber; badgeTxt = L"发动";
+				badgeTxt = L"发动";
 			} else {
-				tone = DuelPopupTone::Cyan; badgeTxt = L"确认";
+				badgeTxt = L"确认";
 			}
 		} else if(element == mg->wOptions) {
 			tone = DuelPopupTone::Cyan; badgeTxt = L"选项";
@@ -875,13 +854,7 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 		video::SColor badgeFill(242, 20, 76, 124);
 		video::SColor badgeBd(245, 56, 189, 248);
 		video::SColor badgeTxtCol(255, 240, 249, 255);
-		if(tone == DuelPopupTone::Amber) {
-			frameBd     = video::SColor(208, 245, 196, 68);
-			accentCol   = video::SColor(238, 250, 204, 21);
-			badgeFill   = video::SColor(242, 112, 78, 16);
-			badgeBd     = video::SColor(245, 250, 204, 21);
-			badgeTxtCol = video::SColor(255, 254, 249, 195);
-		} else if(tone == DuelPopupTone::Rose) {
+		if(tone == DuelPopupTone::Rose) {
 			frameBd     = video::SColor(208, 244, 114, 132);
 			accentCol   = video::SColor(235, 244, 114, 132);
 			badgeFill   = video::SColor(242, 118, 32, 56);

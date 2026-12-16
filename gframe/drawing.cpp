@@ -3018,8 +3018,7 @@ void Game::DrawDuelPanelsBack() {
 			ZoneDrawRoundedFill(driver, sbRc, trackRad, irr::video::SColor(145, 26, 39, 60));
 			ZoneDrawRoundedBorder(driver, sbRc, trackRad, irr::video::SColor(125, 76, 104, 142));
 		}
-		ZoneDrawRoundedBorder(driver, L.cardInfo, L.panelRad,
-			cardinfo_locked ? irr::video::SColor(190, 245, 208, 138) : irr::video::SColor(200, 72, 92, 122));
+		ZoneDrawRoundedBorder(driver, L.cardInfo, L.panelRad, irr::video::SColor(200, 72, 92, 122));
 	}
 	
 	// 3. 牌桌 M1 下方「取消操作 / 完成选择」深色垫底（防亮色透空场地卡图吃字）
@@ -3034,39 +3033,17 @@ void Game::DrawCardInfoLockVisuals() {
 	if(!cardinfo_locked || !IsCardInfoVisible() || showingcode <= 0)
 		return;
 
-	// 1. 锁定态外框温润暖琥珀细描边（与星级/攻守同色系，柔和克制）
-	if(duel_cardinfo_docked && wDuelCardInfo && wDuelCardInfo->isVisible()) {
-		ZoneSummaryLayout L = GetZoneSummaryLayout();
-		ZoneDrawRoundedBorder(driver, L.cardInfo, L.panelRad, irr::video::SColor(195, 245, 208, 138));
-		irr::core::recti inner(
-			L.cardInfo.UpperLeftCorner.X + 1, L.cardInfo.UpperLeftCorner.Y + 1,
-			L.cardInfo.LowerRightCorner.X - 1, L.cardInfo.LowerRightCorner.Y - 1);
-		if(inner.getWidth() > 4 && inner.getHeight() > 4)
-			ZoneDrawRoundedBorder(driver, inner, std::max<irr::s32>(2, L.panelRad - 1), irr::video::SColor(42, 245, 208, 138));
-	} else if(wInfos && wInfos->isVisible()) {
-		auto* tab0 = wInfos->getTab(0);
-		irr::core::recti box = tab0 ? tab0->getAbsolutePosition() : wInfos->getAbsolutePosition();
-		if(box.getWidth() > 4 && box.getHeight() > 4) {
-			ZoneDrawRoundedBorder(driver, box, 4, irr::video::SColor(190, 245, 208, 138));
-			irr::core::recti inner(
-				box.UpperLeftCorner.X + 1, box.UpperLeftCorner.Y + 1,
-				box.LowerRightCorner.X - 1, box.LowerRightCorner.Y - 1);
-			if(inner.getWidth() > 4 && inner.getHeight() > 4)
-				ZoneDrawRoundedBorder(driver, inner, 3, irr::video::SColor(40, 245, 208, 138));
-		}
-	}
-
-	// 2. 「系列」按钮正上方的小巧圆角挂锁按钮（仅锁定态亮起，点击可一键解锁）
+	// 「系列」按钮正上方的小巧圆角挂锁按钮（蓝青配色，仅锁定态亮起，点击可一键解锁）
 	const irr::core::recti pinRc = GetCardInfoPinRect();
 	if(pinRc.getWidth() <= 0 || pinRc.getHeight() <= 0)
 		return;
 
 	const irr::s32 rad = std::max<irr::s32>(3, std::min<irr::s32>(5, pinRc.getHeight() / 3));
 	const irr::video::SColor bgCol = cardinfo_pin_hovered
-		? irr::video::SColor(165, 130, 96, 36)
-		: irr::video::SColor(115, 110, 82, 30);
-	const irr::video::SColor borderCol(215, 245, 208, 138);
-	const irr::video::SColor iconCol(255, 245, 208, 138);
+		? irr::video::SColor(195, 26, 98, 160)
+		: irr::video::SColor(165, 20, 76, 124);
+	const irr::video::SColor borderCol(235, 56, 189, 248);
+	const irr::video::SColor iconCol(255, 186, 230, 253);
 
 	ZoneDrawRoundedFill(driver, pinRc, rad, bgCol);
 	ZoneDrawRoundedBorder(driver, pinRc, rad, borderCol);
@@ -3093,7 +3070,7 @@ void Game::DrawCardInfoLockVisuals() {
 	if(bodyW >= 7 && bodyH >= 5) {
 		const irr::s32 kw = stroke;
 		const irr::s32 kh = std::max<irr::s32>(2, bodyH / 2);
-		driver->draw2DRectangle(irr::video::SColor(230, 44, 34, 18),
+		driver->draw2DRectangle(irr::video::SColor(235, 14, 28, 48),
 			irr::core::recti(cx - kw / 2, bodyTop + (bodyH - kh) / 2, cx - kw / 2 + kw, bodyTop + (bodyH - kh) / 2 + kh));
 	}
 
@@ -3133,17 +3110,17 @@ void Game::DrawHintMsg() {
 	const irr::core::recti box(cx - boxW / 2, top, cx - boxW / 2 + boxW, top + boxH);
 	const irr::s32 rad = std::min<irr::s32>(12, std::max<irr::s32>(7, static_cast<irr::s32>(9.0f * uiScale + 0.5f)));
 
-	// 柔和向下落影 + 外圈淡琥珀微光
+	// 柔和向下落影 + 外圈淡蓝青微光
 	ZoneDrawSoftShadow(driver, box, rad);
 	const irr::core::recti halo(
 		box.UpperLeftCorner.X - 1, box.UpperLeftCorner.Y - 1,
 		box.LowerRightCorner.X + 1, box.LowerRightCorner.Y + 1);
-	ZoneDrawRoundedBorder(driver, halo, rad + 1, irr::video::SColor(56, 245, 196, 81));
+	ZoneDrawRoundedBorder(driver, halo, rad + 1, irr::video::SColor(56, 56, 189, 248));
 
 	// 深海军蓝玻璃底板
 	ZoneDrawRoundedFill(driver, box, rad, irr::video::SColor(242, 16, 25, 43));
 
-	// 顶部琥珀金强调光条（方案 B 结构 + 方案 A 琥珀金配色）
+	// 顶部蓝青强调光条（与全套暗色弹窗视觉统一）
 	const irr::s32 accentInset = std::max<irr::s32>(6, rad);
 	if(box.getWidth() > accentInset * 2 + 8) {
 		const irr::core::recti topBar(
@@ -3152,20 +3129,20 @@ void Game::DrawHintMsg() {
 			box.LowerRightCorner.X - accentInset,
 			box.UpperLeftCorner.Y + 1 + accentH);
 		ZoneDrawRoundedFill(driver, topBar, std::max<irr::s32>(1, accentH / 2),
-			irr::video::SColor(245, 245, 196, 81), nullptr, false, true);
+			irr::video::SColor(235, 56, 189, 248), nullptr, false, true);
 	}
 
-	// 琥珀金圆角细描边
-	ZoneDrawRoundedBorder(driver, box, rad, irr::video::SColor(220, 245, 196, 81));
+	// 蓝青圆角细描边
+	ZoneDrawRoundedBorder(driver, box, rad, irr::video::SColor(195, 56, 160, 224));
 
-	// 居中暖白提示文案
+	// 居中冰白提示文案
 	if(font) {
 		const irr::core::recti textRc(
 			box.UpperLeftCorner.X + padX,
 			box.UpperLeftCorner.Y + accentH + 1,
 			box.LowerRightCorner.X - padX,
 			box.LowerRightCorner.Y);
-		font->drawUstring(txt, textRc, irr::video::SColor(255, 254, 249, 236), true, true, &textRc);
+		font->drawUstring(txt, textRc, irr::video::SColor(255, 241, 245, 249), true, true, &textRc);
 	}
 }
 
@@ -3929,9 +3906,9 @@ void Game::DrawCardGrid() {
 				irr::s32 pw = static_cast<irr::s32>(progFont->getDimension(progBuf).Width) + std::max<irr::s32>(14, L.padX);
 				irr::s32 ph = std::max<irr::s32>(20, L.headerH - L.padY * 2 + 4);
 				irr::core::recti pRc(titleRight - pw, hCy - ph / 2, titleRight, hCy + ph / 2);
-				ZoneDrawRoundedFill(driver, pRc, 5, progReady ? irr::video::SColor(235, 108, 76, 16) : irr::video::SColor(225, 24, 40, 66));
-				ZoneDrawRoundedBorder(driver, pRc, 5, progReady ? irr::video::SColor(248, 250, 204, 21) : irr::video::SColor(185, 86, 122, 168));
-				progFont->drawUstring(progBuf, pRc, progReady ? irr::video::SColor(255, 255, 248, 214) : irr::video::SColor(245, 216, 230, 246), true, true, &pRc);
+				ZoneDrawRoundedFill(driver, pRc, 5, progReady ? irr::video::SColor(242, 20, 76, 124) : irr::video::SColor(225, 24, 40, 66));
+				ZoneDrawRoundedBorder(driver, pRc, 5, progReady ? irr::video::SColor(245, 56, 189, 248) : irr::video::SColor(185, 86, 122, 168));
+				progFont->drawUstring(progBuf, pRc, progReady ? irr::video::SColor(255, 240, 249, 255) : irr::video::SColor(245, 216, 230, 246), true, true, &pRc);
 				titleRight = pRc.UpperLeftCorner.X - std::max<irr::s32>(6, L.gapX);
 			}
 		}
@@ -4198,20 +4175,18 @@ void Game::DrawCardGrid() {
 			const bool unselectConfirm = (dInfo.curMsg == MSG_SELECT_UNSELECT_CARD) && (st.pendingUnselectOrigIndex >= 0 || dField.select_ready);
 			const bool unselectCancelOnly = (dInfo.curMsg == MSG_SELECT_UNSELECT_CARD) && !unselectConfirm && dField.select_cancelable;
 			const bool sortReady = (dInfo.curMsg == MSG_SORT_CARD) && (dField.select_min == dField.select_max);
-			const bool goldPrimary = isInteractiveSelect && (
+			const bool cyanPrimary = isInteractiveSelect && (
 				((dInfo.curMsg == MSG_SELECT_CARD || dInfo.curMsg == MSG_SELECT_SUM) && dField.select_ready)
 				|| sortReady
 				|| unselectConfirm);
 			const irr::s32 btnRad = std::min<irr::s32>(10, std::max<irr::s32>(5, static_cast<irr::s32>(6.0f * uiScale + 0.5f)));
-			irr::video::SColor btnBg = goldPrimary
-				? (okHover ? irr::video::SColor(246, 176, 128, 24) : irr::video::SColor(238, 138, 98, 18))
+			irr::video::SColor btnBg = cyanPrimary
+				? (okHover ? irr::video::SColor(252, 34, 110, 178) : irr::video::SColor(246, 24, 84, 140))
 				: (okHover ? irr::video::SColor(244, 34, 72, 114) : irr::video::SColor(235, 28, 44, 70));
-			irr::video::SColor btnBd = goldPrimary
-				? irr::video::SColor(255, 250, 214, 72)
-				: (okHover ? irr::video::SColor(248, 56, 189, 248) : irr::video::SColor(190, 86, 116, 156));
-			irr::video::SColor btnFg = goldPrimary
-				? irr::video::SColor(255, 255, 251, 235)
-				: irr::video::SColor(255, 240, 248, 255);
+			irr::video::SColor btnBd = cyanPrimary
+				? (okHover ? irr::video::SColor(255, 186, 230, 253) : irr::video::SColor(235, 56, 189, 248))
+				: (okHover ? irr::video::SColor(248, 125, 211, 252) : irr::video::SColor(190, 86, 116, 156));
+			irr::video::SColor btnFg = irr::video::SColor(255, 240, 249, 255);
 			ZoneDrawRoundedFill(driver, L.okBtnRect, btnRad, btnBg);
 			ZoneDrawRoundedBorder(driver, L.okBtnRect, btnRad, btnBd);
 			const wchar_t* okTxt = unselectCancelOnly ? dataManager.GetSysString(1212)
