@@ -13,10 +13,10 @@ on:
         description: 'macOS runner pool to use'
         required: false
         type: choice
-        default: 'macos-15'
+        default: 'macos-15-intel'
         options:
-          - 'macos-15'
           - 'macos-15-intel'
+          - 'macos-15'
           - 'macos-26'
 
 jobs:
@@ -315,7 +315,7 @@ jobs:
   build-and-package-macos:
     needs: [prepare, prepare-static-dependencies, build-tools-x86_64]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ${{ inputs.runner_os || 'macos-15' }}
+    runs-on: ${{ inputs.runner_os || 'macos-15-intel' }}
 
     steps:
       - name: Checkout repository
@@ -612,9 +612,31 @@ jobs:
           # [5/5] 按芯片架构部署更新工具，并在游戏目录生成快捷更新脚本
           echo "[5/5] 正在部署简中译名与高清卡图更新工具..."
           TOOLS_SRC="$SCRIPT_DIR/files/tools/$ARCH"
+          NEED_ROSETTA=0
           if [ ! -d "$TOOLS_SRC" ] || [ -z "$(ls -A "$TOOLS_SRC" 2>/dev/null)" ]; then
             TOOLS_SRC="$SCRIPT_DIR/files/tools/x86_64"
+            if [ "$ARCH" = "arm64" ]; then
+              NEED_ROSETTA=1
+            fi
           fi
+
+          ensure_rosetta_if_needed() {
+            if [ "$NEED_ROSETTA" -eq 1 ]; then
+              if ! /usr/bin/pgrep -q oahd && [ ! -f /Library/Apple/usr/share/rosetta/rosetta ]; then
+                echo ""
+                echo "[提示] YGOPro-HTmod 游戏主程序已采用 Apple Silicon 原生 arm64 架构，无需 Rosetta 2。"
+                echo "       但附加的译名/卡图更新工具当前为 x86_64 版本，在 M 芯片上运行需先安装苹果官方 Rosetta 2。"
+                read -r -p "是否立即安装 Rosetta 2（仅需几秒钟）？[Y/n]: " INSTALL_ROS
+                if [ -z "$INSTALL_ROS" ] || [[ "$INSTALL_ROS" =~ ^[Yy]$ ]]; then
+                  /usr/sbin/softwareupdate --install-rosetta --agree-to-license || return 1
+                else
+                  echo "已跳过 Rosetta 2 安装，暂不运行更新工具（不影响直接游玩 HTmod）。"
+                  return 1
+                fi
+              fi
+            fi
+            return 0
+          }
 
           TOOLS_DEST="$TARGET_DIR/.htmod_tools"
           mkdir -p "$TOOLS_DEST"
@@ -629,6 +651,12 @@ jobs:
           #!/bin/bash
           DIR="$(cd "$(dirname "$0")" && pwd)"
           cd "$DIR"
+          if [ "$(uname -m)" = "arm64" ] && ! /usr/bin/file "$DIR/.htmod_tools/SC_Updater" | grep -q "arm64"; then
+            if ! /usr/bin/pgrep -q oahd && [ ! -f /Library/Apple/usr/share/rosetta/rosetta ]; then
+              echo "[提示] 本更新工具需要苹果官方 Rosetta 2，正在尝试自动安装..."
+              /usr/sbin/softwareupdate --install-rosetta --agree-to-license || true
+            fi
+          fi
           echo "=== 正在运行简体中文官方译名更新器 ==="
           "$DIR/.htmod_tools/SC_Updater"
           echo ""
@@ -647,6 +675,12 @@ jobs:
           #!/bin/bash
           DIR="$(cd "$(dirname "$0")" && pwd)"
           cd "$DIR"
+          if [ "$(uname -m)" = "arm64" ] && ! /usr/bin/file "$DIR/.htmod_tools/Pics_Updater" | grep -q "arm64"; then
+            if ! /usr/bin/pgrep -q oahd && [ ! -f /Library/Apple/usr/share/rosetta/rosetta ]; then
+              echo "[提示] 本更新工具需要苹果官方 Rosetta 2，正在尝试自动安装..."
+              /usr/sbin/softwareupdate --install-rosetta --agree-to-license || true
+            fi
+          fi
           echo "============================================"
           echo "       YGOPro-HTmod 高清卡图同步工具"
           echo "============================================"
@@ -677,7 +711,9 @@ jobs:
             echo ""
             read -r -p "是否立即联网生成【简体中文官方译名补丁】？[Y/n，默认 Y]: " RUN_SC
             if [ -z "$RUN_SC" ] || [[ "$RUN_SC" =~ ^[Yy]$ ]]; then
-              (cd "$TARGET_DIR" && "$TOOLS_DEST/SC_Updater") || echo "[提示] 简中译名更新未完成，不影响本体使用，可稍后双击游戏目录内的「更新简中官方译名.command」重试。"
+              if ensure_rosetta_if_needed; then
+                (cd "$TARGET_DIR" && "$TOOLS_DEST/SC_Updater") || echo "[提示] 简中译名更新未完成，不影响本体使用，可稍后双击游戏目录内的「更新简中官方译名.command」重试。"
+              fi
             fi
           fi
 
@@ -690,9 +726,13 @@ jobs:
             echo "  [2] 同步简体中文官方高清卡图"
             read -r -p "请输入选项 [0/1/2]: " RUN_PICS
             if [ "$RUN_PICS" = "1" ]; then
-              (cd "$TARGET_DIR" && "$TOOLS_DEST/Pics_Updater" --lang jp) || echo "[提示] 卡图同步未完成，可稍后双击游戏目录内的「更新卡图.command」继续。"
+              if ensure_rosetta_if_needed; then
+                (cd "$TARGET_DIR" && "$TOOLS_DEST/Pics_Updater" --lang jp) || echo "[提示] 卡图同步未完成，可稍后双击游戏目录内的「更新卡图.command」继续。"
+              fi
             elif [ "$RUN_PICS" = "2" ]; then
-              (cd "$TARGET_DIR" && "$TOOLS_DEST/Pics_Updater" --lang sc) || echo "[提示] 卡图同步未完成，可稍后双击游戏目录内的「更新卡图.command」继续。"
+              if ensure_rosetta_if_needed; then
+                (cd "$TARGET_DIR" && "$TOOLS_DEST/Pics_Updater" --lang sc) || echo "[提示] 卡图同步未完成，可稍后双击游戏目录内的「更新卡图.command」继续。"
+              fi
             fi
           fi
 
