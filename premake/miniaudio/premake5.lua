@@ -126,7 +126,6 @@ project "miniaudio"
                     files {
                         "external/opus/celt/x86/x86cpu.c",
                         "external/opus/celt/x86/x86cpu.h",
-                        "external/opus/celt/x86/pitch_avx.c",
                         "external/opus/celt/x86/pitch_sse.c",
                         "external/opus/celt/x86/vq_sse2.c",
                         "external/opus/celt/x86/x86_celt_map.c",
@@ -134,12 +133,15 @@ project "miniaudio"
                     defines {
                         "OPUS_HAVE_RTCD", "CPU_INFO_BY_ASM",
                         "OPUS_X86_PRESUME_SSE", "OPUS_X86_PRESUME_SSE2",
-                        "OPUS_X86_MAY_HAVE_SSE", "OPUS_X86_MAY_HAVE_SSE4_1",
-                        "OPUS_X86_MAY_HAVE_AVX2",
+                        "OPUS_X86_MAY_HAVE_SSE",
                     }
                     if USE_SIMD == "best" then
+                        files {
+                            "external/opus/celt/x86/pitch_avx.c",
+                        }
                         defines {
-                            "OPUS_X86_PRESUME_SSE4_1", "OPUS_X86_PRESUME_AVX2"
+                            "OPUS_X86_MAY_HAVE_SSE4_1", "OPUS_X86_MAY_HAVE_AVX2",
+                            "OPUS_X86_PRESUME_SSE4_1", "OPUS_X86_PRESUME_AVX2",
                         }
                     end
                 filter "architecture:AARCH64"
