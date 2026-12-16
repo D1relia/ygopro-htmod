@@ -16,9 +16,8 @@ on:
         default: 'macos-15'
         options:
           - 'macos-15'
-          - 'macos-26'
-          - 'macos-26-intel'
           - 'macos-15-intel'
+          - 'macos-26'
 
 jobs:
   prepare:
@@ -261,8 +260,61 @@ jobs:
             miniaudio/
             !miniaudio/external/opus/dnn/
 
+  build-tools-x86_64:
+    if: ${{ inputs.runner_os != 'macos-15-intel' }}
+    runs-on: macos-15-intel
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build SC_Updater & Pics_Updater (x86_64)
+        run: |
+          python -m pip install --upgrade pip pyinstaller requests pillow certifi
+          mkdir -p dist-tools-x86_64
+
+          cat << 'PYHOOK' > rthook_ssl.py
+          import os
+          import certifi
+          os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+          PYHOOK
+          sed -i '' 's/^          //' rthook_ssl.py
+
+          if [ -f "installer/sc_updater.py" ]; then
+            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
+              --distpath dist-tools-x86_64 --name SC_Updater installer/sc_updater.py
+            codesign --force --sign - dist-tools-x86_64/SC_Updater
+          fi
+
+          if [ -f "installer/pics_updater.py" ]; then
+            pyinstaller --onefile --console --collect-data certifi --runtime-hook rthook_ssl.py \
+              --distpath dist-tools-x86_64 --name Pics_Updater installer/pics_updater.py
+            codesign --force --sign - dist-tools-x86_64/Pics_Updater
+          fi
+
+          ls -la dist-tools-x86_64/
+          file dist-tools-x86_64/*
+          codesign -vv --strict dist-tools-x86_64/SC_Updater
+          codesign -vv --strict dist-tools-x86_64/Pics_Updater
+          printf '\n' | ./dist-tools-x86_64/Pics_Updater --help
+
+      - name: Upload x86_64 Python tools
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-python-tools-x86_64
+          path: dist-tools-x86_64/
+          if-no-files-found: error
+
   build-and-package-macos:
-    needs: [prepare, prepare-static-dependencies]
+    needs: [prepare, prepare-static-dependencies, build-tools-x86_64]
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ inputs.runner_os || 'macos-15' }}
 
     steps:
@@ -348,15 +400,22 @@ jobs:
           file dist-arm64/YGOPro
           otool -L dist-arm64/YGOPro
 
-      - name: Build YGOPro (x86_64 static)
+      - name: Build YGOPro (x86_64 static, SSE2 for full Intel Mac compat)
         run: |
           rm -rf build obj bin
-          ./premake5 gmake --mac-intel --build-all
+          ./premake5 gmake --mac-intel --use-simd=sse2 --build-all
           make -C build -j$(sysctl -n hw.ncpu) config=release
           mkdir -p dist-x86_64
           cp bin/release/YGOPro dist-x86_64/YGOPro
           file dist-x86_64/YGOPro
           otool -L dist-x86_64/YGOPro
+
+      - name: Download x86_64 Python tools
+        if: ${{ inputs.runner_os != 'macos-15-intel' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: macos-python-tools-x86_64
+          path: dist-tools-x86_64
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -407,20 +466,25 @@ jobs:
           otool -L "$PKG_DIR/files/ygopro"
 
           # 2. 打包贴图、字体与双架构工具
-          if [ -d "htmod_textures" ]; then
-            cp -R htmod_textures "$PKG_DIR/files/htmod_textures"
+          if [ ! -d "htmod_textures" ]; then
+            echo "ERROR: htmod_textures directory missing!" >&2
+            exit 1
           fi
+          cp -R htmod_textures "$PKG_DIR/files/htmod_textures"
 
-          if [ -f "installer/fonts/MiSans-Medium.ttf" ]; then
-            cp "installer/fonts/MiSans-Medium.ttf" "$PKG_DIR/files/fonts/"
+          if [ ! -f "installer/fonts/MiSans-Medium.ttf" ]; then
+            echo "ERROR: installer/fonts/MiSans-Medium.ttf missing!" >&2
+            exit 1
           fi
-          find . -maxdepth 3 \( -iname "*.ttf" -o -iname "*.ttc" \) -not -path "./$PKG_DIR/*" -exec cp -n {} "$PKG_DIR/files/fonts/" \; || true
+          cp "installer/fonts/MiSans-Medium.ttf" "$PKG_DIR/files/fonts/"
 
           if [ -d "dist-tools-arm64" ]; then
             cp -f dist-tools-arm64/* "$PKG_DIR/files/tools/arm64/" 2>/dev/null || true
+            chmod +x "$PKG_DIR/files/tools/arm64/"* 2>/dev/null || true
           fi
           if [ -d "dist-tools-x86_64" ]; then
             cp -f dist-tools-x86_64/* "$PKG_DIR/files/tools/x86_64/" 2>/dev/null || true
+            chmod +x "$PKG_DIR/files/tools/x86_64/"* 2>/dev/null || true
           fi
 
           # 3. 下载 cards.zip 离线桥接包（与 Windows 版一致）
@@ -482,7 +546,10 @@ jobs:
 
           EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Contents/Info.plist" 2>/dev/null || echo "ygopro")
           TARGET_BIN="$APP_PATH/Contents/MacOS/$EXEC_NAME"
-          BAK_BIN="$APP_PATH/Contents/MacOS/${EXEC_NAME}_official.bak"
+          BACKUP_DIR="$TARGET_DIR/.htmod_backup"
+          BAK_APP="$BACKUP_DIR/official_app_bundle"
+          LEGACY_BAK_BIN="$APP_PATH/Contents/MacOS/${EXEC_NAME}_official.bak"
+          BAK_BIN="$BACKUP_DIR/${EXEC_NAME}_official.bak"
           BAK_TEX="$TARGET_DIR/textures_official_bak"
 
           echo ""
@@ -490,10 +557,21 @@ jobs:
           echo "目标程序: $TARGET_BIN"
           echo ""
 
-          # [1/5] 首次安装备份原版主程序
-          if [ -f "$TARGET_BIN" ] && [ ! -f "$BAK_BIN" ]; then
-            echo "[1/5] 首次安装，正在备份官方原版程序..."
-            cp -p "$TARGET_BIN" "$BAK_BIN"
+          mkdir -p "$BACKUP_DIR"
+
+          # 兼容旧版安装：若原版备份曾存放在 .app 内部，先移出到 .htmod_backup，保持 .app 签名结构纯净
+          if [ -f "$LEGACY_BAK_BIN" ]; then
+            if [ ! -f "$BAK_BIN" ]; then
+              mv -f "$LEGACY_BAK_BIN" "$BAK_BIN"
+            else
+              rm -f "$LEGACY_BAK_BIN"
+            fi
+          fi
+
+          # [1/5] 首次安装完整备份原版 .app（保存在 .app 外部，确保卸载时 100% 恢复原版签名）
+          if [ ! -d "$BAK_APP" ] && [ ! -f "$BAK_BIN" ]; then
+            echo "[1/5] 首次安装，正在备份官方原版程序包..."
+            cp -Rp "$APP_PATH" "$BAK_APP"
           else
             echo "[1/5] 已存在原版程序备份，跳过覆盖备份。"
           fi
@@ -577,14 +655,14 @@ jobs:
           echo ""
           read -r -p "请输入数字 1 或 2 后按回车: " CHOICE
           if [ "$CHOICE" = "1" ]; then
-            "$DIR/.htmod_tools/Pics_Updater" --lang jp
+            "$DIR/.htmod_tools/Pics_Updater" --lang jp || { echo ""; read -n 1 -s -r -p "按任意键关闭窗口..."; }
           elif [ "$CHOICE" = "2" ]; then
-            "$DIR/.htmod_tools/Pics_Updater" --lang sc
+            "$DIR/.htmod_tools/Pics_Updater" --lang sc || { echo ""; read -n 1 -s -r -p "按任意键关闭窗口..."; }
           else
             echo "已取消。"
+            echo ""
+            read -n 1 -s -r -p "按任意键关闭窗口..."
           fi
-          echo ""
-          read -n 1 -s -r -p "按任意键关闭窗口..."
           PICS_CMD_EOF
             chmod +x "$TARGET_DIR/更新卡图.command"
           fi
@@ -675,15 +753,30 @@ jobs:
 
           EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Contents/Info.plist" 2>/dev/null || echo "ygopro")
           TARGET_BIN="$APP_PATH/Contents/MacOS/$EXEC_NAME"
-          BAK_BIN="$APP_PATH/Contents/MacOS/${EXEC_NAME}_official.bak"
+          BACKUP_DIR="$TARGET_DIR/.htmod_backup"
+          BAK_APP="$BACKUP_DIR/official_app_bundle"
+          BAK_BIN="$BACKUP_DIR/${EXEC_NAME}_official.bak"
+          LEGACY_BAK_BIN="$APP_PATH/Contents/MacOS/${EXEC_NAME}_official.bak"
           BAK_TEX="$TARGET_DIR/textures_official_bak"
 
           RESTORED=0
-          if [ -f "$BAK_BIN" ]; then
-            echo "正在还原官方原版程序..."
-            mv -f "$BAK_BIN" "$TARGET_BIN"
+          if [ -d "$BAK_APP" ]; then
+            echo "正在完整还原官方原版程序包..."
+            rm -rf "$APP_PATH"
+            mv "$BAK_APP" "$APP_PATH"
+            xattr -cr "$APP_PATH" 2>/dev/null || true
+            RESTORED=1
+          elif [ -f "$BAK_BIN" ] || [ -f "$LEGACY_BAK_BIN" ]; then
+            echo "正在还原官方原版程序并刷新本地签名..."
+            SRC_BAK="$BAK_BIN"
+            if [ ! -f "$SRC_BAK" ]; then
+              SRC_BAK="$LEGACY_BAK_BIN"
+            fi
+            mv -f "$SRC_BAK" "$TARGET_BIN"
+            rm -f "$LEGACY_BAK_BIN"
             chmod +x "$TARGET_BIN"
             xattr -cr "$APP_PATH" 2>/dev/null || true
+            codesign --force --deep --sign - "$APP_PATH"
             RESTORED=1
           else
             echo "未找到原版程序备份（可能已还原）。"
@@ -698,8 +791,8 @@ jobs:
             echo "未找到原版贴图备份（可能已还原）。"
           fi
 
-          # 清理 HTmod 工具脚本
-          rm -rf "$TARGET_DIR/.htmod_tools" "$TARGET_DIR/更新简中官方译名.command" "$TARGET_DIR/更新卡图.command"
+          # 清理 HTmod 工具脚本与备份目录
+          rm -rf "$BACKUP_DIR" "$TARGET_DIR/.htmod_tools" "$TARGET_DIR/更新简中官方译名.command" "$TARGET_DIR/更新卡图.command"
 
           # 可选清理简中译名扩展补丁
           if [ -f "$TARGET_DIR/expansions/sc_official.cdb" ] || [ -f "$TARGET_DIR/expansions/strings.conf" ]; then
@@ -740,14 +833,149 @@ jobs:
           右键点击「点我卸载还原.command」-> 选择「打开」，即可 100% 无损恢复官方原版。
           README_EOF
 
-          # 清洗 YAML heredoc 缩进
-          sed -i '' 's/^          //' "$PKG_DIR/点我安装HTmod.command"
-          sed -i '' 's/^          //' "$PKG_DIR/点我卸载还原.command"
-          sed -i '' 's/^          //' "$PKG_DIR/安装说明.txt"
+          # 清洗 YAML heredoc 缩进并确保纯 LF 行尾
+          for f in "$PKG_DIR/点我安装HTmod.command" "$PKG_DIR/点我卸载还原.command" "$PKG_DIR/安装说明.txt"; do
+            sed -i '' 's/^          //' "$f"
+            tr -d '\r' < "$f" > "${f}.lf" && mv "${f}.lf" "$f"
+          done
 
           chmod +x "$PKG_DIR/点我安装HTmod.command" "$PKG_DIR/点我卸载还原.command"
 
-          zip -r -y YGOPro-HTmod-macOS-Universal.zip "$PKG_DIR"
+      - name: Automated Verification (Binaries, Dylibs, Updaters, Mock Install/Uninstall)
+        run: |
+          set -e
+          PKG_DIR="YGOPro-HTmod-macOS"
+          HOST_ARCH="$(uname -m)"
+
+          echo "=== 1. Universal Binary & Deployment Target Check ==="
+          LIPO_INFO="$(lipo -info "$PKG_DIR/files/ygopro")"
+          echo "$LIPO_INFO"
+          echo "$LIPO_INFO" | grep -q "arm64"
+          echo "$LIPO_INFO" | grep -q "x86_64"
+          codesign -vv --strict "$PKG_DIR/files/ygopro"
+
+          for ARCH in arm64 x86_64; do
+            echo "--- Checking $ARCH slice dylib dependencies ---"
+            OTOOL_OUT="$(otool -L -arch "$ARCH" "$PKG_DIR/files/ygopro")"
+            echo "$OTOOL_OUT"
+            BAD_LIBS="$(echo "$OTOOL_OUT" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' || true)"
+            if [ -n "$BAD_LIBS" ]; then
+              echo "ERROR: Non-system dynamic library detected in $ARCH slice:" >&2
+              echo "$BAD_LIBS" >&2
+              exit 1
+            fi
+            echo "--- Checking $ARCH slice minos ---"
+            otool -l -arch "$ARCH" "$PKG_DIR/files/ygopro" | grep -A 3 "LC_BUILD_VERSION" || true
+          done
+
+          echo "=== 2. Package Assets & Dual-Arch Updaters Check ==="
+          test -f "$PKG_DIR/files/fonts/MiSans-Medium.ttf"
+          test -f "$PKG_DIR/files/cards.zip"
+          TEX_COUNT="$(find "$PKG_DIR/files/htmod_textures" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          echo "htmod_textures file count: $TEX_COUNT"
+          test "$TEX_COUNT" -ge 16
+          ls -la "$PKG_DIR/files/fonts/"
+          ls -la "$PKG_DIR/files/tools/arm64/" || true
+          ls -la "$PKG_DIR/files/tools/x86_64/" || true
+
+          if [ "$HOST_ARCH" = "arm64" ]; then
+            test -x "$PKG_DIR/files/tools/arm64/SC_Updater"
+            test -x "$PKG_DIR/files/tools/arm64/Pics_Updater"
+            test -x "$PKG_DIR/files/tools/x86_64/SC_Updater"
+            test -x "$PKG_DIR/files/tools/x86_64/Pics_Updater"
+            file "$PKG_DIR/files/tools/arm64/SC_Updater" | grep -q "arm64"
+            file "$PKG_DIR/files/tools/arm64/Pics_Updater" | grep -q "arm64"
+            file "$PKG_DIR/files/tools/x86_64/SC_Updater" | grep -q "x86_64"
+            file "$PKG_DIR/files/tools/x86_64/Pics_Updater" | grep -q "x86_64"
+            codesign -vv --strict "$PKG_DIR/files/tools/arm64/SC_Updater"
+            codesign -vv --strict "$PKG_DIR/files/tools/arm64/Pics_Updater"
+          fi
+          codesign -vv --strict "$PKG_DIR/files/tools/x86_64/SC_Updater"
+          codesign -vv --strict "$PKG_DIR/files/tools/x86_64/Pics_Updater"
+
+          echo "=== 3. Script Syntax & Line-Ending Check ==="
+          for script in "$PKG_DIR/点我安装HTmod.command" "$PKG_DIR/点我卸载还原.command"; do
+            bash -n "$script"
+            if LC_ALL=C grep -q $'\r' "$script"; then
+              echo "ERROR: CRLF detected in $script" >&2
+              exit 1
+            fi
+          done
+
+          echo "=== 4. Updater Binary Smoke Tests ($HOST_ARCH) ==="
+          printf '\n' | "$PKG_DIR/files/tools/$HOST_ARCH/Pics_Updater" --help
+
+          # 用极小临时 sqlite cards.cdb 实测 SC_Updater 联网下载、SSL/certifi 与 SQLite 写入全流程
+          SC_TEST_DIR="$(mktemp -d)"
+          python3 -c '
+          import sqlite3, sys
+          conn = sqlite3.connect(sys.argv[1])
+          conn.execute("CREATE TABLE datas (id INTEGER PRIMARY KEY, ot INTEGER, alias INTEGER, setcode INTEGER, type INTEGER, atk INTEGER, def INTEGER, level INTEGER, race INTEGER, attribute INTEGER, category INTEGER)")
+          conn.execute("CREATE TABLE texts (id INTEGER PRIMARY KEY, name TEXT, desc TEXT, str1 TEXT, str2 TEXT, str3 TEXT, str4 TEXT, str5 TEXT, str6 TEXT, str7 TEXT, str8 TEXT, str9 TEXT, str10 TEXT, str11 TEXT, str12 TEXT, str13 TEXT, str14 TEXT, str15 TEXT, str16 TEXT)")
+          conn.execute("INSERT INTO datas VALUES (89631139, 3, 0, 221, 17, 3000, 2500, 8, 8192, 16, 0)")
+          conn.execute("INSERT INTO texts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (89631139, "青眼白龙", "以高攻击力著称的传说之龙。", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""))
+          conn.commit()
+          conn.close()
+          ' "$SC_TEST_DIR/cards.cdb"
+          ABS_SC_BIN="$(cd "$PKG_DIR/files/tools/$HOST_ARCH" && pwd)/SC_Updater"
+          (cd "$SC_TEST_DIR" && "$ABS_SC_BIN")
+          test -f "$SC_TEST_DIR/expansions/sc_official.cdb"
+          test -f "$SC_TEST_DIR/expansions/strings.conf"
+          echo "SC_Updater E2E test passed!"
+          rm -rf "$SC_TEST_DIR"
+
+          echo "=== 5. Mock Install & Uninstall E2E Test ==="
+          MOCK_ROOT="$(mktemp -d)/MyCard Library/ygopro"
+          mkdir -p "$MOCK_ROOT/ygopro.app/Contents/MacOS" "$MOCK_ROOT/textures"
+          cat << 'PLIST' > "$MOCK_ROOT/ygopro.app/Contents/Info.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>ygopro</string>
+            <key>CFBundleIdentifier</key><string>moe.mycard.ygopro</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          PLIST
+          sed -i '' 's/^          //' "$MOCK_ROOT/ygopro.app/Contents/Info.plist"
+          cp /usr/bin/true "$MOCK_ROOT/ygopro.app/Contents/MacOS/ygopro"
+          chmod +x "$MOCK_ROOT/ygopro.app/Contents/MacOS/ygopro"
+          codesign --force --deep --sign - "$MOCK_ROOT/ygopro.app"
+          echo "original-field" > "$MOCK_ROOT/textures/field2.png"
+          echo "keep-me" > "$MOCK_ROOT/textures/cover.jpg"
+
+          # 模拟拖拽带空格路径（含反斜杠转义）、拒绝自动运行联网更新器、最后任意键退出
+          ESCAPED_MOCK="${MOCK_ROOT// /\\ }"
+          printf '%s\nn\n0\n ' "$ESCAPED_MOCK" | TERM=xterm "$PKG_DIR/点我安装HTmod.command"
+
+          # 验证安装结果
+          test -d "$MOCK_ROOT/.htmod_backup/official_app_bundle"
+          test ! -f "$MOCK_ROOT/ygopro.app/Contents/MacOS/ygopro_official.bak"
+          codesign -vv --deep --strict "$MOCK_ROOT/ygopro.app"
+          lipo -info "$MOCK_ROOT/ygopro.app/Contents/MacOS/ygopro" | grep -q "arm64"
+          test -f "$MOCK_ROOT/fonts/MiSans-Medium.ttf"
+          test -f "$MOCK_ROOT/expansions/cards.zip"
+          test -f "$MOCK_ROOT/textures/f1.jpg"
+          test -f "$MOCK_ROOT/textures/cover.jpg"
+          test -x "$MOCK_ROOT/.htmod_tools/SC_Updater"
+          test -x "$MOCK_ROOT/.htmod_tools/Pics_Updater"
+          bash -n "$MOCK_ROOT/更新简中官方译名.command"
+          bash -n "$MOCK_ROOT/更新卡图.command"
+          echo "Mock install E2E passed!"
+
+          # 模拟卸载还原
+          printf '%s\n ' "$ESCAPED_MOCK" | TERM=xterm "$PKG_DIR/点我卸载还原.command"
+          test ! -d "$MOCK_ROOT/.htmod_backup"
+          test ! -d "$MOCK_ROOT/.htmod_tools"
+          test ! -f "$MOCK_ROOT/更新简中官方译名.command"
+          test ! -f "$MOCK_ROOT/更新卡图.command"
+          grep -q "original-field" "$MOCK_ROOT/textures/field2.png"
+          codesign -vv --deep --strict "$MOCK_ROOT/ygopro.app"
+          echo "Mock uninstall E2E passed!"
+          rm -rf "$(dirname "$(dirname "$MOCK_ROOT")")"
+
+      - name: Create Universal Release Zip
+        run: |
+          zip -r -y YGOPro-HTmod-macOS-Universal.zip "YGOPro-HTmod-macOS"
 
       - name: Upload macOS Universal Release Zip
         uses: actions/upload-artifact@v6

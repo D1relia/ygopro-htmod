@@ -118,10 +118,14 @@ bool Game::Initialize() {
 	irr::SIrrlichtCreationParameters params{};
 	params.LoggingLevel = ELL_NONE;
 	params.AntiAlias = gameConf.antialias;
+#ifdef _WIN32
 	if(gameConf.use_d3d)
 		params.DriverType = irr::video::EDT_DIRECT3D9;
 	else
 		params.DriverType = irr::video::EDT_OPENGL;
+#else
+	params.DriverType = irr::video::EDT_OPENGL;
+#endif
 	params.WindowSize = irr::core::dimension2d<irr::u32>(gameConf.window_width, gameConf.window_height);
 	device = irr::createDeviceEx(params);
 #ifdef __APPLE__
@@ -3325,10 +3329,15 @@ void Game::ApplyResolutionPreset(int preset) {
 			SetWindowPos(hWnd, HWND_NOTOPMOST, posX, posY, winW, winH, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
 		}
 	}
-#endif
 	if(driver) {
 		driver->OnResize(irr::core::dimension2d<irr::u32>(targetW, targetH));
 	}
+#else
+	if(device) {
+		device->restoreWindow();
+		device->setWindowSize(irr::core::dimension2d<irr::u32>(targetW, targetH));
+	}
+#endif
 	if(device && device->getCursorControl()) {
 		device->getCursorControl()->setVisible(true);
 	}

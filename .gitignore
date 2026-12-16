@@ -124,3 +124,8 @@ core*
 /patch.exe.manifest
 /patch.exe
 /diff.exe
+
+# python cache
+__pycache__/
+*.pyc
+
