@@ -660,6 +660,10 @@ workspace "YGOPro"
             architecture "x86_64"
         end
 
+    filter { "system:macosx", "action:gmake" }
+        buildoptions { "-mmacosx-version-min=11.0" }
+        linkoptions { "-mmacosx-version-min=11.0" }
+
     -- We need to specify architecture on Linux to make the premake filters work correctly.
     filter "system:linux"
         if PREMAKE_ARCH == "ARM64" then

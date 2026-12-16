@@ -316,6 +316,8 @@ jobs:
     needs: [prepare, prepare-static-dependencies, build-tools-x86_64]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ inputs.runner_os || 'macos-15-intel' }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
 
     steps:
       - name: Checkout repository
@@ -904,8 +906,10 @@ jobs:
               echo "$BAD_LIBS" >&2
               exit 1
             fi
-            echo "--- Checking $ARCH slice minos ---"
-            otool -l -arch "$ARCH" "$PKG_DIR/files/ygopro" | grep -A 3 "LC_BUILD_VERSION" || true
+            echo "--- Checking $ARCH slice minos (must be 11.0 for macOS 11+ compatibility) ---"
+            MINOS_OUT="$(otool -l -arch "$ARCH" "$PKG_DIR/files/ygopro" | grep -A 3 "LC_BUILD_VERSION")"
+            echo "$MINOS_OUT"
+            echo "$MINOS_OUT" | grep -q "minos 11.0"
           done
 
           echo "=== 2. Package Assets & Dual-Arch Updaters Check ==="
