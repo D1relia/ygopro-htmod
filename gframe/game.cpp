@@ -280,9 +280,8 @@ bool Game::Initialize() {
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 12);
 	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, gameConf.modern_ui ? 28 : 48);
 	float initScale = gameConf.window_height / 640.0f;
-	irr::u32 initTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.88f + 0.5f));
+	irr::u32 initTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.92f + 0.5f));
 	irr::u32 initGuiSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.82f + 0.5f));
-	irr::u32 initBodySize = std::max<irr::u32>(11, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.73f + 0.5f));
 	if(gameConf.modern_ui) {
 		guiFont = irr::gui::CGUITTFont::createTTFont(env, "./fonts/MiSans-Regular.ttf", initGuiSize);
 		if(guiFont)
@@ -293,7 +292,6 @@ bool Game::Initialize() {
 		guiFont = irr::gui::CGUITTFont::createTTFont(env, regularFontPath, initGuiSize);
 	}
 	titleFont = irr::gui::CGUITTFont::createTTFont(env, mediumFontPath, initTitleSize);
-	bodyFont = irr::gui::CGUITTFont::createTTFont(env, regularFontPath, initBodySize);
 	smgr = device->getSceneManager();
 	device->setWindowCaption(L"YGOPro-HTmod");
 	device->setResizable(false);
@@ -1537,8 +1535,6 @@ void Game::FixFontGlitch() {
 		guiFont->setTransparency(true);
 	if(titleFont)
 		titleFont->setTransparency(true);
-	if(bodyFont)
-		bodyFont->setTransparency(true);
 	if(zoneMiniFont)
 		zoneMiniFont->setTransparency(true);
 }
@@ -1722,8 +1718,7 @@ void Game::CollectCardTextSearchSegments(std::vector<CardTextSearchSegment>& seg
 			|| formatted_card_text.size() != formatted_card_text_index.size())
 		return;
 	irr::core::recti text_rect = stText->getAbsolutePosition();
-	auto* effectFont = bodyFont ? bodyFont : guiFont;
-	const irr::s32 line_height = effectFont->getDimension(L"A").Height;
+	const irr::s32 line_height = guiFont->getDimension(L"A").Height;
 	const size_t no_source_index = static_cast<size_t>(-1);
 	for(size_t link_index = 0; link_index < card_text_search_links.size(); ++link_index) {
 		const auto& link = card_text_search_links[link_index];
@@ -1754,8 +1749,8 @@ void Game::CollectCardTextSearchSegments(std::vector<CardTextSearchSegment>& seg
 				prev = 0;
 				continue;
 			}
-			irr::s32 char_start = x + effectFont->getKerningWidth(c, prev);
-			irr::s32 char_end = char_start + effectFont->getCharDimension(c).Width;
+			irr::s32 char_start = x + guiFont->getKerningWidth(c, prev);
+			irr::s32 char_end = char_start + guiFont->getCharDimension(c).Width;
 			x = char_end;
 			size_t source_index = formatted_card_text_index[i];
 			bool in_link = source_index != no_source_index && source_index >= link.start && source_index < link.end;
@@ -2632,10 +2627,10 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 	float sy = std::max(1u, window_size.Height) / 1440.0f;
 	bool docked = duel_cardinfo_docked && wDuelCardInfo;
 	auto* nameFont = titleFont ? titleFont : guiFont;
-	auto* effectFont = bodyFont ? bodyFont : guiFont;
+	auto* drawerBtnFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	irr::s32 nameFontH = static_cast<irr::s32>(nameFont->getDimension(L"A").Height);
 	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
-	irr::s32 bodyFontH = static_cast<irr::s32>(effectFont->getDimension(L"A").Height);
+	irr::s32 drawerBtnFontH = static_cast<irr::s32>(drawerBtnFont->getDimension(L"A").Height);
 	irr::s32 lineH = docked ? std::max<irr::s32>(18, fontH) : std::max<irr::s32>(23, fontH + 6);
 	irr::s32 infoW = docked ? wDuelCardInfo->getRelativePosition().getWidth() : wInfos->getRelativePosition().getWidth();
 	irr::s32 padX = docked ? std::max<irr::s32>(8, static_cast<irr::s32>(14 * sx + 0.5f))
@@ -2766,7 +2761,7 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 			pinTop = std::max<irr::s32>(pinRowTop, y2 - 2 - pinH);
 		cardinfo_pin_rel_rect = irr::core::recti(rightX - pinW, pinTop, rightX, pinTop + pinH);
 		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
-		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
+		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(42, drawerBtnFontH * 2 + 16) : 0;
 		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y2, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y2 + offset));
 		if(btnSetcodeDrawer) {
 			btnSetcodeDrawer->setVisible(show_drawer_btn);
@@ -2793,7 +2788,7 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 			pinTop = std::max<irr::s32>(infoTop, y1 - 2 - pinH);
 		cardinfo_pin_rel_rect = irr::core::recti(rightX - pinW, pinTop, rightX, pinTop + pinH);
 		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
-		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
+		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(42, drawerBtnFontH * 2 + 16) : 0;
 		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y1 + offset));
 		if(btnSetcodeDrawer) {
 			btnSetcodeDrawer->setVisible(show_drawer_btn);
@@ -2803,10 +2798,10 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 		stText->setRelativePosition(irr::core::rect<irr::s32>(padX, textTop, textRight, textBot));
 		scrCardText->setRelativePosition(irr::core::rect<irr::s32>(rightX - sbW, textTop, rightX, textBot));
 	}
-	if(docked && bodyFontH > 0 && stText && scrCardText) {
+	if(docked && fontH > 0 && stText && scrCardText) {
 		auto stRect = stText->getRelativePosition();
-		irr::s32 lines = std::max<irr::s32>(1, stRect.getHeight() / bodyFontH);
-		irr::s32 finalTextBot = stRect.UpperLeftCorner.Y + lines * bodyFontH;
+		irr::s32 lines = std::max<irr::s32>(1, stRect.getHeight() / fontH);
+		irr::s32 finalTextBot = stRect.UpperLeftCorner.Y + lines * fontH;
 		stRect.LowerRightCorner.Y = finalTextBot;
 		stText->setRelativePosition(stRect);
 		auto sbRect = scrCardText->getRelativePosition();
@@ -2817,9 +2812,9 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 	showingtext = dataManager.GetText(code);
 	RefreshCardTextSearchLinks();
 	const auto& tsize = stText->getRelativePosition();
-	InitStaticText(stText, tsize.getWidth(), tsize.getHeight(), effectFont, showingtext);
+	InitStaticText(stText, tsize.getWidth(), tsize.getHeight(), guiFont, showingtext);
 	if(scrCardText && scrCardText->isVisible()) {
-		irr::s32 visLines = std::max<irr::s32>(2, tsize.getHeight() / std::max<irr::s32>(1, bodyFontH));
+		irr::s32 visLines = std::max<irr::s32>(2, tsize.getHeight() / std::max<irr::s32>(1, fontH));
 		scrCardText->setSmallStep(1);
 		scrCardText->setLargeStep(std::max<irr::s32>(2, visLines - 1));
 	}
@@ -2907,8 +2902,7 @@ bool Game::ScrollCardInfoText(float wheelDelta) {
 	if(nextPos != curPos) {
 		scrCardText->setPos(nextPos);
 		const auto& tsize = stText->getRelativePosition();
-		auto* effectFont = bodyFont ? bodyFont : guiFont;
-		SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), effectFont, showingtext, static_cast<irr::u32>(nextPos));
+		SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), guiFont, showingtext, static_cast<irr::u32>(nextPos));
 	}
 	return true;
 }
@@ -3397,36 +3391,31 @@ void Game::OnResize() {
 	numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.5 ? 16 * yScale : 8));
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.75 ? 12 * yScale : 9));
 	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 28 : 48) * yScale);
-	textFont = irr::gui::CGUITTFont::createTTFont(env, medPath, (yScale > 0.642 ? static_cast<irr::u32>(gameConf.textfontsize * yScale * 0.90f + 0.5f) : 9));
+	textFont = irr::gui::CGUITTFont::createTTFont(env, medPath, (yScale > 0.642 ? static_cast<irr::u32>(gameConf.textfontsize * yScale * 0.92f + 0.5f) : 9));
 	old_numFont->drop();
 	old_adFont->drop();
 	old_lpcFont->drop();
 	old_textFont->drop();
 	float uiScale = std::min(xScale, yScale);
-	irr::u32 scaledTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.88f + 0.5f));
+	irr::u32 scaledTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.92f + 0.5f));
 	irr::u32 scaledGuiSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.82f + 0.5f));
-	irr::u32 scaledBodySize = std::max<irr::u32>(11, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.73f + 0.5f));
 	irr::gui::CGUITTFont* old_titleFont = titleFont;
 	irr::gui::CGUITTFont* old_guiFont = guiFont;
-	irr::gui::CGUITTFont* old_bodyFont = bodyFont;
 	irr::gui::CGUITTFont* new_titleFont = irr::gui::CGUITTFont::createTTFont(env, medPath, scaledTitleSize);
 	irr::gui::CGUITTFont* new_guiFont = irr::gui::CGUITTFont::createTTFont(env, regPath, scaledGuiSize);
-	irr::gui::CGUITTFont* new_bodyFont = irr::gui::CGUITTFont::createTTFont(env, regPath, scaledBodySize);
 	if(new_titleFont)
 		titleFont = new_titleFont;
 	if(new_guiFont)
 		guiFont = new_guiFont;
-	if(new_bodyFont)
-		bodyFont = new_bodyFont;
 	env->getSkin()->setFont(guiFont, irr::gui::EGDF_DEFAULT);
 	env->getSkin()->setFont(guiFont, irr::gui::EGDF_BUTTON);
 	env->getSkin()->setFont(titleFont ? titleFont : guiFont, irr::gui::EGDF_WINDOW);
 	if(stName)
 		stName->setOverrideFont(titleFont ? titleFont : guiFont);
 	if(stText)
-		stText->setOverrideFont(bodyFont ? bodyFont : guiFont);
+		stText->setOverrideFont(nullptr);
 	if(ebChatInput)
-		ebChatInput->setOverrideFont(bodyFont ? bodyFont : guiFont);
+		ebChatInput->setOverrideFont(nullptr);
 	irr::gui::IGUIButton* titleBtns[] = { btnLanMode, btnSingleMode, btnReplayMode, btnDeckEdit, btnModeExit };
 	for(auto* btn : titleBtns) {
 		if(btn)
@@ -3436,8 +3425,6 @@ void Game::OnResize() {
 		old_titleFont->drop();
 	if(old_guiFont && old_guiFont != guiFont)
 		old_guiFont->drop();
-	if(old_bodyFont && old_bodyFont != bodyFont)
-		old_bodyFont->drop();
 	env->getSkin()->setSize(irr::gui::EGDS_WINDOW_BUTTON_WIDTH, static_cast<irr::s32>(15 * uiScale + 0.5f));
 	env->getSkin()->setSize(irr::gui::EGDS_CHECK_BOX_WIDTH, static_cast<irr::s32>(18 * uiScale + 0.5f));
 	irr::s32 barWidth = (xScale > 1) ? static_cast<irr::s32>(gameConf.textfontsize * xScale) : gameConf.textfontsize;
@@ -3690,10 +3677,12 @@ void Game::OnResize() {
 	ResizeChatInputWindow();
 	ResizeCmdMenu();
 
-	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.68f + 0.5f));
+	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.73f + 0.5f));
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, regPath, miniFontSize))
 		zoneMiniFont = f;
+	if(btnSetcodeDrawer)
+		btnSetcodeDrawer->setOverrideFont(zoneMiniFont ? zoneMiniFont : guiFont);
 	LayoutMiniControlBar();
 	if(oldZoneMini && oldZoneMini != zoneMiniFont)
 		oldZoneMini->drop();
@@ -3707,8 +3696,7 @@ void Game::ResizeChatInputWindow() {
 	irr::s32 x = wInfos->getRelativePosition().LowerRightCorner.X + 6;
 	if(is_building) x = 802 * xScale;
 
-	auto* chatFont = bodyFont ? bodyFont : guiFont;
-	irr::s32 fontH = chatFont ? (irr::s32)chatFont->getDimension(L"测").Height : 16;
+	irr::s32 fontH = guiFont ? (irr::s32)guiFont->getDimension(L"测").Height : 16;
 	irr::s32 editH = fontH + 8; // 文字高度 + 上下各 4px 内边距
 	if(editH < 20) editH = 20;
 	irr::s32 chatH = editH + 6; // 外层窗口高度（上下各留 3px）
@@ -4800,7 +4788,7 @@ void Game::LayoutLeaveGameButton() {
 		irr::s32 top = deckRc.UpperLeftCorner.Y;
 		irr::s32 btnH = std::max<irr::s32>(36, static_cast<irr::s32>(60 * yScale + 0.5f));
 		btnLeaveGame->setRelativePosition(irr::core::recti(left, top, right, top + btnH));
-		btnLeaveGame->setOverrideFont(nullptr);
+		btnLeaveGame->setOverrideFont(titleFont ? titleFont : guiFont);
 		leave_btn_deck_mode = true;
 	} else {
 		ZoneSummaryLayout L = GetZoneSummaryLayout();
@@ -5121,8 +5109,7 @@ bool Game::HandleDuelCardInfoEvent(const irr::SEvent& event) {
 		if(stText && showingtext) {
 			const auto& tsize = stText->getRelativePosition();
 			irr::u32 pos = static_cast<irr::u32>(std::max<irr::s32>(0, scrCardText->getPos()));
-			auto* effectFont = bodyFont ? bodyFont : guiFont;
-			SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), effectFont, showingtext, pos);
+			SetStaticText(stText, static_cast<irr::u32>(std::max<irr::s32>(1, tsize.getWidth())), guiFont, showingtext, pos);
 		}
 		return true;
 	}

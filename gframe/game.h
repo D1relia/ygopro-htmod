@@ -670,7 +670,6 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	irr::gui::IGUIEnvironment* env{};
 	irr::gui::CGUITTFont* guiFont{};
 	irr::gui::CGUITTFont* titleFont{};
-	irr::gui::CGUITTFont* bodyFont{};
 	irr::gui::CGUITTFont* textFont{};
 	irr::gui::CGUITTFont* numFont{};
 	irr::gui::CGUITTFont* adFont{};

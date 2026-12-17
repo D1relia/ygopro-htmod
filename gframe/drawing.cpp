@@ -1165,7 +1165,7 @@ void Game::DrawMisc() {
 		}
 
 		// Turn Badge: "回合" header + large white turn number + colored directional arrow
-		DrawShadowText(textFont, L"回合", Resize(628, 7, 692, 22), Resize(0, 0, 0, 0), 0xff94a3b8, 0x00000000, true, true, 0);
+		DrawShadowText(guiFont ? guiFont : textFont, L"回合", Resize(628, 7, 692, 22), Resize(0, 0, 0, 0), 0xff94a3b8, 0x00000000, true, true, 0);
 		DrawShadowText(lpBigFont, dataManager.GetNumString(dInfo.turn), Resize(638, 20, 682, 54), Resize(0, 0, 0, 0), 0xfff8fafc, 0x00000000, true, true, 0);
 		{
 			int cy = (int)(37.0f * yScale);
@@ -1662,9 +1662,8 @@ void Game::DrawCardTextSearchLinks() {
 		? irr::video::SColor(255, 56, 189, 248)
 		: irr::video::SColor(255, 0, 112, 255);
 	const irr::core::recti clip = stText->getAbsolutePosition();
-	auto* effectFont = bodyFont ? bodyFont : guiFont;
 	for(const auto& segment : segments) {
-		effectFont->drawUstring(segment.text, segment.rect, link_color, false, false, &clip);
+		guiFont->drawUstring(segment.text, segment.rect, link_color, false, false, &clip);
 		irr::core::recti line(
 			std::max(segment.rect.UpperLeftCorner.X, clip.UpperLeftCorner.X),
 			segment.rect.LowerRightCorner.Y - 2,
@@ -1940,18 +1939,17 @@ void Game::DrawSpec() {
 				maxwidth = 205 * xScale;
 			}
 
-			auto* chatFont = bodyFont ? bodyFont : guiFont;
-			std::wstring msg = SetStaticText(nullptr, maxwidth, chatFont, chatMsg[i].c_str());
-			int w = chatFont->getDimension(msg).Width;
-			int h = chatFont->getDimension(msg).Height + 2;
+			std::wstring msg = SetStaticText(nullptr, maxwidth, guiFont, chatMsg[i].c_str());
+			int w = guiFont->getDimension(msg).Width;
+			int h = guiFont->getDimension(msg).Height + 2;
 
 			irr::core::recti rectloc(x, y - chatRectY - h, x + 2 + w, y - chatRectY);
 			irr::core::recti msgloc(x, y - chatRectY - h, x - 4, y - chatRectY);
 			irr::core::recti shadowloc = msgloc + irr::core::vector2di(1, 1);
 
 			driver->draw2DRectangle(rectloc, 0xa0000000, 0xa0000000, 0xa0000000, 0xa0000000);
-			chatFont->drawUstring(msg, msgloc, 0xff000000, false, false);
-			chatFont->drawUstring(msg, shadowloc, chatColor[chatType[i]], false, false);
+			guiFont->drawUstring(msg, msgloc, 0xff000000, false, false);
+			guiFont->drawUstring(msg, shadowloc, chatColor[chatType[i]], false, false);
 
 			chatRectY += h;
 		}
@@ -2428,7 +2426,7 @@ void Game::DrawDeckBd() {
 		else if ((ptr->ot & AVAIL_CUSTOM) == AVAIL_CUSTOM)
 			availBuffer = L" [Custom]";
 		auto* deckNameFont = (gameConf.modern_ui && titleFont) ? titleFont : textFont;
-		auto* deckSubFont = (gameConf.modern_ui && bodyFont) ? bodyFont : textFont;
+		auto* deckSubFont = (gameConf.modern_ui && guiFont) ? guiFont : textFont;
 		if(ptr->type & TYPE_MONSTER) {
 			myswprintf(textBuffer, L"%ls", dataManager.GetName(ptr->code));
 			DrawShadowText(deckNameFont, textBuffer, trow(0), Resize(1, 1, 0, 0), deckTextCol, deckShadCol);
@@ -2842,7 +2840,7 @@ void Game::DrawSetcodeDrawer() {
 
 	// 顶栏标题 + 总数
 	auto* drawerHdrFont = titleFont ? titleFont : guiFont;
-	auto* drawerSubFont = bodyFont ? bodyFont : guiFont;
+	auto* drawerSubFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	wchar_t titleBuf[256];
 	myswprintf(titleBuf, L"%ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
 	irr::core::recti titleRect(headerRect.UpperLeftCorner.X + 17, headerRect.UpperLeftCorner.Y,
@@ -2937,7 +2935,7 @@ void Game::DrawSetcodeDrawer() {
 
 		const wchar_t* cname = dataManager.GetName(code);
 		if(cname && nameClip.isValid())
-			drawerHdrFont->drawUstring(cname, nameRect, irr::video::SColor(255, 248, 250, 252), false, true, &nameClip);
+			guiFont->drawUstring(cname, nameRect, irr::video::SColor(255, 248, 250, 252), false, true, &nameClip);
 
 		auto cit = datas.find(code);
 		if(cit != datas.end()) {
@@ -3160,7 +3158,7 @@ void Game::DrawZoneSummary() {
 		return;
 
 	ZoneSummaryLayout L = GetZoneSummaryLayout();
-	auto* hdrFont = titleFont ? titleFont : guiFont;
+	auto* hdrFont = guiFont;
 	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
 	bool isOpp = (zone_view_player == 1);
@@ -3281,7 +3279,7 @@ void Game::DrawZoneSummary() {
 			m.panel.UpperLeftCorner.X + hPad + L.iconSize, cy + L.iconSize / 2);
 		ZoneDrawHeaderIcon(driver, iconRc, 0, irr::video::SColor(255, 245, 208, 138));
 
-		irr::s32 oppTxtW = hdrFont ? static_cast<irr::s32>(hdrFont->getDimension(L"对手").Width) : m.countBadge.getWidth();
+		irr::s32 oppTxtW = tagFont ? static_cast<irr::s32>(tagFont->getDimension(L"对手").Width) : m.countBadge.getWidth();
 		irr::s32 tagW = std::max<irr::s32>(m.countBadge.getWidth() + 4, oppTxtW + std::max<irr::s32>(8, hPad * 2));
 		irr::s32 tagGap = std::max<irr::s32>(4, hPad / 2);
 		irr::core::recti oppTag(m.countBadge.UpperLeftCorner.X - tagW - tagGap,
@@ -3294,8 +3292,8 @@ void Game::DrawZoneSummary() {
 
 		ZoneDrawRoundedFill(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(205, 76, 30, 44));
 		ZoneDrawRoundedBorder(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(175, 212, 102, 124));
-		if(hdrFont)
-			hdrFont->drawUstring(L"对手", oppTag, irr::video::SColor(255, 253, 214, 222), true, true, &m.header);
+		if(tagFont)
+			tagFont->drawUstring(L"对手", oppTag, irr::video::SColor(255, 253, 214, 222), true, true, &m.header);
 
 		size_t dispCount = isViewer ? 0 : zone_revealed_cards.size();
 		bool revEmpty = (dispCount == 0);
@@ -3689,7 +3687,7 @@ void Game::DrawZoneRevealDrawer() {
 		irr::s32 textR = rowRc.LowerRightCorner.X - rowPad;
 		irr::s32 midY = rowY + drRowH * 52 / 100;
 		irr::core::recti nameRc(textL, rowY + rowPad, textR, midY);
-		drawClippedText(hdrFont, dataManager.GetName(item.code), nameRc,
+		drawClippedText(guiFont ? guiFont : hdrFont, dataManager.GetName(item.code), nameRc,
 			(hov || isCurTurn) ? irr::video::SColor(255, 244, 248, 252) : irr::video::SColor(220, 190, 202, 218),
 			false, true);
 
@@ -3863,7 +3861,7 @@ void Game::DrawCardGrid() {
 		if(L.singleSide == 0 || L.singleSide == 1) {
 			const bool oppCamp = (L.singleSide == 1);
 			const wchar_t* campTxt = oppCamp ? L"对手" : L"我方";
-			auto* pillFont = hdrFont ? hdrFont : miniFont;
+			auto* pillFont = guiFont ? guiFont : miniFont;
 			irr::s32 pw = pillFont ? (static_cast<irr::s32>(pillFont->getDimension(campTxt).Width) + std::max<irr::s32>(14, L.padX)) : static_cast<irr::s32>(46 * uiScale);
 			irr::s32 ph = std::max<irr::s32>(20, L.headerH - L.padY * 2 + 4);
 			irr::core::recti campRc(titleLeft, hCy - ph / 2, titleLeft + pw, hCy + ph / 2);
@@ -3910,7 +3908,7 @@ void Game::DrawCardGrid() {
 				myswprintf(progBuf, L"已排 %d/%d", dField.select_min, dField.select_max);
 				progReady = (dField.select_min == dField.select_max);
 			}
-			auto* progFont = hdrFont ? hdrFont : miniFont;
+			auto* progFont = guiFont ? guiFont : miniFont;
 			if(progBuf[0] && progFont) {
 				irr::s32 pw = static_cast<irr::s32>(progFont->getDimension(progBuf).Width) + std::max<irr::s32>(14, L.padX);
 				irr::s32 ph = std::max<irr::s32>(20, L.headerH - L.padY * 2 + 4);
@@ -3948,7 +3946,7 @@ void Game::DrawCardGrid() {
 			if(shRc.LowerRightCorner.Y <= L.viewRect.UpperLeftCorner.Y || shRc.UpperLeftCorner.Y >= L.viewRect.LowerRightCorner.Y)
 				continue;
 			const wchar_t* sideTxt = sec.isOpp ? L"对手" : L"我方";
-			auto* sFont = hdrFont ? hdrFont : miniFont;
+			auto* sFont = guiFont ? guiFont : miniFont;
 			irr::s32 pillW = sFont ? (static_cast<irr::s32>(sFont->getDimension(sideTxt).Width) + std::max<irr::s32>(14, L.padX)) : static_cast<irr::s32>(44 * uiScale);
 			irr::s32 pillH = std::max<irr::s32>(16, shRc.getHeight() - 2);
 			irr::s32 cy = (shRc.UpperLeftCorner.Y + shRc.LowerRightCorner.Y) / 2;
@@ -4324,15 +4322,16 @@ void Game::DrawHandSelect() {
 	const irr::s32 titleRight = wr.LowerRightCorner.X - L.padX;
 	{
 		const wchar_t* badgeTxt = L"猜拳";
-		const irr::s32 pw = hdrFont
-			? (static_cast<irr::s32>(hdrFont->getDimension(badgeTxt).Width) + std::max<irr::s32>(14, L.padX))
+		auto* badgeFont = guiFont ? guiFont : hdrFont;
+		const irr::s32 pw = badgeFont
+			? (static_cast<irr::s32>(badgeFont->getDimension(badgeTxt).Width) + std::max<irr::s32>(14, L.padX))
 			: static_cast<irr::s32>(46.0f * uiScale + 0.5f);
 		const irr::s32 ph = std::max<irr::s32>(20, hdrContentH - std::max<irr::s32>(10, static_cast<irr::s32>(12.0f * uiScale + 0.5f)));
 		irr::core::recti badgeRc(titleLeft, hCy - ph / 2, titleLeft + pw, hCy + ph / 2);
 		ZoneDrawRoundedFill(driver, badgeRc, 5, irr::video::SColor(242, 20, 76, 124));
 		ZoneDrawRoundedBorder(driver, badgeRc, 5, irr::video::SColor(245, 56, 189, 248));
-		if(hdrFont)
-			hdrFont->drawUstring(badgeTxt, badgeRc, irr::video::SColor(255, 240, 249, 255), true, true, &badgeRc);
+		if(badgeFont)
+			badgeFont->drawUstring(badgeTxt, badgeRc, irr::video::SColor(255, 240, 249, 255), true, true, &badgeRc);
 		titleLeft = badgeRc.LowerRightCorner.X + std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
 	}
 	if(hdrFont && titleRight > titleLeft + 10) {

@@ -897,7 +897,7 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 			const s32 padX = std::max<s32>(10, static_cast<s32>(12.0f * uiScale + 0.5f));
 			const s32 hCy = (rect.UpperLeftCorner.Y + accentH + 1 + rect.UpperLeftCorner.Y + barH) / 2;
 			s32 titleStartX = rect.UpperLeftCorner.X + padX;
-			IGUIFont* fnt = getFont(EGDF_WINDOW);
+			IGUIFont* fnt = getFont(EGDF_DEFAULT);
 			if(badgeTxt && badgeTxt[0]) {
 				const s32 pw = fnt
 					? (static_cast<s32>(fnt->getDimension(badgeTxt).Width) + std::max<s32>(10, static_cast<s32>(12.0f * uiScale + 0.5f)))
