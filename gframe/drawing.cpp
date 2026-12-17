@@ -1662,8 +1662,9 @@ void Game::DrawCardTextSearchLinks() {
 		? irr::video::SColor(255, 56, 189, 248)
 		: irr::video::SColor(255, 0, 112, 255);
 	const irr::core::recti clip = stText->getAbsolutePosition();
+	auto* effectFont = bodyFont ? bodyFont : guiFont;
 	for(const auto& segment : segments) {
-		guiFont->drawUstring(segment.text, segment.rect, link_color, false, false, &clip);
+		effectFont->drawUstring(segment.text, segment.rect, link_color, false, false, &clip);
 		irr::core::recti line(
 			std::max(segment.rect.UpperLeftCorner.X, clip.UpperLeftCorner.X),
 			segment.rect.LowerRightCorner.Y - 2,
@@ -1939,17 +1940,18 @@ void Game::DrawSpec() {
 				maxwidth = 205 * xScale;
 			}
 
-			std::wstring msg = SetStaticText(nullptr, maxwidth, guiFont, chatMsg[i].c_str());
-			int w = guiFont->getDimension(msg).Width;
-			int h = guiFont->getDimension(msg).Height + 2;
+			auto* chatFont = bodyFont ? bodyFont : guiFont;
+			std::wstring msg = SetStaticText(nullptr, maxwidth, chatFont, chatMsg[i].c_str());
+			int w = chatFont->getDimension(msg).Width;
+			int h = chatFont->getDimension(msg).Height + 2;
 
 			irr::core::recti rectloc(x, y - chatRectY - h, x + 2 + w, y - chatRectY);
 			irr::core::recti msgloc(x, y - chatRectY - h, x - 4, y - chatRectY);
 			irr::core::recti shadowloc = msgloc + irr::core::vector2di(1, 1);
 
 			driver->draw2DRectangle(rectloc, 0xa0000000, 0xa0000000, 0xa0000000, 0xa0000000);
-			guiFont->drawUstring(msg, msgloc, 0xff000000, false, false);
-			guiFont->drawUstring(msg, shadowloc, chatColor[chatType[i]], false, false);
+			chatFont->drawUstring(msg, msgloc, 0xff000000, false, false);
+			chatFont->drawUstring(msg, shadowloc, chatColor[chatType[i]], false, false);
 
 			chatRectY += h;
 		}
@@ -2425,9 +2427,11 @@ void Game::DrawDeckBd() {
 			availBuffer = L" [TCG]";
 		else if ((ptr->ot & AVAIL_CUSTOM) == AVAIL_CUSTOM)
 			availBuffer = L" [Custom]";
+		auto* deckNameFont = (gameConf.modern_ui && titleFont) ? titleFont : textFont;
+		auto* deckSubFont = (gameConf.modern_ui && bodyFont) ? bodyFont : textFont;
 		if(ptr->type & TYPE_MONSTER) {
 			myswprintf(textBuffer, L"%ls", dataManager.GetName(ptr->code));
-			DrawShadowText(textFont, textBuffer, trow(0), Resize(1, 1, 0, 0), deckTextCol, deckShadCol);
+			DrawShadowText(deckNameFont, textBuffer, trow(0), Resize(1, 1, 0, 0), deckTextCol, deckShadCol);
 			const wchar_t* form = L"\u2605";
 			wchar_t adBuffer[32]{};
 			wchar_t scaleBuffer[16]{};
@@ -2452,20 +2456,20 @@ void Game::DrawDeckBd() {
 			const auto& attribute = dataManager.FormatAttribute(ptr->attribute);
 			const auto& race = dataManager.FormatRace(ptr->race);
 			myswprintf(textBuffer, L"%ls/%ls %ls%d", attribute.c_str(), race.c_str(), form, ptr->level);
-			DrawShadowText(textFont, textBuffer, trow(1), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
+			DrawShadowText(deckSubFont, textBuffer, trow(1), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
 			if(ptr->type & TYPE_PENDULUM) {
 				myswprintf(scaleBuffer, L" %d/%d", ptr->lscale, ptr->rscale);
 			}
 			myswprintf(textBuffer, L"%ls%ls%ls", adBuffer, scaleBuffer, availBuffer);
-			DrawShadowText(textFont, textBuffer, trow(2), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
+			DrawShadowText(deckSubFont, textBuffer, trow(2), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
 		} else {
 			myswprintf(textBuffer, L"%ls", dataManager.GetName(ptr->code));
-			DrawShadowText(textFont, textBuffer, trow(0), Resize(1, 1, 0, 0), deckTextCol, deckShadCol);
+			DrawShadowText(deckNameFont, textBuffer, trow(0), Resize(1, 1, 0, 0), deckTextCol, deckShadCol);
 			const auto& type = dataManager.FormatType(ptr->type);
 			myswprintf(textBuffer, L"%ls", type.c_str());
-			DrawShadowText(textFont, textBuffer, trow(1), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
+			DrawShadowText(deckSubFont, textBuffer, trow(1), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
 			myswprintf(textBuffer, L"%ls", availBuffer);
-			DrawShadowText(textFont, textBuffer, trow(2), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
+			DrawShadowText(deckSubFont, textBuffer, trow(2), Resize(1, 1, 0, 0), deckSubCol, deckShadCol);
 		}
 	}
 	if(deckBuilder.is_draging) {
@@ -2837,11 +2841,13 @@ void Game::DrawSetcodeDrawer() {
 	ZoneDrawCloseCross(driver, closeRect, closeFg);
 
 	// 顶栏标题 + 总数
+	auto* drawerHdrFont = titleFont ? titleFont : guiFont;
+	auto* drawerSubFont = bodyFont ? bodyFont : guiFont;
 	wchar_t titleBuf[256];
 	myswprintf(titleBuf, L"%ls (%zu)", setcode_drawer_title.c_str(), setcode_drawer_cards.size());
 	irr::core::recti titleRect(headerRect.UpperLeftCorner.X + 17, headerRect.UpperLeftCorner.Y,
 		closeRect.UpperLeftCorner.X - 6, headerRect.LowerRightCorner.Y);
-	guiFont->drawUstring(titleBuf, titleRect, irr::video::SColor(255, 248, 250, 252), false, true, &titleRect);
+	drawerHdrFont->drawUstring(titleBuf, titleRect, irr::video::SColor(255, 248, 250, 252), false, true, &titleRect);
 
 	// 多字段圆角标签栏（仅在 >=2 个字段时显示）
 	irr::core::recti tabBarRect(panelRect.UpperLeftCorner.X + 5, headerRect.LowerRightCorner.Y + 4,
@@ -2931,7 +2937,7 @@ void Game::DrawSetcodeDrawer() {
 
 		const wchar_t* cname = dataManager.GetName(code);
 		if(cname && nameClip.isValid())
-			guiFont->drawUstring(cname, nameRect, irr::video::SColor(255, 248, 250, 252), false, true, &nameClip);
+			drawerHdrFont->drawUstring(cname, nameRect, irr::video::SColor(255, 248, 250, 252), false, true, &nameClip);
 
 		auto cit = datas.find(code);
 		if(cit != datas.end()) {
@@ -2964,9 +2970,9 @@ void Game::DrawSetcodeDrawer() {
 				myswprintf(line1, L"[%ls]", tp.c_str());
 			}
 			if(line1[0] && sub1Clip.isValid())
-				guiFont->drawUstring(line1, sub1Rect, irr::video::SColor(255, 125, 211, 252), false, true, &sub1Clip);
+				drawerSubFont->drawUstring(line1, sub1Rect, irr::video::SColor(255, 125, 211, 252), false, true, &sub1Clip);
 			if(line2[0] && sub2Clip.isValid())
-				guiFont->drawUstring(line2, sub2Rect, irr::video::SColor(255, 245, 208, 138), false, true, &sub2Clip);
+				drawerSubFont->drawUstring(line2, sub2Rect, irr::video::SColor(255, 245, 208, 138), false, true, &sub2Clip);
 		}
 	}
 
@@ -3094,7 +3100,7 @@ void Game::DrawHintMsg() {
 		return;
 
 	const float uiScale = std::min(xScale, yScale);
-	auto* font = guiFont;
+	auto* font = titleFont ? titleFont : guiFont;
 	const irr::s32 padX = std::max<irr::s32>(12, static_cast<irr::s32>(16.0f * uiScale + 0.5f));
 	const irr::s32 fontH = font ? static_cast<irr::s32>(font->getDimension(L"选择").Height)
 		: std::max<irr::s32>(14, static_cast<irr::s32>(15.0f * uiScale + 0.5f));
@@ -3154,7 +3160,7 @@ void Game::DrawZoneSummary() {
 		return;
 
 	ZoneSummaryLayout L = GetZoneSummaryLayout();
-	auto* hdrFont = guiFont;
+	auto* hdrFont = titleFont ? titleFont : guiFont;
 	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	bool isViewer = dInfo.isReplay || dInfo.player_type == 7;
 	bool isOpp = (zone_view_player == 1);
@@ -3571,7 +3577,7 @@ void Game::DrawZoneRevealDrawer() {
 
 	ZoneSummaryLayout L = GetZoneSummaryLayout();
 	const auto& dr = L.revealDrawer;
-	auto* hdrFont = guiFont;
+	auto* hdrFont = titleFont ? titleFont : guiFont;
 	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	auto* tagFont = miniFont;
 
@@ -3780,7 +3786,7 @@ void Game::DrawCardGrid() {
 		return false;
 	};
 
-	auto* hdrFont = guiFont;
+	auto* hdrFont = titleFont ? titleFont : guiFont;
 	auto* miniFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	auto* tagFont = miniFont;
 	const float uiScale = std::min(xScale, yScale);
@@ -4310,7 +4316,7 @@ void Game::DrawHandSelect() {
 			wr.LowerRightCorner.X - 1, L.headerRect.LowerRightCorner.Y + 1));
 
 	// 标题栏：左侧蓝色胶囊徽章 + 标题文字（扣除顶部强调条高度后严格垂直居中）
-	auto* hdrFont = guiFont;
+	auto* hdrFont = titleFont ? titleFont : guiFont;
 	const irr::s32 hdrContentTop = L.headerRect.UpperLeftCorner.Y + accentH + 1;
 	const irr::s32 hdrContentH = std::max<irr::s32>(20, L.headerRect.LowerRightCorner.Y - hdrContentTop);
 	const irr::s32 hCy = (hdrContentTop + L.headerRect.LowerRightCorner.Y) / 2;

@@ -479,6 +479,11 @@ jobs:
             exit 1
           fi
           cp "installer/fonts/MiSans-Medium.ttf" "$PKG_DIR/files/fonts/"
+          if [ ! -f "installer/fonts/MiSans-Regular.ttf" ]; then
+            echo "ERROR: installer/fonts/MiSans-Regular.ttf missing!" >&2
+            exit 1
+          fi
+          cp "installer/fonts/MiSans-Regular.ttf" "$PKG_DIR/files/fonts/"
 
           if [ -d "dist-tools-arm64" ]; then
             cp -f dist-tools-arm64/* "$PKG_DIR/files/tools/arm64/" 2>/dev/null || true
@@ -914,6 +919,7 @@ jobs:
 
           echo "=== 2. Package Assets & Dual-Arch Updaters Check ==="
           test -f "$PKG_DIR/files/fonts/MiSans-Medium.ttf"
+          test -f "$PKG_DIR/files/fonts/MiSans-Regular.ttf"
           test -f "$PKG_DIR/files/cards.zip"
           TEX_COUNT="$(find "$PKG_DIR/files/htmod_textures" -maxdepth 1 -type f | wc -l | tr -d ' ')"
           echo "htmod_textures file count: $TEX_COUNT"
@@ -997,6 +1003,7 @@ jobs:
           codesign -vv --deep --strict "$MOCK_ROOT/ygopro.app"
           lipo -info "$MOCK_ROOT/ygopro.app/Contents/MacOS/ygopro" | grep -q "arm64"
           test -f "$MOCK_ROOT/fonts/MiSans-Medium.ttf"
+          test -f "$MOCK_ROOT/fonts/MiSans-Regular.ttf"
           test -f "$MOCK_ROOT/expansions/cards.zip"
           test -f "$MOCK_ROOT/textures/f1.jpg"
           test -f "$MOCK_ROOT/textures/cover.jpg"

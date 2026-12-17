@@ -67,6 +67,9 @@ Source: "..\bin\release\x64\YGOPro.exe"; DestDir: "{app}"; DestName: "ygopro.exe
 #ifexist "fonts\MiSans-Medium.ttf"
 Source: "fonts\MiSans-Medium.ttf"; DestDir: "{app}\fonts"; Components: main; Flags: ignoreversion
 #endif
+#ifexist "fonts\MiSans-Regular.ttf"
+Source: "fonts\MiSans-Regular.ttf"; DestDir: "{app}\fonts"; Components: main; Flags: ignoreversion
+#endif
 #ifexist "..\bin\installer\SC_Updater.exe"
 Source: "..\bin\installer\SC_Updater.exe"; DestDir: "{app}"; DestName: "更新简中官方译名.exe"; Components: sc; Flags: ignoreversion
 #endif

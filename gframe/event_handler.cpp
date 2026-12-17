@@ -1979,7 +1979,8 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 					break;
 				}
 				irr::u32 pos = mainGame->scrCardText->getPos();
-				mainGame->SetStaticText(mainGame->stText, static_cast<irr::u32>(std::max<irr::s32>(1, mainGame->stText->getRelativePosition().getWidth())), mainGame->guiFont, mainGame->showingtext, pos);
+				auto* effectFont = mainGame->bodyFont ? mainGame->bodyFont : mainGame->guiFont;
+				mainGame->SetStaticText(mainGame->stText, static_cast<irr::u32>(std::max<irr::s32>(1, mainGame->stText->getRelativePosition().getWidth())), effectFont, mainGame->showingtext, pos);
 				return true;
 				break;
 			}

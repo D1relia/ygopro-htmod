@@ -669,10 +669,14 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	//GUI
 	irr::gui::IGUIEnvironment* env{};
 	irr::gui::CGUITTFont* guiFont{};
+	irr::gui::CGUITTFont* titleFont{};
+	irr::gui::CGUITTFont* bodyFont{};
 	irr::gui::CGUITTFont* textFont{};
 	irr::gui::CGUITTFont* numFont{};
 	irr::gui::CGUITTFont* adFont{};
 	irr::gui::CGUITTFont* lpcFont{};
+	char regularFontPath[256]{};
+	char mediumFontPath[256]{};
 	// textures must be added in the main thread which handle OpenGL context,
 	// {card_code, rotated} written in network thread, loaded in main thread's DrawGUI
 	std::unordered_map<irr::gui::IGUIButton*, std::pair<int, bool>> btnImagePending;
