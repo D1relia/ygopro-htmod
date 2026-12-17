@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <vector>
 #include "game.h"
@@ -1035,21 +1036,114 @@ void Game::DrawMisc() {
 				irr::core::recti sh(rc.UpperLeftCorner.X - s, rc.UpperLeftCorner.Y - s + 2, rc.LowerRightCorner.X + s, rc.LowerRightCorner.Y + s + 2);
 				DrawHudPill(sh, rad + s, irr::video::SColor(36 - s * 8, 2, 6, 16), irr::video::SColor(0, 0, 0, 0));
 			}
-			irr::video::SColor bg = active ? irr::video::SColor(242, 28, 39, 58) : irr::video::SColor(225, 22, 30, 44);
+			irr::video::SColor bg = active ? irr::video::SColor(244, 23, 35, 56) : irr::video::SColor(232, 19, 28, 44);
 			irr::video::SColor bd = active ? activeCol : irr::video::SColor(195, 56, 70, 94);
 			DrawHudPill(rc, rad, bg, bd);
 			if(active) {
 				irr::core::recti inner(rc.UpperLeftCorner.X + 1, rc.UpperLeftCorner.Y + 1, rc.LowerRightCorner.X - 1, rc.LowerRightCorner.Y - 1);
-				DrawHudPill(inner, std::max(1, rad - 1), irr::video::SColor(0, 0, 0, 0), irr::video::SColor(100, activeCol.getRed(), activeCol.getGreen(), activeCol.getBlue()));
+				DrawHudPill(inner, std::max(1, rad - 1), irr::video::SColor(0, 0, 0, 0), irr::video::SColor(95, activeCol.getRed(), activeCol.getGreen(), activeCol.getBlue()));
 			}
 		};
-		auto FixHudColor = [](irr::video::SColor c) -> irr::video::SColor {
-			if(c.getRed() > 200 && c.getGreen() < 80 && c.getBlue() < 80)
-				return irr::video::SColor(255, 255, 107, 107);
-			if(c.getRed() < 80 && c.getGreen() < 80 && c.getBlue() < 80)
-				return irr::video::SColor(255, 226, 232, 240);
-			return c;
+		auto DrawHourglassIcon = [&](float cx, float cy, float sz, float angleRad, float sandFillTop, irr::video::SColor col) {
+			static const irr::video::SMaterial hgMat = []() {
+				irr::video::SMaterial m;
+				m.Lighting = false;
+				m.ZBuffer = irr::video::ECFN_DISABLED;
+				m.ZWriteEnable = irr::video::EZW_OFF;
+				m.BackfaceCulling = false;
+				m.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
+				return m;
+			}();
+			std::vector<irr::video::S3DVertex> verts;
+			std::vector<irr::u16> inds;
+			verts.reserve(64);
+			inds.reserve(96);
+			const float c = std::cos(angleRad);
+			const float s = std::sin(angleRad);
+			const float half = sz * 0.5f;
+			const float stroke = std::max(1.25f, sz * 0.11f);
+			auto xform = [&](float lx, float ly, float& ox, float& oy) {
+				float sx = lx * half;
+				float sy = ly * half;
+				ox = cx + sx * c - sy * s;
+				oy = cy + sx * s + sy * c;
+			};
+			auto pushTri = [&](float x0, float y0, float x1, float y1, float x2, float y2, irr::video::SColor vc) {
+				irr::u16 b = static_cast<irr::u16>(verts.size());
+				verts.emplace_back(x0, y0, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				verts.emplace_back(x1, y1, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				verts.emplace_back(x2, y2, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				inds.push_back(b);
+				inds.push_back(static_cast<irr::u16>(b + 1));
+				inds.push_back(static_cast<irr::u16>(b + 2));
+			};
+			auto pushSeg = [&](float ax, float ay, float bx, float by, float w, irr::video::SColor vc) {
+				float x0, y0, x1, y1;
+				xform(ax, ay, x0, y0);
+				xform(bx, by, x1, y1);
+				float dx = x1 - x0;
+				float dy = y1 - y0;
+				float len = std::sqrt(dx * dx + dy * dy);
+				if(len < 0.001f)
+					return;
+				float nx = (-dy / len) * (w * 0.5f);
+				float ny = (dx / len) * (w * 0.5f);
+				irr::u16 b = static_cast<irr::u16>(verts.size());
+				verts.emplace_back(x0 + nx, y0 + ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				verts.emplace_back(x1 + nx, y1 + ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				verts.emplace_back(x1 - nx, y1 - ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				verts.emplace_back(x0 - nx, y0 - ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
+				inds.push_back(b);
+				inds.push_back(static_cast<irr::u16>(b + 1));
+				inds.push_back(static_cast<irr::u16>(b + 2));
+				inds.push_back(b);
+				inds.push_back(static_cast<irr::u16>(b + 2));
+				inds.push_back(static_cast<irr::u16>(b + 3));
+			};
+			// Top & bottom caps
+			pushSeg(-0.74f, -0.92f, 0.74f, -0.92f, stroke * 1.15f, col);
+			pushSeg(-0.74f, 0.92f, 0.74f, 0.92f, stroke * 1.15f, col);
+			// Glass walls (symmetric upper & lower V)
+			pushSeg(-0.56f, -0.90f, -0.56f, -0.42f, stroke, col);
+			pushSeg(0.56f, -0.90f, 0.56f, -0.42f, stroke, col);
+			pushSeg(-0.56f, -0.42f, 0.0f, 0.0f, stroke, col);
+			pushSeg(0.56f, -0.42f, 0.0f, 0.0f, stroke, col);
+			pushSeg(0.0f, 0.0f, -0.56f, 0.42f, stroke, col);
+			pushSeg(0.0f, 0.0f, 0.56f, 0.42f, stroke, col);
+			pushSeg(-0.56f, 0.42f, -0.56f, 0.90f, stroke, col);
+			pushSeg(0.56f, 0.42f, 0.56f, 0.90f, stroke, col);
+			// Upper & lower sand triangles (smooth drain -> seamless 180-deg flip)
+			const float topFrac = std::max(0.22f, std::min(0.85f, sandFillTop));
+			const float botFrac = std::max(0.22f, std::min(0.85f, 1.07f - topFrac));
+			irr::video::SColor sandTopCol(static_cast<irr::u32>(col.getAlpha() * 0.80f), col.getRed(), col.getGreen(), col.getBlue());
+			irr::video::SColor sandBotCol(static_cast<irr::u32>(col.getAlpha() * 0.50f), col.getRed(), col.getGreen(), col.getBlue());
+			{
+				float x0, y0, x1, y1, x2, y2;
+				float yTop = -0.14f - 0.52f * topFrac;
+				float wTop = 0.44f * topFrac;
+				xform(-wTop, yTop, x0, y0);
+				xform(wTop, yTop, x1, y1);
+				xform(0.0f, -0.14f, x2, y2);
+				pushTri(x0, y0, x1, y1, x2, y2, sandTopCol);
+			}
+			{
+				float x0, y0, x1, y1, x2, y2;
+				float yPeak = 0.78f - 0.52f * botFrac;
+				float wBot = 0.44f * botFrac;
+				xform(0.0f, yPeak, x0, y0);
+				xform(-wBot, 0.78f, x1, y1);
+				xform(wBot, 0.78f, x2, y2);
+				pushTri(x0, y0, x1, y1, x2, y2, sandBotCol);
+			}
+			driver->setMaterial(hgMat);
+			driver->draw2DVertexPrimitiveList(
+				verts.data(), static_cast<irr::u32>(verts.size()),
+				inds.data(), static_cast<irr::u32>(inds.size() / 3),
+				irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES, irr::video::EIT_16BIT);
 		};
+
+		const irr::video::SColor kSelfCyan(255, 56, 189, 248);  // 新版己方冰青蓝 #38BDF8
+		const irr::video::SColor kOppRose(255, 244, 114, 132);  // 新版对方玫红   #F47284
 
 		int cardRad = std::max(6, (int)(9 * yScale));
 		int barRad = std::max(3, (int)(4 * yScale));
@@ -1057,8 +1151,8 @@ void Game::DrawMisc() {
 		irr::core::recti cardP0 = Resize(320, 6, 618, 56);
 		irr::core::recti cardTurn = Resize(626, 6, 694, 56);
 		irr::core::recti cardP1 = Resize(702, 6, 1000, 56);
-		DrawHudCard(cardP0, cardRad, isP0Turn, irr::video::SColor(255, 10, 132, 255));
-		DrawHudCard(cardP1, cardRad, !isP0Turn, irr::video::SColor(255, 255, 69, 58));
+		DrawHudCard(cardP0, cardRad, isP0Turn, kSelfCyan);
+		DrawHudCard(cardP1, cardRad, !isP0Turn, kOppRose);
 		DrawHudCard(cardTurn, cardRad, false, irr::video::SColor(195, 56, 70, 94));
 
 		bool showTimer = (!dInfo.isReplay && dInfo.player_type < 7 && dInfo.time_limit);
@@ -1066,8 +1160,8 @@ void Game::DrawMisc() {
 		// Shortened rounded LP progress bars
 		irr::core::recti trackP0 = Resize(330, 33, 506, 41);
 		irr::core::recti trackP1 = Resize(814, 33, 990, 41);
-		DrawHudPill(trackP0, barRad, irr::video::SColor(255, 38, 49, 68), irr::video::SColor(0, 0, 0, 0));
-		DrawHudPill(trackP1, barRad, irr::video::SColor(255, 38, 49, 68), irr::video::SColor(0, 0, 0, 0));
+		DrawHudPill(trackP0, barRad, irr::video::SColor(255, 34, 46, 68), irr::video::SColor(0, 0, 0, 0));
+		DrawHudPill(trackP1, barRad, irr::video::SColor(255, 34, 46, 68), irr::video::SColor(0, 0, 0, 0));
 		if(dInfo.start_lp > 0) {
 			auto maxLP = dInfo.isTag ? std::max(dInfo.start_lp / 2, 1) : dInfo.start_lp;
 			int maxW0 = trackP0.getWidth();
@@ -1075,14 +1169,14 @@ void Game::DrawMisc() {
 			if(dInfo.lp[0] > 0) {
 				int w0 = (dInfo.lp[0] >= maxLP) ? maxW0 : (int)((long long)maxW0 * dInfo.lp[0] / maxLP);
 				if(w0 > 0) {
-					irr::video::SColor col0 = (dInfo.lp[0] > maxLP) ? irr::video::SColor(255, 48, 209, 88) : irr::video::SColor(255, 10, 132, 255);
+					irr::video::SColor col0 = (dInfo.lp[0] > maxLP) ? irr::video::SColor(255, 52, 211, 153) : kSelfCyan;
 					DrawHudPill(irr::core::recti(trackP0.UpperLeftCorner.X, trackP0.UpperLeftCorner.Y, trackP0.UpperLeftCorner.X + w0, trackP0.LowerRightCorner.Y), barRad, col0, irr::video::SColor(0, 0, 0, 0));
 				}
 			}
 			if(dInfo.lp[1] > 0) {
 				int w1 = (dInfo.lp[1] >= maxLP) ? maxW1 : (int)((long long)maxW1 * dInfo.lp[1] / maxLP);
 				if(w1 > 0) {
-					irr::video::SColor col1 = (dInfo.lp[1] > maxLP) ? irr::video::SColor(255, 255, 159, 10) : irr::video::SColor(255, 255, 69, 58);
+					irr::video::SColor col1 = (dInfo.lp[1] > maxLP) ? irr::video::SColor(255, 245, 196, 105) : kOppRose;
 					DrawHudPill(irr::core::recti(trackP1.LowerRightCorner.X - w1, trackP1.UpperLeftCorner.Y, trackP1.LowerRightCorner.X, trackP1.LowerRightCorner.Y), barRad, col1, irr::video::SColor(0, 0, 0, 0));
 				}
 			}
@@ -1116,10 +1210,10 @@ void Game::DrawMisc() {
 		int lpW0 = lpBigFont->getDimension(dInfo.strLP[0]).Width;
 		irr::core::recti lpRect0(rightEdge0 - lpW0, lpY1, rightEdge0, lpY2);
 		irr::core::recti lpRect1(leftEdge1, lpY1, (int)(810.0f * xScale), lpY2);
-		DrawShadowText(lpBigFont, dInfo.strLP[0], lpRect0, Resize(0, 0, 0, 0), 0xff38bdf8, 0x00000000, false, true, 0);
-		DrawShadowText(lpBigFont, dInfo.strLP[1], lpRect1, Resize(0, 0, 0, 0), 0xfff87171, 0x00000000, false, true, 0);
+		DrawShadowText(lpBigFont, dInfo.strLP[0], lpRect0, Resize(0, 0, 0, 0), kSelfCyan, 0x00000000, false, true, 0);
+		DrawShadowText(lpBigFont, dInfo.strLP[1], lpRect1, Resize(0, 0, 0, 0), kOppRose, 0x00000000, false, true, 0);
 
-		// Short timer bars next to aligned timer numbers (P0 shrinks left->right, P1 shrinks right->left)
+		// Unified timer bars + animated hourglass + timer numbers
 		if(showTimer) {
 			static int s_maxTimeSeen = 0;
 			static int s_lastTurnForTimer = -1;
@@ -1136,32 +1230,81 @@ void Game::DrawMisc() {
 				s_maxTimeSeen = curMax;
 			int timeDenom = std::max(s_maxTimeSeen, 1);
 
-			auto PickTimerColor = [&](int sec) -> irr::video::SColor {
-				if(sec <= 10) return irr::video::SColor(255, 248, 113, 113);
-				if(sec <= 30 || sec * 10 < timeDenom * 3) return irr::video::SColor(255, 245, 158, 11);
-				return irr::video::SColor(255, 100, 210, 255);
+			const bool p0Ticking = (dInfo.time_player == 0);
+			const bool p1Ticking = (dInfo.time_player == 1);
+			auto PickTimerColor = [&](int sec, bool ticking) -> irr::video::SColor {
+				if(!ticking)
+					return irr::video::SColor(255, 100, 116, 139); // 非读秒方锁定沉稳灰 #64748B
+				if(sec <= 59)
+					return kOppRose;                                // 危急期 (≤59s)：玫红 #F47284
+				if(sec <= 119)
+					return irr::video::SColor(255, 245, 196, 105); // 预警期 (60~119s)：暖琥珀金 #F5C469
+				return irr::video::SColor(255, 241, 245, 249);     // 充裕期 (≥120s)：与玩家名一致的柔白 #F1F5F9
 			};
+			const irr::video::SColor colT0 = PickTimerColor(t0, p0Ticking);
+			const irr::video::SColor colT1 = PickTimerColor(t1, p1Ticking);
 
-			irr::core::recti tTrack0 = Resize(514, 43, 568, 48);
-			irr::core::recti tTrack1 = Resize(752, 43, 806, 48);
+			// 1.5s smooth hourglass cycle (0..0.62 sand drains, 0.62..0.96 cubic ease-in-out 180-deg flip)
+			static const auto s_animStart = std::chrono::steady_clock::now();
+			const float elapsedSec = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_animStart).count();
+			const float cyclePhase = std::fmod(elapsedSec, 1.5f) / 1.5f;
+			float activeAngle = 0.0f;
+			float activeSandTop = 0.82f;
+			if(cyclePhase < 0.62f) {
+				activeAngle = 0.0f;
+				activeSandTop = 0.82f - 0.56f * (cyclePhase / 0.62f);
+			} else if(cyclePhase < 0.96f) {
+				float u = (cyclePhase - 0.62f) / 0.34f;
+				float ease = (u < 0.5f) ? (4.0f * u * u * u) : (1.0f - std::pow(-2.0f * u + 2.0f, 3.0f) * 0.5f);
+				activeAngle = ease * 3.14159265f;
+				activeSandTop = 0.26f;
+			} else {
+				activeAngle = 3.14159265f;
+				activeSandTop = 0.26f;
+			}
+
+			const int tmY1 = (int)(37.0f * yScale);
+			const int tmY2 = (int)(53.0f * yScale);
+			const float tmCy = (tmY1 + tmY2) * 0.5f;
+			const int barH = std::max(3, (int)(5.0f * yScale + 0.5f));
+			const int barTop = static_cast<int>(tmCy - barH * 0.5f + 0.5f);
+			const int barBot = barTop + barH;
+			const float hgSz = std::max(9.0f, 11.0f * std::min(xScale, yScale));
+			const float hgGap = std::max(3.0f, 4.0f * xScale);
+			const float barGap = std::max(4.0f, 6.0f * xScale);
+
+			int tmW0 = numFont->getDimension(dInfo.str_time_left[0]).Width;
+			int tmW1 = numFont->getDimension(dInfo.str_time_left[1]).Width;
+			irr::core::recti tmRect0(rightEdge0 - tmW0, tmY1, rightEdge0, tmY2);
+			irr::core::recti tmRect1(leftEdge1, tmY1, leftEdge1 + tmW1 + 4, tmY2);
+
+			const float hgCx0 = static_cast<float>(tmRect0.UpperLeftCorner.X) - hgGap - hgSz * 0.5f;
+			const float hgCx1 = static_cast<float>(leftEdge1 + tmW1) + hgGap + hgSz * 0.5f;
+			const int barLeft0 = static_cast<int>(514.0f * xScale);
+			const int barRight0 = std::max(barLeft0 + 8, std::min(static_cast<int>(568.0f * xScale), static_cast<int>(hgCx0 - hgSz * 0.5f - barGap)));
+			const int barRight1 = static_cast<int>(806.0f * xScale);
+			const int barLeft1 = std::min(barRight1 - 8, std::max(static_cast<int>(752.0f * xScale), static_cast<int>(hgCx1 + hgSz * 0.5f + barGap)));
+
+			irr::core::recti tTrack0(barLeft0, barTop, barRight0, barBot);
+			irr::core::recti tTrack1(barLeft1, barTop, barRight1, barBot);
 			DrawHudPill(tTrack0, timeBarRad, irr::video::SColor(255, 32, 42, 60), irr::video::SColor(0, 0, 0, 0));
 			DrawHudPill(tTrack1, timeBarRad, irr::video::SColor(255, 32, 42, 60), irr::video::SColor(0, 0, 0, 0));
 			if(t0 > 0) {
 				int tw0 = std::min(tTrack0.getWidth(), (int)((long long)tTrack0.getWidth() * t0 / timeDenom));
 				if(tw0 > 0)
-					DrawHudPill(irr::core::recti(tTrack0.LowerRightCorner.X - tw0, tTrack0.UpperLeftCorner.Y, tTrack0.LowerRightCorner.X, tTrack0.LowerRightCorner.Y), timeBarRad, PickTimerColor(t0), irr::video::SColor(0, 0, 0, 0));
+					DrawHudPill(irr::core::recti(tTrack0.LowerRightCorner.X - tw0, tTrack0.UpperLeftCorner.Y, tTrack0.LowerRightCorner.X, tTrack0.LowerRightCorner.Y), timeBarRad, colT0, irr::video::SColor(0, 0, 0, 0));
 			}
 			if(t1 > 0) {
 				int tw1 = std::min(tTrack1.getWidth(), (int)((long long)tTrack1.getWidth() * t1 / timeDenom));
 				if(tw1 > 0)
-					DrawHudPill(irr::core::recti(tTrack1.UpperLeftCorner.X, tTrack1.UpperLeftCorner.Y, tTrack1.UpperLeftCorner.X + tw1, tTrack1.LowerRightCorner.Y), timeBarRad, PickTimerColor(t1), irr::video::SColor(0, 0, 0, 0));
+					DrawHudPill(irr::core::recti(tTrack1.UpperLeftCorner.X, tTrack1.UpperLeftCorner.Y, tTrack1.UpperLeftCorner.X + tw1, tTrack1.LowerRightCorner.Y), timeBarRad, colT1, irr::video::SColor(0, 0, 0, 0));
 			}
 
-			int tmW0 = numFont->getDimension(dInfo.str_time_left[0]).Width;
-			irr::core::recti tmRect0(rightEdge0 - tmW0, (int)(37.0f * yScale), rightEdge0, (int)(53.0f * yScale));
-			irr::core::recti tmRect1(leftEdge1, (int)(37.0f * yScale), (int)(750.0f * xScale), (int)(53.0f * yScale));
-			DrawShadowText(numFont, dInfo.str_time_left[0], tmRect0, Resize(0, 0, 0, 0), FixHudColor(dInfo.time_color[0]), 0x00000000, false, true, 0);
-			DrawShadowText(numFont, dInfo.str_time_left[1], tmRect1, Resize(0, 0, 0, 0), FixHudColor(dInfo.time_color[1]), 0x00000000, false, true, 0);
+			DrawHourglassIcon(hgCx0, tmCy, hgSz, (p0Ticking && t0 > 0) ? activeAngle : 0.0f, (p0Ticking && t0 > 0) ? activeSandTop : 0.72f, colT0);
+			DrawHourglassIcon(hgCx1, tmCy, hgSz, (p1Ticking && t1 > 0) ? activeAngle : 0.0f, (p1Ticking && t1 > 0) ? activeSandTop : 0.72f, colT1);
+
+			DrawShadowText(numFont, dInfo.str_time_left[0], tmRect0, Resize(0, 0, 0, 0), colT0, 0x00000000, false, true, 0);
+			DrawShadowText(numFont, dInfo.str_time_left[1], tmRect1, Resize(0, 0, 0, 0), colT1, 0x00000000, false, true, 0);
 		}
 
 		// Turn Badge: "回合" header + large white turn number + colored directional arrow
@@ -1172,7 +1315,7 @@ void Game::DrawMisc() {
 			int ah = std::max(5, (int)(6.5f * yScale));
 			int aw = std::max(4, (int)(5.5f * xScale));
 			int th = std::max(2, (int)(2.2f * yScale));
-			irr::video::SColor arrowCol = isP0Turn ? irr::video::SColor(255, 56, 189, 248) : irr::video::SColor(255, 248, 113, 113);
+			irr::video::SColor arrowCol = isP0Turn ? kSelfCyan : kOppRose;
 			if(isP0Turn) {
 				int ax = (int)(631.0f * xScale);
 				for(int dy = -ah; dy <= ah; ++dy) {
@@ -3317,8 +3460,8 @@ void Game::DrawZoneSummary() {
 		if(revEmpty) {
 			irr::core::recti emptyRc(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y + 2,
 				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
-			if(miniFont)
-				miniFont->drawUstring(isViewer ? L"回放/观战中不启用本功能" : L"暂无已展示手卡",
+			if(guiFont)
+				guiFont->drawUstring(isViewer ? L"回放/观战中不启用本功能" : L"暂无已展示手卡",
 					emptyRc, irr::video::SColor(165, 148, 163, 184), true, true, &emptyRc);
 		} else {
 			int total = static_cast<int>(zone_revealed_cards.size());
@@ -3457,8 +3600,8 @@ void Game::DrawZoneSummary() {
 		if(location == LOCATION_GRAVE && dField.cant_check_grave && !isViewer) {
 			irr::core::recti msgRc(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y + 2,
 				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
-			if(miniFont)
-				miniFont->drawUstring(L"暂不可查看", msgRc, irr::video::SColor(165, 148, 163, 184), true, true, &msgRc);
+			if(guiFont)
+				guiFont->drawUstring(L"暂不可查看", msgRc, irr::video::SColor(165, 148, 163, 184), true, true, &msgRc);
 			ZoneDrawRoundedBorder(driver, m.panel, L.panelRad, panelBorder);
 			return;
 		}
@@ -3467,8 +3610,8 @@ void Game::DrawZoneSummary() {
 		if(total == 0) {
 			irr::core::recti emptyRc(m.panel.UpperLeftCorner.X + hPad, m.header.LowerRightCorner.Y + 2,
 				m.panel.LowerRightCorner.X - hPad, m.panel.LowerRightCorner.Y - 2);
-			if(miniFont)
-				miniFont->drawUstring(L"暂无", emptyRc, irr::video::SColor(165, 148, 163, 184), true, true, &emptyRc);
+			if(guiFont)
+				guiFont->drawUstring(L"暂无", emptyRc, irr::video::SColor(165, 148, 163, 184), true, true, &emptyRc);
 			ZoneDrawRoundedBorder(driver, m.panel, L.panelRad, panelBorder);
 			return;
 		}
@@ -4200,7 +4343,7 @@ void Game::DrawCardGrid() {
 				: ((okBtn && okBtn->getText() && okBtn->getText()[0]) ? okBtn->getText() : dataManager.GetSysString(1211));
 			if(hdrFont)
 				hdrFont->drawUstring(okTxt, L.okBtnRect, btnFg, true, true, &L.okBtnRect);
-		} else if(miniFont) {
+		} else if(guiFont) {
 			wchar_t hintBuf[128] = L"请点击选择目标卡片";
 			if(isInteractiveSelect && dInfo.curMsg == MSG_SELECT_CARD) {
 				int rem = std::max<int>(0, dField.select_min - static_cast<int>(dField.selected_cards.size()));
@@ -4221,7 +4364,7 @@ void Game::DrawCardGrid() {
 			} else if(isInteractiveSelect && dInfo.curMsg == MSG_SORT_CARD) {
 				myswprintf(hintBuf, L"请依次点击卡片确定顺序");
 			}
-			miniFont->drawUstring(hintBuf, L.footerRect, irr::video::SColor(200, 156, 174, 198), true, true, &L.footerRect);
+			guiFont->drawUstring(hintBuf, L.footerRect, irr::video::SColor(200, 156, 174, 198), true, true, &L.footerRect);
 		}
 
 		// 窗口外框
@@ -4232,10 +4375,10 @@ void Game::DrawCardGrid() {
 			const int origIdx = L.items[hoveredItemIdx].origIndex;
 			if(origIdx >= 0 && origIdx < static_cast<int>(cards.size()) && cards[origIdx]) {
 				std::wstring tipStr = dField.BuildCardInfoInListText(cards[origIdx]);
-				if(!tipStr.empty() && miniFont) {
+				if(!tipStr.empty() && guiFont) {
 					const irr::s32 maxTipW = std::max<irr::s32>(220, static_cast<irr::s32>(320.0f * uiScale + 0.5f));
-					std::wstring wrapped = SetStaticText(nullptr, static_cast<irr::u32>(maxTipW), miniFont, tipStr.c_str());
-					auto dim = miniFont->getDimension(wrapped.c_str());
+					std::wstring wrapped = SetStaticText(nullptr, static_cast<irr::u32>(maxTipW), guiFont, tipStr.c_str());
+					auto dim = guiFont->getDimension(wrapped.c_str());
 					const irr::s32 tPadX = std::max<irr::s32>(8, static_cast<irr::s32>(10.0f * uiScale + 0.5f));
 					const irr::s32 tPadY = std::max<irr::s32>(6, static_cast<irr::s32>(7.0f * uiScale + 0.5f));
 					const irr::s32 tw = static_cast<irr::s32>(dim.Width) + tPadX * 2;
@@ -4252,7 +4395,7 @@ void Game::DrawCardGrid() {
 					irr::core::recti tipTxtRc(tx + tPadX, ty + tPadY, tx + tw - tPadX, ty + th - tPadY);
 					ZoneDrawRoundedFill(driver, tipRc, 6, irr::video::SColor(246, 12, 18, 30));
 					ZoneDrawRoundedBorder(driver, tipRc, 6, irr::video::SColor(215, 148, 163, 184));
-					miniFont->drawUstring(wrapped, tipTxtRc, irr::video::SColor(255, 241, 245, 249), false, false, &tipTxtRc);
+					guiFont->drawUstring(wrapped, tipTxtRc, irr::video::SColor(255, 241, 245, 249), false, false, &tipTxtRc);
 				}
 			}
 		}

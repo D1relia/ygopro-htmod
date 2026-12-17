@@ -2627,10 +2627,8 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 	float sy = std::max(1u, window_size.Height) / 1440.0f;
 	bool docked = duel_cardinfo_docked && wDuelCardInfo;
 	auto* nameFont = titleFont ? titleFont : guiFont;
-	auto* drawerBtnFont = zoneMiniFont ? zoneMiniFont : guiFont;
 	irr::s32 nameFontH = static_cast<irr::s32>(nameFont->getDimension(L"A").Height);
 	irr::s32 fontH = static_cast<irr::s32>(guiFont->getDimension(L"A").Height);
-	irr::s32 drawerBtnFontH = static_cast<irr::s32>(drawerBtnFont->getDimension(L"A").Height);
 	irr::s32 lineH = docked ? std::max<irr::s32>(18, fontH) : std::max<irr::s32>(23, fontH + 6);
 	irr::s32 infoW = docked ? wDuelCardInfo->getRelativePosition().getWidth() : wInfos->getRelativePosition().getWidth();
 	irr::s32 padX = docked ? std::max<irr::s32>(8, static_cast<irr::s32>(14 * sx + 0.5f))
@@ -2761,7 +2759,7 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 			pinTop = std::max<irr::s32>(pinRowTop, y2 - 2 - pinH);
 		cardinfo_pin_rel_rect = irr::core::recti(rightX - pinW, pinTop, rightX, pinTop + pinH);
 		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
-		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(42, drawerBtnFontH * 2 + 16) : 0;
+		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
 		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y2, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y2 + offset));
 		if(btnSetcodeDrawer) {
 			btnSetcodeDrawer->setVisible(show_drawer_btn);
@@ -2788,7 +2786,7 @@ void Game::ShowCardInfo(int code, bool resize, bool force) {
 			pinTop = std::max<irr::s32>(infoTop, y1 - 2 - pinH);
 		cardinfo_pin_rel_rect = irr::core::recti(rightX - pinW, pinTop, rightX, pinTop + pinH);
 		bool show_drawer_btn = btnSetcodeDrawer && dInfo.isStarted && !is_building && offset > 0;
-		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(42, drawerBtnFontH * 2 + 16) : 0;
+		irr::s32 drawerBtnW = show_drawer_btn ? std::max<irr::s32>(46, fontH * 2 + 20) : 0;
 		stSetName->setRelativePosition(irr::core::rect<irr::s32>(padX, y1, show_drawer_btn ? (rightX - drawerBtnW - 4) : rightX, y1 + offset));
 		if(btnSetcodeDrawer) {
 			btnSetcodeDrawer->setVisible(show_drawer_btn);
@@ -3682,7 +3680,7 @@ void Game::OnResize() {
 	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, regPath, miniFontSize))
 		zoneMiniFont = f;
 	if(btnSetcodeDrawer)
-		btnSetcodeDrawer->setOverrideFont(zoneMiniFont ? zoneMiniFont : guiFont);
+		btnSetcodeDrawer->setOverrideFont(nullptr);
 	LayoutMiniControlBar();
 	if(oldZoneMini && oldZoneMini != zoneMiniFont)
 		oldZoneMini->drop();
@@ -4808,7 +4806,7 @@ void Game::LayoutLeaveGameButton() {
 		irr::s32 w2 = (ctrlW - padX * 2 - g2) / 2;
 		irr::core::recti topLeft(ctrlL + padX, ctrlT + padY, ctrlL + padX + w2, ctrlT + padY + rowH);
 		btnLeaveGame->setRelativePosition(topLeft);
-		btnLeaveGame->setOverrideFont(zoneMiniFont ? zoneMiniFont : guiFont);
+		btnLeaveGame->setOverrideFont(guiFont);
 		leave_btn_deck_mode = false;
 	}
 }
@@ -4841,7 +4839,7 @@ void Game::LayoutMiniControlBar() {
 		if(!btn)
 			return;
 		btn->setRelativePosition(rc);
-		btn->setOverrideFont(fontOverride ? fontOverride : (zoneMiniFont ? zoneMiniFont : guiFont));
+		btn->setOverrideFont(fontOverride ? fontOverride : guiFont);
 		if(text)
 			btn->setText(text);
 	};
