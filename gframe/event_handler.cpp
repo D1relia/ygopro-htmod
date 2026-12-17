@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdlib>
+#include <cwchar>
 #include "client_card.h"
 #include "client_field.h"
 #include "network.h"
@@ -529,8 +530,11 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 						current_mset_param = (i << 16) + 3;
 						if(mainGame->gameConf.ask_mset) {
 							wchar_t wbuf[256];
-							myswprintf(wbuf, dataManager.GetSysString(1368), dataManager.GetName(clicked_card->code));
-							mainGame->stQMessage->setText(wbuf);
+							const wchar_t* fmt = dataManager.GetSysString(1368);
+							if(!fmt || !std::wcschr(fmt, L'%'))
+								fmt = L"是否确定盖放「%ls」？";
+							myswprintf(wbuf, fmt, dataManager.GetName(menu_card->code));
+							mainGame->SetStaticText(mainGame->stQMessage, 310, mainGame->guiFont, wbuf);
 							mainGame->PopupElement(mainGame->wQuery);
 						} else {
 							DuelClient::SetResponseI(current_mset_param);

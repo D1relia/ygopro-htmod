@@ -131,7 +131,7 @@ struct Config {
 	int search_regex{ 0 };
 	int chkEnablePScale{ 1 };
 	int skin_index { -1 };
-	int ask_mset{ 0 };
+	int ask_mset{ 1 };
 	// custom mod: resolution & camera
 	int resolution_preset{ 0 };
 	bool modern_ui{ true };
