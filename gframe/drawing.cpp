@@ -1044,7 +1044,7 @@ void Game::DrawMisc() {
 				DrawHudPill(inner, std::max(1, rad - 1), irr::video::SColor(0, 0, 0, 0), irr::video::SColor(95, activeCol.getRed(), activeCol.getGreen(), activeCol.getBlue()));
 			}
 		};
-		auto DrawHourglassIcon = [&](float cx, float cy, float sz, float angleRad, float sandFillTop, irr::video::SColor col) {
+		auto DrawHourglassIcon = [&](float cx, float cy, float sz, float angleRad, irr::video::SColor col) {
 			static const irr::video::SMaterial hgMat = []() {
 				irr::video::SMaterial m;
 				m.Lighting = false;
@@ -1056,20 +1056,23 @@ void Game::DrawMisc() {
 			}();
 			std::vector<irr::video::S3DVertex> verts;
 			std::vector<irr::u16> inds;
-			verts.reserve(64);
-			inds.reserve(96);
+			verts.reserve(32);
+			inds.reserve(32);
+			// Snap center & half-size to pixel grid so resting upright state is 100% left-right symmetric
+			const float scx = std::floor(cx) + 0.5f;
+			const float scy = std::floor(cy) + 0.5f;
+			const float half = std::max(4.0f, std::floor(sz * 0.5f));
+			const float stroke = std::max(1.2f, std::floor(sz * 0.10f + 0.5f));
 			const float c = std::cos(angleRad);
 			const float s = std::sin(angleRad);
-			const float half = sz * 0.5f;
-			const float stroke = std::max(1.1f, sz * 0.095f);
 			auto xform = [&](float lx, float ly, float& ox, float& oy) {
 				float sx = lx * half;
 				float sy = ly * half;
-				ox = cx + sx * c - sy * s;
-				oy = cy + sx * s + sy * c;
+				ox = scx + sx * c - sy * s;
+				oy = scy + sx * s + sy * c;
 			};
 			auto pushTri = [&](float x0, float y0, float x1, float y1, float x2, float y2, irr::video::SColor vc) {
-				// Irrlicht 2D mode keeps OpenGL backface culling on; enforce clockwise winding in screen space (+X right, +Y down)
+				// Enforce clockwise winding in screen space (+X right, +Y down) for Irrlicht 2D OpenGL
 				if((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0.0f) {
 					std::swap(x1, x2);
 					std::swap(y1, y2);
@@ -1096,41 +1099,11 @@ void Game::DrawMisc() {
 				pushTri(x0 + nx, y0 + ny, x0 - nx, y0 - ny, x1 - nx, y1 - ny, vc);
 				pushTri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, vc);
 			};
-			// Top & bottom caps
-			pushSeg(-0.72f, -0.92f, 0.72f, -0.92f, stroke * 1.05f, col);
-			pushSeg(-0.72f, 0.92f, 0.72f, 0.92f, stroke * 1.05f, col);
-			// Glass walls (symmetric upper & lower V)
-			pushSeg(-0.56f, -0.90f, -0.56f, -0.42f, stroke, col);
-			pushSeg(0.56f, -0.90f, 0.56f, -0.42f, stroke, col);
-			pushSeg(-0.56f, -0.42f, 0.0f, 0.0f, stroke, col);
-			pushSeg(0.56f, -0.42f, 0.0f, 0.0f, stroke, col);
-			pushSeg(0.0f, 0.0f, -0.56f, 0.42f, stroke, col);
-			pushSeg(0.0f, 0.0f, 0.56f, 0.42f, stroke, col);
-			pushSeg(-0.56f, 0.42f, -0.56f, 0.90f, stroke, col);
-			pushSeg(0.56f, 0.42f, 0.56f, 0.90f, stroke, col);
-			// Upper & lower sand triangles (smooth drain -> seamless 180-deg flip)
-			const float topFrac = std::max(0.22f, std::min(0.85f, sandFillTop));
-			const float botFrac = std::max(0.22f, std::min(0.85f, 1.07f - topFrac));
-			irr::video::SColor sandTopCol(static_cast<irr::u32>(col.getAlpha() * 0.78f), col.getRed(), col.getGreen(), col.getBlue());
-			irr::video::SColor sandBotCol(static_cast<irr::u32>(col.getAlpha() * 0.48f), col.getRed(), col.getGreen(), col.getBlue());
-			{
-				float x0, y0, x1, y1, x2, y2;
-				float yTop = -0.16f - 0.46f * topFrac;
-				float wTop = 0.36f * topFrac;
-				xform(-wTop, yTop, x0, y0);
-				xform(wTop, yTop, x1, y1);
-				xform(0.0f, -0.16f, x2, y2);
-				pushTri(x0, y0, x1, y1, x2, y2, sandTopCol);
-			}
-			{
-				float x0, y0, x1, y1, x2, y2;
-				float yPeak = 0.76f - 0.46f * botFrac;
-				float wBot = 0.36f * botFrac;
-				xform(0.0f, yPeak, x0, y0);
-				xform(-wBot, 0.76f, x1, y1);
-				xform(wBot, 0.76f, x2, y2);
-				pushTri(x0, y0, x1, y1, x2, y2, sandBotCol);
-			}
+			// Minimalist 4-stroke symmetric hourglass: top/bottom caps + flush crossing X-diagonals
+			pushSeg(-0.68f, -0.88f, 0.68f, -0.88f, stroke, col);
+			pushSeg(-0.68f, 0.88f, 0.68f, 0.88f, stroke, col);
+			pushSeg(-0.54f, -0.86f, 0.54f, 0.86f, stroke, col);
+			pushSeg(0.54f, -0.86f, -0.54f, 0.86f, stroke, col);
 			driver->setMaterial(hgMat);
 			driver->draw2DVertexPrimitiveList(
 				verts.data(), static_cast<irr::u32>(verts.size()),
@@ -1240,23 +1213,17 @@ void Game::DrawMisc() {
 			const irr::video::SColor colT0 = PickTimerColor(t0, p0Ticking);
 			const irr::video::SColor colT1 = PickTimerColor(t1, p1Ticking);
 
-			// 2.4s smooth hourglass cycle (0..0.62 sand drains, 0.62..0.90 cubic ease-in-out 180-deg flip)
+			// 2.4s smooth hourglass cycle (0..0.62 upright pause, 0.62..0.90 cubic ease-in-out 180-deg flip)
 			static const auto s_animStart = std::chrono::steady_clock::now();
 			const float elapsedSec = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_animStart).count();
 			const float cyclePhase = std::fmod(elapsedSec, 2.4f) / 2.4f;
 			float activeAngle = 0.0f;
-			float activeSandTop = 0.82f;
-			if(cyclePhase < 0.62f) {
-				activeAngle = 0.0f;
-				activeSandTop = 0.82f - 0.56f * (cyclePhase / 0.62f);
-			} else if(cyclePhase < 0.90f) {
+			if(cyclePhase >= 0.62f && cyclePhase < 0.90f) {
 				float u = (cyclePhase - 0.62f) / 0.28f;
 				float ease = (u < 0.5f) ? (4.0f * u * u * u) : (1.0f - std::pow(-2.0f * u + 2.0f, 3.0f) * 0.5f);
 				activeAngle = ease * 3.14159265f;
-				activeSandTop = 0.26f;
-			} else {
+			} else if(cyclePhase >= 0.90f) {
 				activeAngle = 3.14159265f;
-				activeSandTop = 0.26f;
 			}
 
 			auto* tmFont = textFont ? textFont : numFont;
@@ -1271,13 +1238,15 @@ void Game::DrawMisc() {
 			const float hgGap = std::max(3.5f, 4.5f * xScale);
 			const float barGap = std::max(5.0f, 6.5f * xScale);
 
+			// Lock hourglass & timer bar positions using fixed 3-digit slot width so digits never shift them
+			const int tmSlotW = std::max(1, static_cast<int>(tmFont->getDimension(L"888").Width));
 			int tmW0 = tmFont->getDimension(dInfo.str_time_left[0]).Width;
 			int tmW1 = tmFont->getDimension(dInfo.str_time_left[1]).Width;
 			irr::core::recti tmRect0(rightEdge0 - tmW0, tmY1, rightEdge0, tmY2);
 			irr::core::recti tmRect1(leftEdge1, tmY1, leftEdge1 + tmW1 + 4, tmY2);
 
-			const float hgCx0 = static_cast<float>(tmRect0.UpperLeftCorner.X) - hgGap - hgSz * 0.5f;
-			const float hgCx1 = static_cast<float>(leftEdge1 + tmW1) + hgGap + hgSz * 0.5f;
+			const float hgCx0 = static_cast<float>(rightEdge0 - tmSlotW) - hgGap - hgSz * 0.5f;
+			const float hgCx1 = static_cast<float>(leftEdge1 + tmSlotW) + hgGap + hgSz * 0.5f;
 			const int barLeft0 = static_cast<int>(514.0f * xScale);
 			const int barRight0 = std::max(barLeft0 + 8, std::min(static_cast<int>(568.0f * xScale), static_cast<int>(hgCx0 - hgSz * 0.5f - barGap)));
 			const int barRight1 = static_cast<int>(806.0f * xScale);
@@ -1298,8 +1267,8 @@ void Game::DrawMisc() {
 					DrawHudPill(irr::core::recti(tTrack1.UpperLeftCorner.X, tTrack1.UpperLeftCorner.Y, tTrack1.UpperLeftCorner.X + tw1, tTrack1.LowerRightCorner.Y), timeBarRad, colT1, irr::video::SColor(0, 0, 0, 0));
 			}
 
-			DrawHourglassIcon(hgCx0, tmCy, hgSz, (p0Ticking && t0 > 0) ? activeAngle : 0.0f, (p0Ticking && t0 > 0) ? activeSandTop : 0.72f, colT0);
-			DrawHourglassIcon(hgCx1, tmCy, hgSz, (p1Ticking && t1 > 0) ? activeAngle : 0.0f, (p1Ticking && t1 > 0) ? activeSandTop : 0.72f, colT1);
+			DrawHourglassIcon(hgCx0, tmCy, hgSz, (p0Ticking && t0 > 0) ? activeAngle : 0.0f, colT0);
+			DrawHourglassIcon(hgCx1, tmCy, hgSz, (p1Ticking && t1 > 0) ? activeAngle : 0.0f, colT1);
 
 			DrawShadowText(tmFont, dInfo.str_time_left[0], tmRect0, Resize(0, 0, 0, 0), colT0, 0x00000000, false, true, 0);
 			DrawShadowText(tmFont, dInfo.str_time_left[1], tmRect1, Resize(0, 0, 0, 0), colT1, 0x00000000, false, true, 0);
