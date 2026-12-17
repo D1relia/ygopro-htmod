@@ -109,10 +109,83 @@ void Game::Draw2DImageQuad(irr::video::IVideoDriver* driver, irr::video::ITextur
 	material.Lighting = false;
 	material.ZWriteEnable = irr::video::EZW_OFF;
 	material.TextureLayer[0].Texture = texture;
+	material.TextureLayer[0].BilinearFilter = true;
+	material.TextureLayer[0].TrilinearFilter = true;
+	material.TextureLayer[0].TextureWrapU = irr::video::ETC_CLAMP_TO_EDGE;
+	material.TextureLayer[0].TextureWrapV = irr::video::ETC_CLAMP_TO_EDGE;
 	material.MaterialType = useAlphaChannel ?
 		irr::video::EMT_TRANSPARENT_ALPHA_CHANNEL : irr::video::EMT_SOLID;
 	driver->setMaterial(material);
 	driver->drawIndexedTriangleList(&vertices[0], 4, &indices[0], 2);
+
+	driver->setTransform(irr::video::ETS_PROJECTION, oldProjMat);
+	driver->setTransform(irr::video::ETS_VIEW, oldViewMat);
+	driver->setTransform(irr::video::ETS_WORLD, oldWorldMat);
+}
+
+void Game::Draw2DImageFiltered(irr::video::IVideoDriver* driver, irr::video::ITexture* texture,
+							   const irr::core::recti& destRect, const irr::core::recti* clipRect,
+							   bool useAlphaChannel, irr::video::SColor color) {
+	if(!driver || !texture)
+		return;
+	const irr::s32 dstW = destRect.getWidth();
+	const irr::s32 dstH = destRect.getHeight();
+	if(dstW <= 0 || dstH <= 0)
+		return;
+
+	irr::core::recti clipped = destRect;
+	if(clipRect)
+		clipped.clipAgainst(*clipRect);
+	if(!clipped.isValid() || clipped.getWidth() <= 0 || clipped.getHeight() <= 0)
+		return;
+
+	const auto screenSz = driver->getCurrentRenderTargetSize();
+	if(screenSz.Width == 0 || screenSz.Height == 0)
+		return;
+
+	const irr::f32 invDstW = 1.0f / static_cast<irr::f32>(dstW);
+	const irr::f32 invDstH = 1.0f / static_cast<irr::f32>(dstH);
+	const irr::f32 u0 = static_cast<irr::f32>(clipped.UpperLeftCorner.X - destRect.UpperLeftCorner.X) * invDstW;
+	const irr::f32 v0 = static_cast<irr::f32>(clipped.UpperLeftCorner.Y - destRect.UpperLeftCorner.Y) * invDstH;
+	const irr::f32 u1 = static_cast<irr::f32>(clipped.LowerRightCorner.X - destRect.UpperLeftCorner.X) * invDstW;
+	const irr::f32 v1 = static_cast<irr::f32>(clipped.LowerRightCorner.Y - destRect.UpperLeftCorner.Y) * invDstH;
+
+	const irr::f32 sw = static_cast<irr::f32>(screenSz.Width);
+	const irr::f32 sh = static_cast<irr::f32>(screenSz.Height);
+	const irr::f32 x0 = (static_cast<irr::f32>(clipped.UpperLeftCorner.X) / sw - 0.5f) * 2.0f;
+	const irr::f32 x1 = (static_cast<irr::f32>(clipped.LowerRightCorner.X) / sw - 0.5f) * 2.0f;
+	const irr::f32 y0 = (static_cast<irr::f32>(clipped.UpperLeftCorner.Y) / sh - 0.5f) * -2.0f;
+	const irr::f32 y1 = (static_cast<irr::f32>(clipped.LowerRightCorner.Y) / sh - 0.5f) * -2.0f;
+
+	irr::video::S3DVertex vertices[4];
+	static const irr::u16 indices[6] = { 0, 1, 2, 3, 2, 1 };
+	vertices[0] = irr::video::S3DVertex(x0, y0, 0.0f, 0, 0, 1, color, u0, v0);
+	vertices[1] = irr::video::S3DVertex(x1, y0, 0.0f, 0, 0, 1, color, u1, v0);
+	vertices[2] = irr::video::S3DVertex(x0, y1, 0.0f, 0, 0, 1, color, u0, v1);
+	vertices[3] = irr::video::S3DVertex(x1, y1, 0.0f, 0, 0, 1, color, u1, v1);
+
+	const irr::core::matrix4 oldProjMat = driver->getTransform(irr::video::ETS_PROJECTION);
+	const irr::core::matrix4 oldViewMat = driver->getTransform(irr::video::ETS_VIEW);
+	const irr::core::matrix4 oldWorldMat = driver->getTransform(irr::video::ETS_WORLD);
+	driver->setTransform(irr::video::ETS_PROJECTION, irr::core::matrix4());
+	driver->setTransform(irr::video::ETS_VIEW, irr::core::matrix4());
+	driver->setTransform(irr::video::ETS_WORLD, irr::core::matrix4());
+
+	irr::video::SMaterial material;
+	material.Lighting = false;
+	material.ZBuffer = irr::video::ECFN_DISABLED;
+	material.ZWriteEnable = irr::video::EZW_OFF;
+	material.BackfaceCulling = false;
+	material.TextureLayer[0].Texture = texture;
+	material.TextureLayer[0].BilinearFilter = true;
+	material.TextureLayer[0].TrilinearFilter = true;
+	material.TextureLayer[0].AnisotropicFilter = 8;
+	material.TextureLayer[0].TextureWrapU = irr::video::ETC_CLAMP_TO_EDGE;
+	material.TextureLayer[0].TextureWrapV = irr::video::ETC_CLAMP_TO_EDGE;
+	material.MaterialType = useAlphaChannel ?
+		irr::video::EMT_TRANSPARENT_ALPHA_CHANNEL : irr::video::EMT_SOLID;
+	driver->setMaterial(material);
+	driver->drawIndexedTriangleList(vertices, 4, indices, 2);
 
 	driver->setTransform(irr::video::ETS_PROJECTION, oldProjMat);
 	driver->setTransform(irr::video::ETS_VIEW, oldViewMat);
@@ -2265,7 +2338,6 @@ void Game::DrawThumb(const CardDataC* cp, irr::core::vector2di pos, float mul, c
 	irr::video::ITexture* img = imageManager.GetTextureThumb(code);
 	if(img == nullptr)
 		return; //nullptr->getSize() will cause a crash
-	irr::core::dimension2d<irr::u32> size = img->getOriginalSize();
 	int cw     = (int)(CARD_THUMB_WIDTH * mul);
 	int ch     = (int)(CARD_THUMB_HEIGHT * mul);
 	int lim_sz = (int)(20 * mul);
@@ -2273,7 +2345,7 @@ void Game::DrawThumb(const CardDataC* cp, irr::core::vector2di pos, float mul, c
 	irr::core::recti limitloc(pos.X, pos.Y, pos.X + lim_sz, pos.Y + lim_sz);
 	irr::core::recti otloc(pos.X + (int)(7 * mul), pos.Y + (int)(50 * mul),
 	                       pos.X + (int)(37 * mul), pos.Y + (int)(65 * mul));
-	driver->draw2DImage(img, dragloc, irr::core::rect<irr::s32>(0, 0, size.Width, size.Height), 0, 0, true);
+	Draw2DImageFiltered(driver, img, dragloc, nullptr, true);
 	auto current_limitloc = limitloc;
 	auto credit_max_display = CARD_THUMB_WIDTH / 20;
 	auto next_limitloc = [&]() {
@@ -3111,8 +3183,7 @@ void Game::DrawSetcodeDrawer() {
 			rowRect.UpperLeftCorner.X + pad + thumbW, rowRect.UpperLeftCorner.Y + (rowRect.getHeight() + thumbH) / 2);
 		irr::video::ITexture* tex = imageManager.GetTextureThumb(code);
 		if(tex) {
-			auto sz = tex->getOriginalSize();
-			driver->draw2DImage(tex, thumbRect, irr::core::recti(0, 0, sz.Width, sz.Height), &listRect, 0, true);
+			Draw2DImageFiltered(driver, tex, thumbRect, &listRect, true);
 		}
 
 		// 右侧文字信息
@@ -3394,10 +3465,7 @@ void Game::DrawZoneSummary() {
 	auto drawTexFit = [&](irr::video::ITexture* tex, const irr::core::recti& dst) {
 		if(!tex)
 			return;
-		auto sz = tex->getOriginalSize();
-		driver->draw2DImage(tex, dst,
-			irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
-			nullptr, 0, true);
+		Draw2DImageFiltered(driver, tex, dst, nullptr, true);
 	};
 
 	auto drawCardTile = [&](irr::video::ITexture* tex, const irr::core::recti& baseRc, bool hovered,
@@ -3545,7 +3613,7 @@ void Game::DrawZoneSummary() {
 				const auto& item = zone_revealed_cards[total - 1 - i];
 				bool isCurTurn = (dInfo.turn > 0 && item.turn == dInfo.turn);
 				irr::core::recti baseRc = m.GetSlotRect(i);
-				drawCardTile(imageManager.GetTextureThumb(item.code), baseRc, hov, false, nullptr,
+				drawCardTile(imageManager.GetTexture(item.code, true), baseRc, hov, false, nullptr,
 					irr::video::SColor(0, 0, 0, 0), irr::video::SColor(0, 0, 0, 0));
 				irr::core::recti rc = baseRc;
 				if(hov) {
@@ -3583,7 +3651,7 @@ void Game::DrawZoneSummary() {
 			if(hasOverflow) {
 				const auto& under = zone_revealed_cards[total - 1 - shown];
 				bool ovHover = (hoveredIdx == maxSlots - 1) || zone_reveal_drawer_open;
-				drawOverflowTile(imageManager.GetTextureThumb(under.code), m.GetSlotRect(maxSlots - 1), total - shown, ovHover, true);
+				drawOverflowTile(imageManager.GetTexture(under.code, true), m.GetSlotRect(maxSlots - 1), total - shown, ovHover, true);
 			}
 			if(hoveredIdx >= 0 && hoveredIdx < shown)
 				drawRevAt(hoveredIdx, true);
@@ -3677,9 +3745,9 @@ void Game::DrawZoneSummary() {
 			bool isFd = card && (card->position & POS_FACEDOWN) != 0;
 			bool hidden = !card || card->code == 0 || (isFd && isOpp && !dInfo.isReplay);
 			if(hidden)
-				return imageManager.tButtonFacedown[coverIdx];
+				return imageManager.tCover[coverIdx] ? imageManager.tCover[coverIdx] : imageManager.tButtonFacedown[coverIdx];
 			dimFd = isFd;
-			return imageManager.GetTextureThumb(card->code);
+			return imageManager.GetTexture(card->code, true);
 		};
 
 		int hoveredIdx = (zone_hover_panel == panelIdx && zone_hover_part == 1) ? zone_hover_slot : -1;
@@ -3866,11 +3934,8 @@ void Game::DrawZoneRevealDrawer() {
 
 		irr::core::recti thumbRc(rowRc.UpperLeftCorner.X + rowPad, rowY + rowPad,
 			rowRc.UpperLeftCorner.X + rowPad + thumbW, rowY + rowPad + thumbH);
-		if(auto* tex = imageManager.GetTextureThumb(item.code)) {
-			auto sz = tex->getOriginalSize();
-			driver->draw2DImage(tex, thumbRc,
-				irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
-				&drListRc, 0, true);
+		if(auto* tex = imageManager.GetTexture(item.code, true)) {
+			Draw2DImageFiltered(driver, tex, thumbRc, &drListRc, true);
 		} else {
 			driver->draw2DRectangle(irr::video::SColor(220, 26, 38, 58), thumbRc, &drListRc);
 		}
@@ -4260,23 +4325,21 @@ void Game::DrawCardGrid() {
 			ZoneDrawRoundedBorder(driver, labelRc, 3, lblBd, &L.viewRect);
 			drawClippedText(tagFont, locBuf, labelRc, lblFg, true, true);
 
-			// 2) 卡图渲染
+			// 2) 卡图渲染（决斗中复用高清 fit 贴图 + GPU 三线性过滤）
 			irr::video::ITexture* tex = nullptr;
 			if(pcard->code) {
-				tex = imageManager.GetTextureButton(pcard->code, false);
-				if(!tex) tex = imageManager.tUnknown;
+				tex = imageManager.GetTexture(pcard->code, true);
+				if(!tex) tex = imageManager.tUnknownFit ? imageManager.tUnknownFit : imageManager.tUnknown;
 			} else if(isCont && pcard->chain_code) {
-				tex = imageManager.GetTextureButton(pcard->chain_code, false);
-				if(!tex) tex = imageManager.tUnknown;
+				tex = imageManager.GetTexture(pcard->chain_code, true);
+				if(!tex) tex = imageManager.tUnknownFit ? imageManager.tUnknownFit : imageManager.tUnknown;
 			} else {
-				tex = imageManager.tButtonFacedown[pcard->controler ? 1 : 0];
+				const int coverIdx = pcard->controler ? 1 : 0;
+				tex = imageManager.tCover[coverIdx] ? imageManager.tCover[coverIdx] : imageManager.tButtonFacedown[coverIdx];
 			}
 
 			if(tex) {
-				auto sz = tex->getOriginalSize();
-				driver->draw2DImage(tex, cardRc,
-					irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
-					&L.viewRect, 0, true);
+				Draw2DImageFiltered(driver, tex, cardRc, &L.viewRect, true);
 			} else {
 				irr::core::recti fillRc = cardRc;
 				fillRc.clipAgainst(L.viewRect);
@@ -4540,10 +4603,7 @@ void Game::DrawHandSelect() {
 		const irr::core::recti& rc = L.tileRect[i];
 		irr::video::ITexture* tex = imageManager.tHand[i];
 		if(tex) {
-			const auto sz = tex->getOriginalSize();
-			driver->draw2DImage(tex, rc,
-				irr::core::recti(0, 0, static_cast<irr::s32>(sz.Width), static_cast<irr::s32>(sz.Height)),
-				nullptr, nullptr, true);
+			Draw2DImageFiltered(driver, tex, rc, nullptr, true);
 		} else {
 			driver->draw2DRectangle(irr::video::SColor(235, 16, 25, 43), rc);
 		}

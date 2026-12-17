@@ -470,6 +470,8 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	void RefreshServerList();
 	void Draw2DImageQuad(irr::video::IVideoDriver* driver, irr::video::ITexture* texture, const irr::core::recti& sourceRect,
 						 const irr::core::vector2di corner[4], bool useAlphaChannel = true, irr::video::SColor color = 0xffffffff);
+	void Draw2DImageFiltered(irr::video::IVideoDriver* driver, irr::video::ITexture* texture, const irr::core::recti& destRect,
+							 const irr::core::recti* clipRect = nullptr, bool useAlphaChannel = true, irr::video::SColor color = 0xffffffff);
 	void DrawSelectionLine(irr::video::S3DVertex* vec, bool stipple, irr::video::SColor color);
 	void DrawSelectionLine(irr::gui::IGUIElement* element, int width, irr::video::SColor color);
 	void DrawBackGround();

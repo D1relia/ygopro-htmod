@@ -108,8 +108,8 @@ bool ImageUtility::imageScaleSTB(irr::video::IImage* src, irr::video::IImage* de
 						  destPtr, (int)destDim.Width, (int)destDim.Height, destStride,
 						  layout, STBIR_TYPE_UINT8);
 		stbir_set_edgemodes(&cache.resize, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP);
-		// Use box filters to reduce aliasing when downscaling.
-		stbir_set_filters(&cache.resize, STBIR_FILTER_BOX, STBIR_FILTER_BOX);
+		// Use Mitchell-Netravali filter for sharper downscaling without excessive ringing.
+		stbir_set_filters(&cache.resize, STBIR_FILTER_MITCHELL, STBIR_FILTER_MITCHELL);
 		cache.samplers_built = (stbir_build_samplers(&cache.resize) != 0);
 		if(!cache.samplers_built) {
 			return false;

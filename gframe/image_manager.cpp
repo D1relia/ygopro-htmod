@@ -2,6 +2,7 @@
 #include "image_utility.h"
 #include "game.h"
 #include "file_system.h"
+#include <algorithm>
 #include <thread>
 
 namespace ygo {
@@ -162,9 +163,9 @@ void ImageManager::ClearTexture() {
 void ImageManager::ResizeTexture() {
 	irr::s32 imgWidth = CARD_IMG_WIDTH * mainGame->xScale;
 	irr::s32 imgHeight = CARD_IMG_HEIGHT * mainGame->yScale;
-	irr::s32 imgWidthThumb = CARD_THUMB_WIDTH * mainGame->xScale;
-	irr::s32 imgHeightThumb = CARD_THUMB_HEIGHT * mainGame->yScale;
 	float mul = (mainGame->xScale > mainGame->yScale) ? mainGame->yScale : mainGame->xScale;
+	irr::s32 imgWidthThumb = std::max<irr::s32>(1, static_cast<irr::s32>(CARD_THUMB_WIDTH * mul));
+	irr::s32 imgHeightThumb = std::max<irr::s32>(1, static_cast<irr::s32>(CARD_THUMB_HEIGHT * mul));
 	irr::s32 imgWidthFit = CARD_IMG_WIDTH * mul;
 	irr::s32 imgHeightFit = CARD_IMG_HEIGHT * mul;
 	irr::s32 bgWidth = GAME_WINDOW_WIDTH * mainGame->xScale;
@@ -290,7 +291,7 @@ irr::video::ITexture* ImageManager::GetTextureFromFile(const char* file, irr::s3
 	}
 	char name[256];
 	mysnprintf(name, "%s/%d_%d", file, width, height);
-	bool enableMipMap = file && (strstr(file, "cover") != nullptr || strstr(file, "field") != nullptr);
+	bool enableMipMap = file && (strstr(file, "cover") != nullptr || strstr(file, "field") != nullptr || strstr(file, "unknown") != nullptr);
 	if(!enableMipMap) {
 		return addTexture(name, img, width, height);
 	}
@@ -362,16 +363,16 @@ irr::video::ITexture* ImageManager::GetTexture(int code, irr::s32 width, irr::s3
  * @param fit Resize to fit scale if true.
  * @return Texture pointer. Should NOT be removed nor dropped. */
 irr::video::ITexture* ImageManager::GetTexture(int code, bool fit) {
+	float mul = (mainGame->xScale > mainGame->yScale) ? mainGame->yScale : mainGame->xScale;
+	if(!fit && mul >= 1.0f)
+		fit = true;
 	if(code == 0)
 		return fit ? tUnknownFit : tUnknown;
 	int width = CARD_IMG_WIDTH;
 	int height = CARD_IMG_HEIGHT;
 	if(fit) {
-		float mul = mainGame->xScale;
-		if(mainGame->xScale > mainGame->yScale)
-			mul = mainGame->yScale;
-		width = width * mul;
-		height = height * mul;
+		width = std::max<int>(1, static_cast<int>(width * mul));
+		height = std::max<int>(1, static_cast<int>(height * mul));
 	}
 	auto tit = tMap[fit ? 1 : 0].find(code);
 	if(tit == tMap[fit ? 1 : 0].end()) {
@@ -414,8 +415,9 @@ void ImageManager::LoadThumbThread() {
 		int code = imageManager.tThumbLoadingCodes.front();
 		imageManager.tThumbLoadingCodes.pop();
 		imageManager.tThumbLoadingMutex.unlock();
-		const int width = CARD_THUMB_WIDTH * mainGame->xScale;
-		const int height = CARD_THUMB_HEIGHT * mainGame->yScale;
+		const float mul = (mainGame->xScale > mainGame->yScale) ? mainGame->yScale : mainGame->xScale;
+		const int width = std::max<int>(1, static_cast<int>(CARD_THUMB_WIDTH * mul));
+		const int height = std::max<int>(1, static_cast<int>(CARD_THUMB_HEIGHT * mul));
 		irr::video::IImage* img = imageManager.GetImage(code, width, height);
 		if(img != nullptr) {
 			if(img->getDimension() == irr::core::dimension2d<irr::u32>(width, height)) {
@@ -451,8 +453,9 @@ irr::video::ITexture* ImageManager::GetTextureThumb(int code) {
 		return tUnknownThumb;
 	auto tit = tThumb.find(code);
 	if(tit == tThumb.end() && !mainGame->gameConf.use_image_load_background_thread) {
-		int width = CARD_THUMB_WIDTH * mainGame->xScale;
-		int height = CARD_THUMB_HEIGHT * mainGame->yScale;
+		const float mul = (mainGame->xScale > mainGame->yScale) ? mainGame->yScale : mainGame->xScale;
+		int width = std::max<int>(1, static_cast<int>(CARD_THUMB_WIDTH * mul));
+		int height = std::max<int>(1, static_cast<int>(CARD_THUMB_HEIGHT * mul));
 		irr::video::ITexture* texture = GetTexture(code, width, height);
 		tThumb[code] = texture;
 		return (texture == nullptr) ? tUnknownThumb : texture;
@@ -465,7 +468,10 @@ irr::video::ITexture* ImageManager::GetTextureThumb(int code) {
 			if(lit->second != nullptr) {
 				char textureName[256];
 				mysnprintf(textureName, "pics/%d/thumbnail", code);
+				bool prevMipMap = driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+				driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, true);
 				irr::video::ITexture* texture = driver->addTexture(textureName, lit->second);
+				driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prevMipMap);
 				lit->second->drop();
 				tThumb[code] = texture;
 			} else {
@@ -528,7 +534,7 @@ irr::video::ITexture* ImageManager::GetTextureButton(int code, bool defense) {
 	float btnScale = 0.5f * (mainGame->gameConf.resize_select_window ? mainGame->yScale : 1.2f);
 	irr::s32 width = CARD_IMG_WIDTH * btnScale;
 	irr::s32 height = CARD_IMG_HEIGHT * btnScale;
-	irr::video::IImage* img = GetImage(code);
+	irr::video::IImage* img = GetImage(code, width, height);
 	if(!img) {
 		cache[code] = nullptr;
 		return nullptr;
@@ -537,6 +543,8 @@ irr::video::ITexture* ImageManager::GetTextureButton(int code, bool defense) {
 	ImageUtility::Resize(img, resized, mainGame->gameConf.use_image_scale_multi_thread);
 	img->drop();
 	irr::video::ITexture* texture = nullptr;
+	bool prevMipMap = driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+	driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, true);
 	if(defense) {
 		irr::video::IImage* rotated = ImageUtility::RotateImageCCW90(driver, resized);
 		resized->drop();
@@ -552,6 +560,7 @@ irr::video::ITexture* ImageManager::GetTextureButton(int code, bool defense) {
 		texture = driver->addTexture(name, resized);
 		resized->drop();
 	}
+	driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prevMipMap);
 	cache[code] = texture;
 	return texture;
 }
