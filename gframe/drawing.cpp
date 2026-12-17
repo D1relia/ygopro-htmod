@@ -1061,7 +1061,7 @@ void Game::DrawMisc() {
 			const float c = std::cos(angleRad);
 			const float s = std::sin(angleRad);
 			const float half = sz * 0.5f;
-			const float stroke = std::max(1.5f, sz * 0.13f);
+			const float stroke = std::max(1.1f, sz * 0.095f);
 			auto xform = [&](float lx, float ly, float& ox, float& oy) {
 				float sx = lx * half;
 				float sy = ly * half;
@@ -1097,8 +1097,8 @@ void Game::DrawMisc() {
 				pushTri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, vc);
 			};
 			// Top & bottom caps
-			pushSeg(-0.74f, -0.92f, 0.74f, -0.92f, stroke * 1.15f, col);
-			pushSeg(-0.74f, 0.92f, 0.74f, 0.92f, stroke * 1.15f, col);
+			pushSeg(-0.72f, -0.92f, 0.72f, -0.92f, stroke * 1.05f, col);
+			pushSeg(-0.72f, 0.92f, 0.72f, 0.92f, stroke * 1.05f, col);
 			// Glass walls (symmetric upper & lower V)
 			pushSeg(-0.56f, -0.90f, -0.56f, -0.42f, stroke, col);
 			pushSeg(0.56f, -0.90f, 0.56f, -0.42f, stroke, col);
@@ -1111,24 +1111,24 @@ void Game::DrawMisc() {
 			// Upper & lower sand triangles (smooth drain -> seamless 180-deg flip)
 			const float topFrac = std::max(0.22f, std::min(0.85f, sandFillTop));
 			const float botFrac = std::max(0.22f, std::min(0.85f, 1.07f - topFrac));
-			irr::video::SColor sandTopCol(static_cast<irr::u32>(col.getAlpha() * 0.80f), col.getRed(), col.getGreen(), col.getBlue());
-			irr::video::SColor sandBotCol(static_cast<irr::u32>(col.getAlpha() * 0.50f), col.getRed(), col.getGreen(), col.getBlue());
+			irr::video::SColor sandTopCol(static_cast<irr::u32>(col.getAlpha() * 0.78f), col.getRed(), col.getGreen(), col.getBlue());
+			irr::video::SColor sandBotCol(static_cast<irr::u32>(col.getAlpha() * 0.48f), col.getRed(), col.getGreen(), col.getBlue());
 			{
 				float x0, y0, x1, y1, x2, y2;
-				float yTop = -0.14f - 0.52f * topFrac;
-				float wTop = 0.44f * topFrac;
+				float yTop = -0.16f - 0.46f * topFrac;
+				float wTop = 0.36f * topFrac;
 				xform(-wTop, yTop, x0, y0);
 				xform(wTop, yTop, x1, y1);
-				xform(0.0f, -0.14f, x2, y2);
+				xform(0.0f, -0.16f, x2, y2);
 				pushTri(x0, y0, x1, y1, x2, y2, sandTopCol);
 			}
 			{
 				float x0, y0, x1, y1, x2, y2;
-				float yPeak = 0.78f - 0.52f * botFrac;
-				float wBot = 0.44f * botFrac;
+				float yPeak = 0.76f - 0.46f * botFrac;
+				float wBot = 0.36f * botFrac;
 				xform(0.0f, yPeak, x0, y0);
-				xform(-wBot, 0.78f, x1, y1);
-				xform(wBot, 0.78f, x2, y2);
+				xform(-wBot, 0.76f, x1, y1);
+				xform(wBot, 0.76f, x2, y2);
 				pushTri(x0, y0, x1, y1, x2, y2, sandBotCol);
 			}
 			driver->setMaterial(hgMat);
@@ -1240,17 +1240,17 @@ void Game::DrawMisc() {
 			const irr::video::SColor colT0 = PickTimerColor(t0, p0Ticking);
 			const irr::video::SColor colT1 = PickTimerColor(t1, p1Ticking);
 
-			// 1.5s smooth hourglass cycle (0..0.62 sand drains, 0.62..0.96 cubic ease-in-out 180-deg flip)
+			// 2.4s smooth hourglass cycle (0..0.62 sand drains, 0.62..0.90 cubic ease-in-out 180-deg flip)
 			static const auto s_animStart = std::chrono::steady_clock::now();
 			const float elapsedSec = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_animStart).count();
-			const float cyclePhase = std::fmod(elapsedSec, 1.5f) / 1.5f;
+			const float cyclePhase = std::fmod(elapsedSec, 2.4f) / 2.4f;
 			float activeAngle = 0.0f;
 			float activeSandTop = 0.82f;
 			if(cyclePhase < 0.62f) {
 				activeAngle = 0.0f;
 				activeSandTop = 0.82f - 0.56f * (cyclePhase / 0.62f);
-			} else if(cyclePhase < 0.96f) {
-				float u = (cyclePhase - 0.62f) / 0.34f;
+			} else if(cyclePhase < 0.90f) {
+				float u = (cyclePhase - 0.62f) / 0.28f;
 				float ease = (u < 0.5f) ? (4.0f * u * u * u) : (1.0f - std::pow(-2.0f * u + 2.0f, 3.0f) * 0.5f);
 				activeAngle = ease * 3.14159265f;
 				activeSandTop = 0.26f;
@@ -1267,7 +1267,7 @@ void Game::DrawMisc() {
 			const int barTop = static_cast<int>(tmCy - barH * 0.5f + 0.5f);
 			const int barBot = barTop + barH;
 			const int tmFontH = tmFont ? static_cast<int>(tmFont->getDimension(L"0").Height) : static_cast<int>(14.0f * yScale);
-			const float hgSz = std::max(10.0f, static_cast<float>(tmFontH) * 0.78f);
+			const float hgSz = std::max(9.0f, static_cast<float>(tmFontH) * 0.58f);
 			const float hgGap = std::max(3.5f, 4.5f * xScale);
 			const float barGap = std::max(5.0f, 6.5f * xScale);
 
