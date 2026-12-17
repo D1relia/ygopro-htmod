@@ -1044,71 +1044,155 @@ void Game::DrawMisc() {
 				DrawHudPill(inner, std::max(1, rad - 1), irr::video::SColor(0, 0, 0, 0), irr::video::SColor(95, activeCol.getRed(), activeCol.getGreen(), activeCol.getBlue()));
 			}
 		};
-		auto DrawHourglassIcon = [&](float cx, float cy, float sz, float angleRad, irr::video::SColor col) {
-			static const irr::video::SMaterial hgMat = []() {
-				irr::video::SMaterial m;
-				m.Lighting = false;
-				m.ZBuffer = irr::video::ECFN_DISABLED;
-				m.ZWriteEnable = irr::video::EZW_OFF;
-				m.BackfaceCulling = false;
-				m.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
-				return m;
-			}();
-			std::vector<irr::video::S3DVertex> verts;
-			std::vector<irr::u16> inds;
-			verts.reserve(32);
-			inds.reserve(32);
-			// Snap center & half-size to pixel grid so resting upright state is 100% left-right symmetric
+		auto GetHourglassTexture = [&]() -> irr::video::ITexture* {
+			static irr::video::IVideoDriver* s_hgDriver = nullptr;
+			static irr::video::ITexture* s_hgTex = nullptr;
+			if(s_hgTex && s_hgDriver == driver)
+				return s_hgTex;
+			constexpr irr::u32 N = 64;
+			irr::video::IImage* img = driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2d<irr::u32>(N, N));
+			if(!img)
+				return nullptr;
+			// Precompute 16-segment smooth cubic Bezier waist in first quadrant: (0.46, 0.44) -> (0, 0)
+			constexpr int kCurveSteps = 16;
+			float bx[kCurveSteps + 1];
+			float by[kCurveSteps + 1];
+			for(int i = 0; i <= kCurveSteps; ++i) {
+				float t = static_cast<float>(i) / static_cast<float>(kCurveSteps);
+				float u = 1.0f - t;
+				bx[i] = u * u * u * 0.46f + 3.0f * u * u * t * 0.46f + 3.0f * u * t * t * 0.18f;
+				by[i] = u * u * u * 0.44f + 3.0f * u * u * t * 0.20f + 3.0f * u * t * t * 0.08f;
+			}
+			auto sdSeg = [](float px, float py, float ax, float ay, float bxx, float byy) -> float {
+				float pax = px - ax, pay = py - ay;
+				float bax = bxx - ax, bay = byy - ay;
+				float denom = bax * bax + bay * bay;
+				float h = (denom > 1e-8f) ? std::max(0.0f, std::min(1.0f, (pax * bax + pay * bay) / denom)) : 0.0f;
+				float dx = pax - bax * h;
+				float dy = pay - bay * h;
+				return std::sqrt(dx * dx + dy * dy);
+			};
+			// Exact 2D signed distance to triangle (negative inside, positive outside)
+			auto sdTri = [](float px, float py, float x0, float y0, float x1, float y1, float x2, float y2) -> float {
+				float e0x = x1 - x0, e0y = y1 - y0, v0x = px - x0, v0y = py - y0;
+				float e1x = x2 - x1, e1y = y2 - y1, v1x = px - x1, v1y = py - y1;
+				float e2x = x0 - x2, e2y = y0 - y2, v2x = px - x2, v2y = py - y2;
+				auto clamp01 = [](float v) { return std::max(0.0f, std::min(1.0f, v)); };
+				float t0 = clamp01((v0x * e0x + v0y * e0y) / (e0x * e0x + e0y * e0y));
+				float t1 = clamp01((v1x * e1x + v1y * e1y) / (e1x * e1x + e1y * e1y));
+				float t2 = clamp01((v2x * e2x + v2y * e2y) / (e2x * e2x + e2y * e2y));
+				float p0x = v0x - e0x * t0, p0y = v0y - e0y * t0;
+				float p1x = v1x - e1x * t1, p1y = v1y - e1y * t1;
+				float p2x = v2x - e2x * t2, p2y = v2y - e2y * t2;
+				float d2 = std::min(p0x * p0x + p0y * p0y, std::min(p1x * p1x + p1y * p1y, p2x * p2x + p2y * p2y));
+				float s = ((e0x * e2y - e0y * e2x) >= 0.0f) ? 1.0f : -1.0f;
+				float c0 = s * (v0x * e0y - v0y * e0x);
+				float c1 = s * (v1x * e1y - v1y * e1x);
+				float c2 = s * (v2x * e2y - v2y * e2x);
+				float sign = (c0 > 0.0f && c1 > 0.0f && c2 > 0.0f) ? -1.0f : 1.0f;
+				return sign * std::sqrt(d2);
+			};
+			constexpr float rStroke = 0.082f;
+			irr::u32* pixels = static_cast<irr::u32*>(img->lock());
+			if(pixels) {
+				const irr::u32 stride = img->getPitch() / 4;
+				for(irr::u32 py = 0; py < N; ++py) {
+					for(irr::u32 px = 0; px < N; ++px) {
+						float aSum = 0.0f;
+						// 4x4 MSAA analytical supersampling per texel
+						for(int sy = 0; sy < 4; ++sy) {
+							float uy = ((static_cast<float>(py) + (sy + 0.5f) * 0.25f) / static_cast<float>(N)) * 2.0f - 1.0f;
+							float ay = std::fabs(uy);
+							for(int sx = 0; sx < 4; ++sx) {
+								float ux = ((static_cast<float>(px) + (sx + 0.5f) * 0.25f) / static_cast<float>(N)) * 2.0f - 1.0f;
+								float ax = std::fabs(ux);
+								// Symmetric frame distance (strictly mirrors across both axes)
+								float dFrame = std::min(
+									sdSeg(ax, ay, 0.0f, 0.78f, 0.60f, 0.78f),
+									sdSeg(ax, ay, 0.46f, 0.78f, 0.46f, 0.44f));
+								for(int i = 0; i < kCurveSteps; ++i)
+									dFrame = std::min(dFrame, sdSeg(ax, ay, bx[i], by[i], bx[i + 1], by[i + 1]));
+								float aSample = (dFrame <= rStroke) ? 1.0f : 0.0f;
+								// Delicate translucent sand inside upper & lower bulbs (mirror-symmetric via ax)
+								if(aSample < 1.0f) {
+									if(uy < 0.0f) {
+										float dTop = sdTri(ax, uy, -0.27f, -0.49f, 0.27f, -0.49f, 0.0f, -0.16f);
+										if(dTop <= 0.024f)
+											aSample = std::max(aSample, 0.78f);
+									} else {
+										float dBot = sdTri(ax, uy, 0.0f, 0.36f, -0.24f, 0.63f, 0.24f, 0.63f);
+										if(dBot <= 0.024f)
+											aSample = std::max(aSample, 0.46f);
+									}
+								}
+								aSum += aSample;
+							}
+						}
+						irr::u32 alpha = static_cast<irr::u32>(std::max(0, std::min(255, static_cast<int>(aSum * (255.0f / 16.0f) + 0.5f))));
+						pixels[py * stride + px] = irr::video::SColor(alpha, 255, 255, 255).color;
+					}
+				}
+				img->unlock();
+			}
+			bool prevMip = driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+			driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, true);
+			s_hgTex = driver->addTexture("hud/hourglass_sdf", img);
+			driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prevMip);
+			s_hgDriver = driver;
+			img->drop();
+			return s_hgTex;
+		};
+		auto DrawHourglassIcon = [&](float cx, float cy, float quadSz, float angleRad, irr::video::SColor col) {
+			irr::video::ITexture* tex = GetHourglassTexture();
+			if(!tex)
+				return;
+			const auto screenSz = driver->getCurrentRenderTargetSize();
+			if(screenSz.Width == 0 || screenSz.Height == 0)
+				return;
+			const float sw = static_cast<float>(screenSz.Width);
+			const float sh = static_cast<float>(screenSz.Height);
 			const float scx = std::floor(cx) + 0.5f;
 			const float scy = std::floor(cy) + 0.5f;
-			const float half = std::max(4.0f, std::floor(sz * 0.5f));
-			const float stroke = std::max(1.2f, std::floor(sz * 0.10f + 0.5f));
+			const float half = quadSz * 0.5f;
 			const float c = std::cos(angleRad);
 			const float s = std::sin(angleRad);
-			auto xform = [&](float lx, float ly, float& ox, float& oy) {
-				float sx = lx * half;
-				float sy = ly * half;
-				ox = scx + sx * c - sy * s;
-				oy = scy + sx * s + sy * c;
-			};
-			auto pushTri = [&](float x0, float y0, float x1, float y1, float x2, float y2, irr::video::SColor vc) {
-				// Enforce clockwise winding in screen space (+X right, +Y down) for Irrlicht 2D OpenGL
-				if((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0.0f) {
-					std::swap(x1, x2);
-					std::swap(y1, y2);
-				}
-				irr::u16 b = static_cast<irr::u16>(verts.size());
-				verts.emplace_back(x0, y0, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				verts.emplace_back(x1, y1, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				verts.emplace_back(x2, y2, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				inds.push_back(b);
-				inds.push_back(static_cast<irr::u16>(b + 1));
-				inds.push_back(static_cast<irr::u16>(b + 2));
-			};
-			auto pushSeg = [&](float ax, float ay, float bx, float by, float w, irr::video::SColor vc) {
-				float x0, y0, x1, y1;
-				xform(ax, ay, x0, y0);
-				xform(bx, by, x1, y1);
-				float dx = x1 - x0;
-				float dy = y1 - y0;
-				float len = std::sqrt(dx * dx + dy * dy);
-				if(len < 0.001f)
-					return;
-				float nx = (-dy / len) * (w * 0.5f);
-				float ny = (dx / len) * (w * 0.5f);
-				pushTri(x0 + nx, y0 + ny, x0 - nx, y0 - ny, x1 - nx, y1 - ny, vc);
-				pushTri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, vc);
-			};
-			// Minimalist 4-stroke symmetric hourglass: top/bottom caps + flush crossing X-diagonals
-			pushSeg(-0.68f, -0.88f, 0.68f, -0.88f, stroke, col);
-			pushSeg(-0.68f, 0.88f, 0.68f, 0.88f, stroke, col);
-			pushSeg(-0.54f, -0.86f, 0.54f, 0.86f, stroke, col);
-			pushSeg(0.54f, -0.86f, -0.54f, 0.86f, stroke, col);
-			driver->setMaterial(hgMat);
-			driver->draw2DVertexPrimitiveList(
-				verts.data(), static_cast<irr::u32>(verts.size()),
-				inds.data(), static_cast<irr::u32>(inds.size() / 3),
-				irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES, irr::video::EIT_16BIT);
+			const float lx[4] = { -half,  half, -half,  half };
+			const float ly[4] = { -half, -half,  half,  half };
+			const float uvs[4][2] = { {0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f} };
+			irr::video::S3DVertex verts[4];
+			static const irr::u16 inds[6] = { 0, 1, 2, 3, 2, 1 };
+			for(int i = 0; i < 4; ++i) {
+				float px = scx + lx[i] * c - ly[i] * s;
+				float py = scy + lx[i] * s + ly[i] * c;
+				verts[i].Pos = irr::core::vector3df(
+					((px / sw) - 0.5f) * 2.0f,
+					((py / sh) - 0.5f) * -2.0f,
+					1.0f);
+				verts[i].TCoords = irr::core::vector2df(uvs[i][0], uvs[i][1]);
+				verts[i].Color = col;
+			}
+			const irr::core::matrix4 oldProj = driver->getTransform(irr::video::ETS_PROJECTION);
+			const irr::core::matrix4 oldView = driver->getTransform(irr::video::ETS_VIEW);
+			const irr::core::matrix4 oldWorld = driver->getTransform(irr::video::ETS_WORLD);
+			driver->setTransform(irr::video::ETS_PROJECTION, irr::core::matrix4());
+			driver->setTransform(irr::video::ETS_VIEW, irr::core::matrix4());
+			driver->setTransform(irr::video::ETS_WORLD, irr::core::matrix4());
+			irr::video::SMaterial mat;
+			mat.Lighting = false;
+			mat.ZBuffer = irr::video::ECFN_DISABLED;
+			mat.ZWriteEnable = irr::video::EZW_OFF;
+			mat.BackfaceCulling = false;
+			mat.TextureLayer[0].Texture = tex;
+			mat.TextureLayer[0].BilinearFilter = true;
+			mat.TextureLayer[0].TrilinearFilter = true;
+			mat.TextureLayer[0].TextureWrapU = irr::video::ETC_CLAMP_TO_EDGE;
+			mat.TextureLayer[0].TextureWrapV = irr::video::ETC_CLAMP_TO_EDGE;
+			mat.MaterialType = irr::video::EMT_TRANSPARENT_ALPHA_CHANNEL;
+			driver->setMaterial(mat);
+			driver->drawIndexedTriangleList(verts, 4, inds, 2);
+			driver->setTransform(irr::video::ETS_PROJECTION, oldProj);
+			driver->setTransform(irr::video::ETS_VIEW, oldView);
+			driver->setTransform(irr::video::ETS_WORLD, oldWorld);
 		};
 
 		const irr::video::SColor kSelfCyan(255, 56, 189, 248);  // 新版己方冰青蓝 #38BDF8
@@ -1234,7 +1318,8 @@ void Game::DrawMisc() {
 			const int barTop = static_cast<int>(tmCy - barH * 0.5f + 0.5f);
 			const int barBot = barTop + barH;
 			const int tmFontH = tmFont ? static_cast<int>(tmFont->getDimension(L"0").Height) : static_cast<int>(14.0f * yScale);
-			const float hgSz = std::max(9.0f, static_cast<float>(tmFontH) * 0.58f);
+			// SDF hourglass spans ~86% of quad height; size quad so visible height matches digit cap-height
+			const float hgSz = std::max(11.0f, static_cast<float>(tmFontH) * 0.68f);
 			const float hgGap = std::max(3.5f, 4.5f * xScale);
 			const float barGap = std::max(5.0f, 6.5f * xScale);
 
