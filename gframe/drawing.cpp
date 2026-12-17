@@ -1061,7 +1061,7 @@ void Game::DrawMisc() {
 			const float c = std::cos(angleRad);
 			const float s = std::sin(angleRad);
 			const float half = sz * 0.5f;
-			const float stroke = std::max(1.25f, sz * 0.11f);
+			const float stroke = std::max(1.5f, sz * 0.13f);
 			auto xform = [&](float lx, float ly, float& ox, float& oy) {
 				float sx = lx * half;
 				float sy = ly * half;
@@ -1069,6 +1069,11 @@ void Game::DrawMisc() {
 				oy = cy + sx * s + sy * c;
 			};
 			auto pushTri = [&](float x0, float y0, float x1, float y1, float x2, float y2, irr::video::SColor vc) {
+				// Irrlicht 2D mode keeps OpenGL backface culling on; enforce clockwise winding in screen space (+X right, +Y down)
+				if((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0.0f) {
+					std::swap(x1, x2);
+					std::swap(y1, y2);
+				}
 				irr::u16 b = static_cast<irr::u16>(verts.size());
 				verts.emplace_back(x0, y0, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
 				verts.emplace_back(x1, y1, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
@@ -1088,17 +1093,8 @@ void Game::DrawMisc() {
 					return;
 				float nx = (-dy / len) * (w * 0.5f);
 				float ny = (dx / len) * (w * 0.5f);
-				irr::u16 b = static_cast<irr::u16>(verts.size());
-				verts.emplace_back(x0 + nx, y0 + ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				verts.emplace_back(x1 + nx, y1 + ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				verts.emplace_back(x1 - nx, y1 - ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				verts.emplace_back(x0 - nx, y0 - ny, 0.0f, 0.0f, 0.0f, 1.0f, vc, 0.0f, 0.0f);
-				inds.push_back(b);
-				inds.push_back(static_cast<irr::u16>(b + 1));
-				inds.push_back(static_cast<irr::u16>(b + 2));
-				inds.push_back(b);
-				inds.push_back(static_cast<irr::u16>(b + 2));
-				inds.push_back(static_cast<irr::u16>(b + 3));
+				pushTri(x0 + nx, y0 + ny, x0 - nx, y0 - ny, x1 - nx, y1 - ny, vc);
+				pushTri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, vc);
 			};
 			// Top & bottom caps
 			pushSeg(-0.74f, -0.92f, 0.74f, -0.92f, stroke * 1.15f, col);
@@ -1201,11 +1197,11 @@ void Game::DrawMisc() {
 			}
 		}
 
-		// Large borderless LP numbers (P0 right-aligned at X=610, P1 left-aligned at X=710)
+		// Large borderless LP numbers (symmetric 10-unit inner margin: P0 right-aligned at X=608, P1 left-aligned at X=712)
 		auto* lpBigFont = lpcFont ? lpcFont : numFont;
-		int rightEdge0 = (int)(610.0f * xScale);
-		int leftEdge1 = (int)(710.0f * xScale);
-		int lpY1 = (int)((showTimer ? 6.0f : 8.0f) * yScale);
+		int rightEdge0 = (int)(608.0f * xScale);
+		int leftEdge1 = (int)(712.0f * xScale);
+		int lpY1 = (int)((showTimer ? 10.0f : 8.0f) * yScale);
 		int lpY2 = (int)((showTimer ? 36.0f : 54.0f) * yScale);
 		int lpW0 = lpBigFont->getDimension(dInfo.strLP[0]).Width;
 		irr::core::recti lpRect0(rightEdge0 - lpW0, lpY1, rightEdge0, lpY2);
@@ -1263,18 +1259,20 @@ void Game::DrawMisc() {
 				activeSandTop = 0.26f;
 			}
 
+			auto* tmFont = textFont ? textFont : numFont;
 			const int tmY1 = (int)(37.0f * yScale);
 			const int tmY2 = (int)(53.0f * yScale);
 			const float tmCy = (tmY1 + tmY2) * 0.5f;
 			const int barH = std::max(3, (int)(5.0f * yScale + 0.5f));
 			const int barTop = static_cast<int>(tmCy - barH * 0.5f + 0.5f);
 			const int barBot = barTop + barH;
-			const float hgSz = std::max(9.0f, 11.0f * std::min(xScale, yScale));
-			const float hgGap = std::max(3.0f, 4.0f * xScale);
-			const float barGap = std::max(4.0f, 6.0f * xScale);
+			const int tmFontH = tmFont ? static_cast<int>(tmFont->getDimension(L"0").Height) : static_cast<int>(14.0f * yScale);
+			const float hgSz = std::max(10.0f, static_cast<float>(tmFontH) * 0.78f);
+			const float hgGap = std::max(3.5f, 4.5f * xScale);
+			const float barGap = std::max(5.0f, 6.5f * xScale);
 
-			int tmW0 = numFont->getDimension(dInfo.str_time_left[0]).Width;
-			int tmW1 = numFont->getDimension(dInfo.str_time_left[1]).Width;
+			int tmW0 = tmFont->getDimension(dInfo.str_time_left[0]).Width;
+			int tmW1 = tmFont->getDimension(dInfo.str_time_left[1]).Width;
 			irr::core::recti tmRect0(rightEdge0 - tmW0, tmY1, rightEdge0, tmY2);
 			irr::core::recti tmRect1(leftEdge1, tmY1, leftEdge1 + tmW1 + 4, tmY2);
 
@@ -1303,8 +1301,8 @@ void Game::DrawMisc() {
 			DrawHourglassIcon(hgCx0, tmCy, hgSz, (p0Ticking && t0 > 0) ? activeAngle : 0.0f, (p0Ticking && t0 > 0) ? activeSandTop : 0.72f, colT0);
 			DrawHourglassIcon(hgCx1, tmCy, hgSz, (p1Ticking && t1 > 0) ? activeAngle : 0.0f, (p1Ticking && t1 > 0) ? activeSandTop : 0.72f, colT1);
 
-			DrawShadowText(numFont, dInfo.str_time_left[0], tmRect0, Resize(0, 0, 0, 0), colT0, 0x00000000, false, true, 0);
-			DrawShadowText(numFont, dInfo.str_time_left[1], tmRect1, Resize(0, 0, 0, 0), colT1, 0x00000000, false, true, 0);
+			DrawShadowText(tmFont, dInfo.str_time_left[0], tmRect0, Resize(0, 0, 0, 0), colT0, 0x00000000, false, true, 0);
+			DrawShadowText(tmFont, dInfo.str_time_left[1], tmRect1, Resize(0, 0, 0, 0), colT1, 0x00000000, false, true, 0);
 		}
 
 		// Turn Badge: "回合" header + large white turn number + colored directional arrow

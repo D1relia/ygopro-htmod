@@ -278,7 +278,7 @@ bool Game::Initialize() {
 	if(mediumFontPath[0] == 0)
 		BufferIO::CopyString(gameConf.textfont, mediumFontPath);
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 12);
-	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, gameConf.modern_ui ? 28 : 48);
+	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, gameConf.modern_ui ? 26 : 48);
 	float initScale = gameConf.window_height / 640.0f;
 	irr::u32 initTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.92f + 0.5f));
 	irr::u32 initGuiSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.82f + 0.5f));
@@ -3388,7 +3388,7 @@ void Game::OnResize() {
 	irr::gui::CGUITTFont* old_textFont = textFont;
 	numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.5 ? 16 * yScale : 8));
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.75 ? 12 * yScale : 9));
-	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 28 : 48) * yScale);
+	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 26 : 48) * yScale);
 	textFont = irr::gui::CGUITTFont::createTTFont(env, medPath, (yScale > 0.642 ? static_cast<irr::u32>(gameConf.textfontsize * yScale * 0.92f + 0.5f) : 9));
 	old_numFont->drop();
 	old_adFont->drop();
