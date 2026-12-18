@@ -1386,7 +1386,7 @@ void Game::MainLoop() {
 		atkdy = (float)sin(atkframe);
 		driver->beginScene(true, true, irr::video::SColor(0, 0, 0, 0));
 		gMutex.lock();
-		if(!dInfo.isStarted && (cam_shake_dirty || atk_charge_active || atk_impact_frame > 0)) {
+		if(!dInfo.isStarted && (cam_shake_dirty || atk_beam_active || atk_charge_active || atk_impact_frame > 0)) {
 			ResetAttackEffects();
 			UpdateCameraShake();
 		}
@@ -6399,9 +6399,28 @@ void Game::FitSystemPopupWindow(irr::gui::IGUIElement* element) {
 	element->setRelativePosition(irr::core::recti(wx, wy, wx + winW, wy + winH));
 }
 
+void Game::ClearAttackGuide(bool fade) {
+	if(!atk_beam_active)
+		return;
+	if(fade) {
+		if(atk_beam_fade == 0)
+			atk_beam_fade = std::max(1, atk_beam_fade_max);
+	} else {
+		atk_beam_active = false;
+		atk_beam_fade = 0;
+		atk_fx_attacker = nullptr;
+		atk_fx_target = nullptr;
+	}
+}
+
 void Game::ResetAttackEffects() {
 	is_attacking = 0;
 	atk_anim_frame = 0;
+	atk_beam_active = false;
+	atk_beam_fade = 0;
+	atk_fx_direct = false;
+	atk_fx_attacker = nullptr;
+	atk_fx_target = nullptr;
 	atk_charge_active = false;
 	atk_charge_frame = 0;
 	atk_impact_frame = 0;
