@@ -1563,46 +1563,58 @@ void Game::DrawMisc() {
 	if(lpcstring.size()) {
 		if(gameConf.modern_ui) {
 			++lpc_anim_frame;
-			auto* fnt = (lpc_heavy && dmgHeavyFont) ? dmgHeavyFont : (dmgFont ? dmgFont : lpcFont);
+			auto* fnt = lpcFont ? lpcFont : numFont;
 			auto dim = fnt->getDimension(lpcstring.c_str());
 
 			// 默认落点：对应玩家半场中线（效果伤害 / 支付 / 回复）
 			irr::s32 cx = static_cast<irr::s32>(660.0f * xScale);
 			irr::s32 cy = static_cast<irr::s32>((lpplayer == 0 ? 458.0f : 168.0f) * yScale);
 
-			// 战斗伤害（落点 B）：投影受击或反伤怪兽 3D 坐标，并上移错开 L2 徽标与攻守气泡
+			// 战斗伤害（落点 B）：投影受击或反伤怪兽 3D 坐标，适度上移避开角标与攻守气泡
 			if(lpc_has_world_pos && smgr && camera) {
 				auto sp = smgr->getSceneCollisionManager()->getScreenCoordinatesFrom3DPosition(
 					lpc_world_pos + irr::core::vector3df(0.0f, 0.0f, 0.45f), camera);
 				irr::s32 liftPx = lpc_is_direct
-					? static_cast<irr::s32>((lpplayer == 0 ? 34.0f : 14.0f) * yScale)
-					: static_cast<irr::s32>(42.0f * yScale);
+					? static_cast<irr::s32>((lpplayer == 0 ? 28.0f : 12.0f) * yScale)
+					: static_cast<irr::s32>(34.0f * yScale);
 				irr::s32 minX = static_cast<irr::s32>(360.0f * xScale);
 				irr::s32 maxX = static_cast<irr::s32>(955.0f * xScale);
-				irr::s32 minY = static_cast<irr::s32>(96.0f * yScale);
+				irr::s32 minY = static_cast<irr::s32>(94.0f * yScale);
 				irr::s32 maxY = static_cast<irr::s32>(530.0f * yScale);
 				cx = std::max(minX, std::min(maxX, sp.X));
 				cy = std::max(minY, std::min(maxY, sp.Y - liftPx));
 			}
 
-			// 弹性砸落 + 后半段延迟淡出上浮（利用单调递减的 baseA，杜绝末尾闪回与过早发灰）
+			// 弹性砸落 + 后半段延迟淡出上浮
 			irr::u32 baseA = (lpccolor >> 24) & 0xff;
 			irr::u32 colR = (lpccolor >> 16) & 0xff;
 			irr::u32 colG = (lpccolor >> 8) & 0xff;
 			irr::u32 colB = lpccolor & 0xff;
+			const bool isRecover = (colG > colR);
+
+			// 对齐引导线的三层色阶（去纯黑描边）：深色同系衬底 / 主发光色 / 柔亮字芯
+			const irr::u32 dR = isRecover ? 12 : 74;
+			const irr::u32 dG = isRecover ? 58 : 18;
+			const irr::u32 dB = isRecover ? 48 : 34;
+			const irr::u32 oR = isRecover ? 52 : 244;
+			const irr::u32 oG = isRecover ? 211 : 114;
+			const irr::u32 oB = isRecover ? 153 : 132;
+			const irr::u32 cR = isRecover ? 224 : 255;
+			const irr::u32 cG = isRecover ? 252 : 228;
+			const irr::u32 cB = isRecover ? 240 : 233;
 
 			irr::s32 yOff = 0;
 			float alphaIn = 1.0f;
 			if(lpc_anim_frame <= 4) {
 				float t = static_cast<float>(lpc_anim_frame) / 4.0f;
 				float drop = (1.0f - t) * (1.0f - t);
-				float bounce = (lpc_anim_frame == 3) ? (lpc_heavy ? 6.0f : 3.5f) : 0.0f;
-				yOff = static_cast<irr::s32>((-20.0f * drop + bounce) * yScale);
+				float bounce = (lpc_anim_frame == 3) ? (lpc_heavy ? 4.5f : 3.0f) : 0.0f;
+				yOff = static_cast<irr::s32>((-16.0f * drop + bounce) * yScale);
 				alphaIn = 0.55f + 0.45f * std::min(1.0f, t * 1.35f);
 			}
 			float rollP = std::max(0.0f, std::min(1.0f, (255.0f - static_cast<float>(baseA)) / 250.0f));
 			if(rollP > 0.001f) {
-				yOff -= static_cast<irr::s32>(16.0f * rollP * yScale);
+				yOff -= static_cast<irr::s32>(14.0f * rollP * yScale);
 			}
 			float fadeOut = (baseA >= 130)
 				? 1.0f
@@ -1615,11 +1627,10 @@ void Game::DrawMisc() {
 				irr::s32 y0 = cy - static_cast<irr::s32>(dim.Height / 2) + yOff;
 				irr::core::recti rc(x0, y0, x0 + static_cast<irr::s32>(dim.Width) + 12, y0 + static_cast<irr::s32>(dim.Height) + 12);
 
-				irr::s32 bold = std::max<irr::s32>(1, static_cast<irr::s32>(0.80f * yScale + 0.5f));
-				float olIn = static_cast<float>(bold) + std::max(1.2f, 1.4f * yScale);
-				float olOut = static_cast<float>(bold) + std::max(2.6f, 3.0f * yScale);
-				float glowR = olOut + std::max(1.6f, (lpc_heavy ? 2.4f : 1.7f) * yScale);
-				irr::s32 shY = std::max<irr::s32>(4, static_cast<irr::s32>(4.2f * yScale + 0.5f));
+				float rRim = std::max(1.0f, 0.75f * yScale);
+				float rBack = std::max(1.6f, 1.55f * yScale);
+				float rBloom = std::max(2.6f, 2.50f * yScale);
+				irr::s32 shY = std::max<irr::s32>(2, static_cast<irr::s32>(2.2f * yScale + 0.5f));
 
 				static const float kCos16[16] = {
 					 1.000f,  0.924f,  0.707f,  0.383f,  0.000f, -0.383f, -0.707f, -0.924f,
@@ -1630,40 +1641,36 @@ void Game::DrawMisc() {
 					 0.000f, -0.383f, -0.707f, -0.924f, -1.000f, -0.924f, -0.707f, -0.383f
 				};
 
-				// 1. 外圈柔和同色光晕（在深色棋盘上托起轮廓）
-				irr::video::SColor glowCol(static_cast<irr::u32>(finalAlpha * (lpc_heavy ? 88.0f : 68.0f)), colR, colG, colB);
+				// 1. 外层柔和同色光晕（还原引导线发光氛围）
+				irr::video::SColor bloomCol(static_cast<irr::u32>(finalAlpha * (lpc_heavy ? 58.0f : 44.0f)), oR, oG, oB);
 				for(int k = 0; k < 16; k += 2) {
-					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * glowR));
-					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * glowR));
-					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), glowCol, false, false, 0);
+					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rBloom));
+					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rBloom));
+					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), bloomCol, false, false, 0);
 				}
 
-				// 2. 厚重下落黑影
-				irr::video::SColor shadowCol(static_cast<irr::u32>(finalAlpha * 185.0f), 0, 0, 0);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, shY), shadowCol, false, false, 0);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di(bold, shY + 1), shadowCol, false, false, 0);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di(-bold, shY + 1), shadowCol, false, false, 0);
+				// 2. 深色同系下落投影 + 精瘦衬底轮廓（取代生硬纯黑厚描边）
+				irr::video::SColor dropCol(static_cast<irr::u32>(finalAlpha * 145.0f), dR / 2, dG / 2, dB / 2);
+				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, shY), dropCol, false, false, 0);
 
-				// 3. 纯黑双环厚描边（16 方向外环 + 8 方向内环，彻底隔绝杂乱卡图与白底场地）
-				irr::video::SColor outlineCol(static_cast<irr::u32>(finalAlpha * 250.0f), 6, 9, 16);
+				irr::video::SColor backCol(static_cast<irr::u32>(finalAlpha * 225.0f), dR, dG, dB);
 				for(int k = 0; k < 16; ++k) {
-					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * olOut));
-					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * olOut));
-					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), outlineCol, false, false, 0);
-				}
-				for(int k = 0; k < 16; k += 2) {
-					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * olIn));
-					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * olIn));
-					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), outlineCol, false, false, 0);
+					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rBack));
+					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rBack));
+					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), backCol, false, false, 0);
 				}
 
-				// 4. 伪粗体主字芯（严格保持统一警示玫红 #F47284 / 薄荷绿 #34D399）
-				irr::video::SColor mainCol(aMain, colR, colG, colB);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di(-bold, 0), mainCol, false, false, 0);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di( bold, 0), mainCol, false, false, 0);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, -bold), mainCol, false, false, 0);
-				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0,  bold), mainCol, false, false, 0);
-				fnt->drawUstring(lpcstring, rc, mainCol, false, false, 0);
+				// 3. 高饱和 #F47284 / #34D399 发光边（紧贴字缘）
+				irr::video::SColor rimCol(static_cast<irr::u32>(finalAlpha * 242.0f), oR, oG, oB);
+				for(int k = 0; k < 16; k += 2) {
+					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rRim));
+					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rRim));
+					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), rimCol, false, false, 0);
+				}
+
+				// 4. 清透单遍柔亮字芯（不膨胀、利落高对比）
+				irr::video::SColor coreCol(aMain, cR, cG, cB);
+				fnt->drawUstring(lpcstring, rc, coreCol, false, false, 0);
 			}
 		} else {
 			if(lpplayer == 0) {

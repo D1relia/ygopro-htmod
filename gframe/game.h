@@ -743,8 +743,6 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	irr::gui::CGUITTFont* numFont{};
 	irr::gui::CGUITTFont* adFont{};
 	irr::gui::CGUITTFont* lpcFont{};
-	irr::gui::CGUITTFont* dmgFont{};
-	irr::gui::CGUITTFont* dmgHeavyFont{};
 	char regularFontPath[256]{};
 	char mediumFontPath[256]{};
 	// textures must be added in the main thread which handle OpenGL context,
