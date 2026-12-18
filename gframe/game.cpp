@@ -6491,7 +6491,7 @@ void Game::UpdateAttackMotion() {
 	const int tHitEnd = tLungeEnd + std::max(1, atk_f_hit);
 	const int tTotal = tHitEnd + std::max(1, atk_f_return);
 
-	const float pitchSign = (atk_fx_player == 0) ? 1.0f : -1.0f;
+	const float pitchSign = (atk_fx_player == 0) ? -1.0f : 1.0f;
 	const irr::core::vector3df apexPos = atk_windup_pos + irr::core::vector3df(0.0f, 0.0f, 0.06f);
 	irr::core::vector3df lungeRot = atk_home_rot;
 	if(atk_can_pitch) {
@@ -6594,6 +6594,12 @@ void Game::UpdateAttackMotion() {
 		atk_motion_active = false;
 		atk_motion_attacker = nullptr;
 		atk_motion_defender = nullptr;
+	}
+	atk->mTransform.setTranslation(atk->curPos);
+	atk->mTransform.setRotationRadians(atk->curRot);
+	if(def && atk_motion_frame > tLungeEnd) {
+		def->mTransform.setTranslation(def->curPos);
+		def->mTransform.setRotationRadians(def->curRot);
 	}
 }
 

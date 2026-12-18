@@ -3961,9 +3961,13 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		if(mainGame->atk_motion_active) {
 			attacker->curPos = mainGame->atk_home_pos;
 			attacker->curRot = mainGame->atk_home_rot;
+			attacker->mTransform.setTranslation(attacker->curPos);
+			attacker->mTransform.setRotationRadians(attacker->curRot);
 			if(defender) {
 				defender->curPos = mainGame->atk_def_home_pos;
 				defender->curRot = mainGame->atk_def_home_rot;
+				defender->mTransform.setTranslation(defender->curPos);
+				defender->mTransform.setRotationRadians(defender->curRot);
 			}
 			mainGame->atk_motion_active = false;
 			mainGame->atk_motion_attacker = nullptr;
