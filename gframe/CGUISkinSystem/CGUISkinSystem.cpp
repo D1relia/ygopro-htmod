@@ -519,7 +519,7 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 		}
 		if(ptype == EGUIET_WINDOW) {
 			if(hov) {
-				drawRoundedBox(rect, 5, video::SColor(235, 127, 29, 29), video::SColor(255, 248, 113, 113), clip, true);
+				drawRoundedBox(rect, 5, video::SColor(235, 84, 31, 46), video::SColor(255, 255, 122, 134), clip, true);
 			}
 			return;
 		}
