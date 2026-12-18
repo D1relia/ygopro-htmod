@@ -2167,7 +2167,9 @@ void Game::DrawSpec() {
 			mainGame->ShowCardInfo(showcardcode);
 		}
 	}
-	if(is_attacking) {
+	if(gameConf.modern_ui) {
+		DrawAttackEffects();
+	} else if(is_attacking) {
 		irr::core::matrix4 matk;
 		matk.setTranslation(atk_t);
 		matk.setRotationRadians(atk_r);
@@ -4632,6 +4634,282 @@ void Game::DrawHandSelect() {
 	for(auto* el : overlays) {
 		if(el && el->isVisible())
 			el->draw();
+	}
+}
+
+namespace {
+constexpr float kAtkPi = 3.14159265f;
+
+const irr::video::SMaterial& GetAttackGlowMaterial() {
+	static bool inited = false;
+	static irr::video::SMaterial mat;
+	if(!inited) {
+		mat.Lighting = false;
+		mat.ZWriteEnable = irr::video::EZW_OFF;
+		mat.setFlag(irr::video::EMF_BACK_FACE_CULLING, false);
+		mat.ColorMaterial = irr::video::ECM_DIFFUSE;
+		mat.MaterialType = irr::video::EMT_ONETEXTURE_BLEND;
+		mat.MaterialTypeParam = irr::video::pack_textureBlendFunc(
+			irr::video::EBF_SRC_ALPHA,
+			irr::video::EBF_ONE,
+			irr::video::EMFN_MODULATE_1X,
+			irr::video::EAS_VERTEX_COLOR);
+		inited = true;
+	}
+	return mat;
+}
+
+irr::video::SColor AtkCol(float alpha, irr::u32 r, irr::u32 g, irr::u32 b) {
+	float cl = std::max(0.0f, std::min(1.0f, alpha));
+	return irr::video::SColor(static_cast<irr::u32>(cl * 255.0f + 0.5f), r, g, b);
+}
+
+void DrawGlowRing(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
+	float rInner, float rMid, float rOuter, irr::video::SColor colMid) {
+	if(colMid.getAlpha() == 0 || rOuter <= 0.001f)
+		return;
+	constexpr int kSegs = 28;
+	irr::video::S3DVertex vIn[(kSegs + 1) * 2];
+	irr::video::S3DVertex vOut[(kSegs + 1) * 2];
+	irr::u16 idx[(kSegs + 1) * 2];
+	irr::video::SColor colZero(0, colMid.getRed(), colMid.getGreen(), colMid.getBlue());
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	const irr::core::vector2df uv(0.0f, 0.0f);
+	for(int i = 0; i <= kSegs; ++i) {
+		float ang = (2.0f * kAtkPi * i) / kSegs;
+		float ca = cosf(ang);
+		float sa = sinf(ang);
+		irr::core::vector3df pIn(center.X + ca * rInner, center.Y + sa * rInner, center.Z);
+		irr::core::vector3df pMid(center.X + ca * rMid, center.Y + sa * rMid, center.Z);
+		irr::core::vector3df pOut(center.X + ca * rOuter, center.Y + sa * rOuter, center.Z);
+		vIn[i * 2] = irr::video::S3DVertex(pIn, nrm, colZero, uv);
+		vIn[i * 2 + 1] = irr::video::S3DVertex(pMid, nrm, colMid, uv);
+		vOut[i * 2] = irr::video::S3DVertex(pMid, nrm, colMid, uv);
+		vOut[i * 2 + 1] = irr::video::S3DVertex(pOut, nrm, colZero, uv);
+		idx[i * 2] = static_cast<irr::u16>(i * 2);
+		idx[i * 2 + 1] = static_cast<irr::u16>(i * 2 + 1);
+	}
+	driver->drawVertexPrimitiveList(vIn, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+	driver->drawVertexPrimitiveList(vOut, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+}
+
+void DrawGlowOrb(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
+	float radius, irr::video::SColor colCenter) {
+	if(colCenter.getAlpha() == 0 || radius <= 0.001f)
+		return;
+	constexpr int kSides = 10;
+	irr::video::S3DVertex verts[kSides + 1];
+	irr::u16 idx[kSides * 3];
+	irr::video::SColor colZero(0, colCenter.getRed(), colCenter.getGreen(), colCenter.getBlue());
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	const irr::core::vector2df uv(0.0f, 0.0f);
+	verts[0] = irr::video::S3DVertex(center, nrm, colCenter, uv);
+	for(int i = 0; i < kSides; ++i) {
+		float ang = (2.0f * kAtkPi * i) / kSides;
+		verts[i + 1] = irr::video::S3DVertex(
+			irr::core::vector3df(center.X + cosf(ang) * radius, center.Y + sinf(ang) * radius, center.Z),
+			nrm, colZero, uv);
+		idx[i * 3] = 0;
+		idx[i * 3 + 1] = static_cast<irr::u16>(i + 1);
+		idx[i * 3 + 2] = static_cast<irr::u16>((i + 1) % kSides + 1);
+	}
+	driver->drawVertexPrimitiveList(verts, kSides + 1, idx, kSides, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+}
+
+void DrawGlowSlash(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
+	const irr::core::vector3df& dirUnit, float halfLen, float halfWidth, irr::video::SColor colCore) {
+	if(colCore.getAlpha() == 0 || halfLen <= 0.001f || halfWidth <= 0.001f)
+		return;
+	irr::core::vector3df perp(-dirUnit.Y, dirUnit.X, 0.0f);
+	irr::video::SColor colZero(0, colCore.getRed(), colCore.getGreen(), colCore.getBlue());
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	const irr::core::vector2df uv(0.0f, 0.0f);
+	irr::video::S3DVertex verts[5];
+	verts[0] = irr::video::S3DVertex(center, nrm, colCore, uv);
+	verts[1] = irr::video::S3DVertex(center + dirUnit * halfLen, nrm, colZero, uv);
+	verts[2] = irr::video::S3DVertex(center - dirUnit * halfLen, nrm, colZero, uv);
+	verts[3] = irr::video::S3DVertex(center + perp * halfWidth, nrm, colZero, uv);
+	verts[4] = irr::video::S3DVertex(center - perp * halfWidth, nrm, colZero, uv);
+	static const irr::u16 idx[12] = { 0, 1, 3, 0, 3, 2, 0, 2, 4, 0, 4, 1 };
+	driver->drawVertexPrimitiveList(verts, 5, idx, 4, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+}
+} // namespace
+
+void Game::DrawAttackEffects() {
+	bool hasAny = is_attacking || atk_charge_active || (atk_impact_frame > 0);
+	if(!hasAny)
+		return;
+
+	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
+	driver->setMaterial(GetAttackGlowMaterial());
+
+	bool isOpp = (atk_fx_player == 1);
+	irr::u32 oR = isOpp ? 255 : 0;
+	irr::u32 oG = isOpp ? 58 : 185;
+	irr::u32 oB = isOpp ? 98 : 255;
+	irr::u32 mR = isOpp ? 255 : 125;
+	irr::u32 mG = isOpp ? 148 : 228;
+	irr::u32 mB = isOpp ? 132 : 255;
+	irr::u32 cR = isOpp ? 255 : 235;
+	irr::u32 cG = isOpp ? 242 : 252;
+	irr::u32 cB = isOpp ? 236 : 255;
+
+	// 1. 攻击宣言引导光效线（柔边双层弧形光束 + 流动光珠 + 起点/目标锁定环）
+	if(is_attacking) {
+		++atk_anim_frame;
+		int maxF = std::max(1, atk_anim_max);
+		float progress = std::min(1.0f, static_cast<float>(atk_anim_frame) / static_cast<float>(maxF));
+		float reveal = std::min(1.0f, progress / 0.28f);
+		float fadeOut = (progress > 0.78f) ? std::max(0.0f, (1.0f - progress) / 0.22f) : 1.0f;
+
+		irr::core::vector3df diff(atk_end.X - atk_start.X, atk_end.Y - atk_start.Y, 0.0f);
+		float dist = diff.getLength();
+		irr::core::vector3df fwd = (dist > 0.001f) ? (diff / dist) : irr::core::vector3df(0.0f, isOpp ? 1.0f : -1.0f, 0.0f);
+		irr::core::vector3df side(-fwd.Y, fwd.X, 0.0f);
+		float arcH = std::max(0.50f, std::min(1.25f, dist * 0.22f));
+
+		auto evalArc = [&](float t) -> irr::core::vector3df {
+			return irr::core::vector3df(
+				atk_start.X + diff.X * t,
+				atk_start.Y + diff.Y * t,
+				0.14f + 4.0f * arcH * t * (1.0f - t));
+		};
+
+		constexpr int kSegs = 28;
+		irr::video::S3DVertex vOuterL[(kSegs + 1) * 2];
+		irr::video::S3DVertex vOuterR[(kSegs + 1) * 2];
+		irr::video::S3DVertex vCoreL[(kSegs + 1) * 2];
+		irr::video::S3DVertex vCoreR[(kSegs + 1) * 2];
+		irr::u16 idx[(kSegs + 1) * 2];
+		const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+		const irr::core::vector2df uv(0.0f, 0.0f);
+		const irr::video::SColor oZero(0, oR, oG, oB);
+		const irr::video::SColor cZero(0, cR, cG, cB);
+
+		for(int i = 0; i <= kSegs; ++i) {
+			float u = static_cast<float>(i) / kSegs;
+			float t = u * reveal;
+			irr::core::vector3df p = evalArc(t);
+			float endEnv = sinf(kAtkPi * std::min(1.0f, u));
+			float headBoost = (u > 0.85f && reveal < 0.99f) ? 1.35f : 1.0f;
+			float wave = 0.5f + 0.5f * sinf((t * 3.2f - progress * 5.2f) * 2.0f * kAtkPi);
+			float pulse = 0.55f + 0.45f * wave * wave;
+
+			float oW = 0.16f * (0.45f + 0.55f * endEnv);
+			float cW = 0.048f * (0.40f + 0.60f * endEnv);
+			irr::video::SColor oCol = AtkCol((0.28f + 0.34f * endEnv) * pulse * fadeOut * headBoost, oR, oG, oB);
+			irr::video::SColor cCol = AtkCol((0.45f + 0.45f * endEnv) * pulse * fadeOut * headBoost, cR, cG, cB);
+
+			vOuterL[i * 2] = irr::video::S3DVertex(p, nrm, oCol, uv);
+			vOuterL[i * 2 + 1] = irr::video::S3DVertex(p - side * oW, nrm, oZero, uv);
+			vOuterR[i * 2] = irr::video::S3DVertex(p, nrm, oCol, uv);
+			vOuterR[i * 2 + 1] = irr::video::S3DVertex(p + side * oW, nrm, oZero, uv);
+
+			vCoreL[i * 2] = irr::video::S3DVertex(p + irr::core::vector3df(0, 0, 0.01f), nrm, cCol, uv);
+			vCoreL[i * 2 + 1] = irr::video::S3DVertex(p - side * cW + irr::core::vector3df(0, 0, 0.01f), nrm, cZero, uv);
+			vCoreR[i * 2] = irr::video::S3DVertex(p + irr::core::vector3df(0, 0, 0.01f), nrm, cCol, uv);
+			vCoreR[i * 2 + 1] = irr::video::S3DVertex(p + side * cW + irr::core::vector3df(0, 0, 0.01f), nrm, cZero, uv);
+
+			idx[i * 2] = static_cast<irr::u16>(i * 2);
+			idx[i * 2 + 1] = static_cast<irr::u16>(i * 2 + 1);
+		}
+		driver->drawVertexPrimitiveList(vOuterL, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+		driver->drawVertexPrimitiveList(vOuterR, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+		driver->drawVertexPrimitiveList(vCoreL, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+		driver->drawVertexPrimitiveList(vCoreR, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+
+		// 沿光束高速流动的能量节点光珠
+		for(int b = 0; b < 4; ++b) {
+			float bt = progress * 2.1f + b * 0.27f;
+			bt -= floorf(bt);
+			if(bt > reveal)
+				continue;
+			irr::core::vector3df bp = evalArc(bt);
+			bp.Z += 0.02f;
+			float bEnv = sinf(kAtkPi * bt);
+			DrawGlowOrb(driver, bp, 0.20f, AtkCol(0.55f * bEnv * fadeOut, oR, oG, oB));
+			DrawGlowOrb(driver, bp, 0.09f, AtkCol(0.92f * bEnv * fadeOut, cR, cG, cB));
+		}
+
+		// 攻击起点蓄能光环
+		float srcPulse = 0.88f + 0.12f * sinf(progress * 4.0f * kAtkPi);
+		irr::core::vector3df srcCenter(atk_start.X, atk_start.Y, 0.08f);
+		DrawGlowRing(driver, srcCenter, 0.30f * srcPulse, 0.42f * srcPulse, 0.58f * srcPulse, AtkCol(0.52f * fadeOut, mR, mG, mB));
+
+		// 目标锁定收缩光环 + 十字准星
+		if(reveal > 0.65f) {
+			float lockP = std::min(1.0f, (reveal - 0.65f) / 0.35f);
+			float lockScale = 1.45f - 0.45f * lockP;
+			irr::core::vector3df dstCenter(atk_end.X, atk_end.Y, 0.10f);
+			DrawGlowRing(driver, dstCenter, 0.28f * lockScale, 0.44f * lockScale, 0.64f * lockScale, AtkCol(0.70f * lockP * fadeOut, oR, oG, oB));
+			DrawGlowRing(driver, dstCenter, 0.38f * lockScale, 0.43f * lockScale, 0.49f * lockScale, AtkCol(0.82f * lockP * fadeOut, cR, cG, cB));
+			DrawGlowSlash(driver, dstCenter + irr::core::vector3df(0, 0, 0.02f), fwd, 0.56f * lockScale, 0.045f, AtkCol(0.60f * lockP * fadeOut, cR, cG, cB));
+			DrawGlowSlash(driver, dstCenter + irr::core::vector3df(0, 0, 0.02f), side, 0.56f * lockScale, 0.045f, AtkCol(0.60f * lockP * fadeOut, cR, cG, cB));
+		}
+	}
+
+	// 2. 伤判浮起蓄力底环
+	if(atk_charge_active) {
+		++atk_charge_frame;
+		float cp = std::min(1.0f, static_cast<float>(atk_charge_frame) / static_cast<float>(std::max(1, atk_charge_max)));
+		irr::core::vector3df basePos = atk_charge_pos;
+		if(dField.attacker) {
+			basePos.X = dField.attacker->curPos.X;
+			basePos.Y = dField.attacker->curPos.Y;
+		}
+		basePos.Z = 0.09f;
+		float rad = 0.62f - 0.14f * cp;
+		float intensity = 0.45f + 0.45f * sinf(cp * kAtkPi);
+		DrawGlowRing(driver, basePos, rad * 0.58f, rad * 0.82f, rad * 1.15f, AtkCol(0.68f * intensity, oR, oG, oB));
+		DrawGlowRing(driver, basePos + irr::core::vector3df(0, 0, 0.02f), rad * 0.72f, rad * 0.82f, rad * 0.92f, AtkCol(0.85f * intensity, cR, cG, cB));
+	}
+
+	// 3. 撞击瞬间斩击闪光与扩散冲击波
+	if(atk_impact_frame > 0) {
+		int maxF = std::max(2, atk_impact_max);
+		float p = static_cast<float>(atk_impact_frame - 1) / static_cast<float>(maxF - 1);
+		float easeOut = 1.0f - (1.0f - p) * (1.0f - p);
+		float ringAlpha = (1.0f - p) * (1.0f - p);
+
+		// 扩散冲击波
+		float rMid = 0.26f + 1.38f * easeOut;
+		float band = 0.24f * (1.0f - 0.45f * p);
+		irr::core::vector3df ringCenter(atk_impact_pos.X, atk_impact_pos.Y, 0.24f);
+		DrawGlowRing(driver, ringCenter, std::max(0.02f, rMid - band), rMid, rMid + band * 1.15f, AtkCol(0.88f * ringAlpha, oR, oG, oB));
+		DrawGlowRing(driver, ringCenter + irr::core::vector3df(0, 0, 0.02f), std::max(0.02f, rMid - band * 0.35f), rMid, rMid + band * 0.35f, AtkCol(0.95f * ringAlpha, cR, cG, cB));
+
+		// 交叉斜向斩击闪光（前 65% 帧高速拉伸并锐化消散）
+		if(p < 0.68f) {
+			float sp = p / 0.68f;
+			float sAlpha = (1.0f - sp) * (1.0f - sp * 0.35f);
+			float sLen = 0.65f + 1.45f * (1.0f - (1.0f - sp) * (1.0f - sp));
+			float sWid = 0.22f * (1.0f - 0.72f * sp);
+
+			// 主斩击（相对攻击方向斜切 42°）与副交叉闪光
+			float ang1 = 0.73f;
+			float ang2 = -0.82f;
+			irr::core::vector3df d1(
+				atk_impact_dir.X * cosf(ang1) - atk_impact_dir.Y * sinf(ang1),
+				atk_impact_dir.X * sinf(ang1) + atk_impact_dir.Y * cosf(ang1), 0.0f);
+			irr::core::vector3df d2(
+				atk_impact_dir.X * cosf(ang2) - atk_impact_dir.Y * sinf(ang2),
+				atk_impact_dir.X * sinf(ang2) + atk_impact_dir.Y * cosf(ang2), 0.0f);
+			irr::core::vector3df sc(atk_impact_pos.X, atk_impact_pos.Y, 0.36f);
+
+			DrawGlowSlash(driver, sc, d1, sLen, sWid * 1.45f, AtkCol(0.85f * sAlpha, oR, oG, oB));
+			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.02f), d1, sLen * 0.96f, sWid * 0.65f, AtkCol(1.00f * sAlpha, cR, cG, cB));
+			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.01f), d2, sLen * 0.66f, sWid * 0.85f, AtkCol(0.68f * sAlpha, mR, mG, mB));
+			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.03f), d2, sLen * 0.58f, sWid * 0.36f, AtkCol(0.90f * sAlpha, cR, cG, cB));
+
+			// 中心白热爆点
+			float burstR = 0.58f * (1.0f - 0.55f * sp);
+			DrawGlowOrb(driver, sc + irr::core::vector3df(0, 0, 0.04f), burstR, AtkCol(0.85f * sAlpha, mR, mG, mB));
+			DrawGlowOrb(driver, sc + irr::core::vector3df(0, 0, 0.05f), burstR * 0.50f, AtkCol(1.00f * sAlpha, cR, cG, cB));
+		}
+
+		++atk_impact_frame;
+		if(atk_impact_frame > maxF)
+			atk_impact_frame = 0;
 	}
 }
 }

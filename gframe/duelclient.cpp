@@ -1499,6 +1499,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->gMutex.lock();
 		mainGame->dField.Clear();
  		mainGame->ClearZoneRevealed();
+		mainGame->ResetAttackEffects();
 		mainGame->dInfo.isInDuel = true;
 		int playertype = BufferIO::Read<uint8_t>(pbuf);
 		mainGame->dInfo.isFirst =  (playertype & 0xf) ? false : true;
@@ -3760,40 +3761,39 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		unsigned int ld = BufferIO::Read<uint8_t>(pbuf);
 		int sd = BufferIO::Read<uint8_t>(pbuf);
 		BufferIO::Read<uint8_t>(pbuf);
-		if(mainGame->dInfo.isReplaySkiping)
+		if(mainGame->dInfo.isReplaySkiping || !mainGame->dField.attacker)
 			return true;
+		float xa = mainGame->dField.attacker->curPos.X;
+		float ya = mainGame->dField.attacker->curPos.Y;
+		float xd = 3.95f;
+		float yd = (ca == 0) ? -3.5f : 3.5f;
 		float sy;
 		if (ld != 0) {
 			soundManager.PlaySoundEffect(SOUND_ATTACK);
 			mainGame->dField.attack_target = mainGame->dField.GetCard(cd, ld, sd);
-			myswprintf(event_string, dataManager.GetSysString(1619), dataManager.GetName(mainGame->dField.attacker->code),
-			           dataManager.GetName(mainGame->dField.attack_target->code));
-			float xa = mainGame->dField.attacker->curPos.X;
-			float ya = mainGame->dField.attacker->curPos.Y;
-			float xd = mainGame->dField.attack_target->curPos.X;
-			float yd = mainGame->dField.attack_target->curPos.Y;
-			sy = (float)sqrt((xa - xd) * (xa - xd) + (ya - yd) * (ya - yd)) / 2;
-			mainGame->atk_t = irr::core::vector3df((xa + xd) / 2, (ya + yd) / 2, 0);
-			if (ca == 0)
-				mainGame->atk_r = irr::core::vector3df(0, 0, -atan((xd - xa) / (yd - ya)));
-			else
-				mainGame->atk_r = irr::core::vector3df(0, 0, 3.1415926 - atan((xd - xa) / (yd - ya)));
+			if(mainGame->dField.attack_target) {
+				myswprintf(event_string, dataManager.GetSysString(1619), dataManager.GetName(mainGame->dField.attacker->code),
+				           dataManager.GetName(mainGame->dField.attack_target->code));
+				xd = mainGame->dField.attack_target->curPos.X;
+				yd = mainGame->dField.attack_target->curPos.Y;
+			}
 		} else {
 			soundManager.PlaySoundEffect(SOUND_DIRECT_ATTACK);
 			myswprintf(event_string, dataManager.GetSysString(1620), dataManager.GetName(mainGame->dField.attacker->code));
-			float xa = mainGame->dField.attacker->curPos.X;
-			float ya = mainGame->dField.attacker->curPos.Y;
-			float xd = 3.95f;
-			float yd = 3.5f;
-			if (ca == 0)
-				yd = -3.5f;
-			sy = (float)sqrt((xa - xd) * (xa - xd) + (ya - yd) * (ya - yd)) / 2;
-			mainGame->atk_t = irr::core::vector3df((xa + xd) / 2, (ya + yd) / 2, 0);
-			if (ca == 0)
-				mainGame->atk_r = irr::core::vector3df(0, 0, -atan((xd - xa) / (yd - ya)));
-			else
-				mainGame->atk_r = irr::core::vector3df(0, 0, 3.1415926 - atan((xd - xa) / (yd - ya)));
 		}
+		sy = (float)sqrt((xa - xd) * (xa - xd) + (ya - yd) * (ya - yd)) / 2;
+		int waitFrames = mainGame->gameConf.modern_ui ? (mainGame->gameConf.quick_animation ? 20 : 34) : 40;
+		mainGame->gMutex.lock();
+		mainGame->atk_t = irr::core::vector3df((xa + xd) / 2, (ya + yd) / 2, 0);
+		if (ca == 0)
+			mainGame->atk_r = irr::core::vector3df(0, 0, -atan((xd - xa) / (yd - ya)));
+		else
+			mainGame->atk_r = irr::core::vector3df(0, 0, 3.1415926 - atan((xd - xa) / (yd - ya)));
+		mainGame->atk_start = irr::core::vector3df(xa, ya, mainGame->dField.attacker->curPos.Z);
+		mainGame->atk_end = irr::core::vector3df(xd, yd, 0.0f);
+		mainGame->atk_fx_player = ca;
+		mainGame->atk_anim_frame = 0;
+		mainGame->atk_anim_max = waitFrames;
 		if (auto_watch_mode) {
 			int code = mainGame->dField.attacker->code;
 			if (code > 0) {
@@ -3806,11 +3806,14 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		matManager.GenArrow(sy);
 		mainGame->attack_sv = 0;
 		mainGame->is_attacking = true;
-		mainGame->WaitFrameSignal(40);
-		if (auto_watch_mode) {							  
+		mainGame->gMutex.unlock();
+		mainGame->WaitFrameSignal(waitFrames);
+		mainGame->gMutex.lock();
+		if (auto_watch_mode) {
 			mainGame->showcard = 0;
 		}
 		mainGame->is_attacking = false;
+		mainGame->gMutex.unlock();
 		return true;
 	}
 	case MSG_BATTLE: {
@@ -3831,27 +3834,105 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		if(mainGame->dInfo.isReplaySkiping)
 			return true;
 		mainGame->gMutex.lock();
-		ClientCard* pcard = mainGame->dField.GetCard(ca, la, sa);
-		if(aatk != pcard->attack) {
-			pcard->attack = aatk;
-			myswprintf(pcard->atkstring, L"%d", aatk);
-		}
-		if(adef != pcard->defense) {
-			pcard->defense = adef;
-			myswprintf(pcard->defstring, L"%d", adef);
-		}
-		if(ld) {
-			pcard = mainGame->dField.GetCard(cd, ld, sd);
-			if(datk != pcard->attack) {
-				pcard->attack = datk;
-				myswprintf(pcard->atkstring, L"%d", datk);
+		ClientCard* attacker = mainGame->dField.GetCard(ca, la, sa);
+		if(attacker) {
+			if(aatk != attacker->attack) {
+				attacker->attack = aatk;
+				myswprintf(attacker->atkstring, L"%d", aatk);
 			}
-			if(ddef != pcard->defense) {
-				pcard->defense = ddef;
-				myswprintf(pcard->defstring, L"%d", ddef);
+			if(adef != attacker->defense) {
+				attacker->defense = adef;
+				myswprintf(attacker->defstring, L"%d", adef);
 			}
+		}
+		ClientCard* defender = ld ? mainGame->dField.GetCard(cd, ld, sd) : nullptr;
+		if(defender) {
+			if(datk != defender->attack) {
+				defender->attack = datk;
+				myswprintf(defender->atkstring, L"%d", datk);
+			}
+			if(ddef != defender->defense) {
+				defender->defense = ddef;
+				myswprintf(defender->defstring, L"%d", ddef);
+			}
+		}
+		// [Stage 3 预留接口] 后续在此判断斩杀与原卡密（如青眼白龙 89631139）以接管专属终结演出
+		if(!mainGame->gameConf.modern_ui || !attacker) {
+			mainGame->gMutex.unlock();
+			return true;
+		}
+		const bool quick = mainGame->gameConf.quick_animation != 0;
+		const int fLift = quick ? 4 : 7;
+		const int fLunge = quick ? 3 : 4;
+		const int fHit = quick ? 1 : 2;
+		const int fReturn = quick ? 4 : 6;
+		irr::core::vector3df startPos = attacker->curPos;
+		irr::core::vector3df targetPos = defender
+			? defender->curPos
+			: irr::core::vector3df(3.95f, (ca == 0 ? -3.5f : 3.5f), 0.0f);
+		irr::core::vector3df dir(targetPos.X - startPos.X, targetPos.Y - startPos.Y, 0.0f);
+		float dist = dir.getLength();
+		if(dist > 0.001f)
+			dir /= dist;
+		else
+			dir = irr::core::vector3df(0.0f, (ca == 0 ? -1.0f : 1.0f), 0.0f);
+
+		// 阶段 1：浮起后拉蓄力
+		irr::core::vector3df windupPos = startPos - dir * 0.28f;
+		windupPos.Z = startPos.Z + 0.85f;
+		mainGame->dField.attacker = attacker;
+		mainGame->atk_fx_player = ca;
+		mainGame->atk_charge_active = true;
+		mainGame->atk_charge_frame = 0;
+		mainGame->atk_charge_max = fLift + fLunge;
+		mainGame->atk_charge_pos = startPos;
+		attacker->dPos = (windupPos - startPos) / static_cast<float>(fLift);
+		attacker->dRot = irr::core::vector3df(0.0f, 0.0f, 0.0f);
+		attacker->aniFrame = fLift;
+		attacker->is_moving = true;
+		mainGame->gMutex.unlock();
+		mainGame->WaitFrameSignal(fLift);
+
+		// 阶段 2：高速冲刺撞击
+		mainGame->gMutex.lock();
+		float stopDist = std::max(0.0f, dist - (defender ? 0.55f : 0.35f));
+		irr::core::vector3df lungePos = startPos + dir * stopDist;
+		lungePos.Z = startPos.Z + 0.55f;
+		attacker->dPos = (lungePos - attacker->curPos) / static_cast<float>(fLunge);
+		attacker->dRot = irr::core::vector3df(0.0f, 0.0f, 0.0f);
+		attacker->aniFrame = fLunge;
+		attacker->is_moving = true;
+		mainGame->gMutex.unlock();
+		mainGame->WaitFrameSignal(fLunge);
+
+		// 撞击瞬间：卡顿顿帧 + 斩击光效 + 震屏 + 防方微后退
+		mainGame->gMutex.lock();
+		mainGame->atk_charge_active = false;
+		mainGame->atk_impact_pos = targetPos;
+		mainGame->atk_impact_dir = dir;
+		mainGame->atk_impact_frame = 1;
+		mainGame->atk_impact_max = quick ? 7 : 12;
+		mainGame->cam_shake_max = quick ? 4 : 7;
+		mainGame->cam_shake_frame = mainGame->cam_shake_max;
+		mainGame->cam_shake_amp = defender ? 0.12f : 0.17f;
+		if(defender) {
+			irr::core::vector3df recoilPos = defender->curPos + dir * 0.22f;
+			recoilPos.Z = defender->curPos.Z + 0.12f;
+			defender->dPos = (recoilPos - defender->curPos) / static_cast<float>(fHit);
+			defender->dRot = irr::core::vector3df(0.0f, 0.0f, 0.0f);
+			defender->aniFrame = fHit;
+			defender->is_moving = true;
 		}
 		mainGame->gMutex.unlock();
+		mainGame->WaitFrameSignal(fHit);
+
+		// 阶段 3：平滑回弹归位
+		mainGame->gMutex.lock();
+		mainGame->dField.MoveCard(attacker, fReturn);
+		if(defender)
+			mainGame->dField.MoveCard(defender, fReturn);
+		mainGame->gMutex.unlock();
+		mainGame->WaitFrameSignal(fReturn);
 		return true;
 	}
 	case MSG_ATTACK_DISABLED: {

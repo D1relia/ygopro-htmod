@@ -1386,7 +1386,12 @@ void Game::MainLoop() {
 		atkdy = (float)sin(atkframe);
 		driver->beginScene(true, true, irr::video::SColor(0, 0, 0, 0));
 		gMutex.lock();
+		if(!dInfo.isStarted && (cam_shake_dirty || atk_charge_active || atk_impact_frame > 0)) {
+			ResetAttackEffects();
+			UpdateCameraShake();
+		}
 		if(dInfo.isStarted) {
+			UpdateCameraShake();
 			if(dInfo.isFinished && showcardcode == 1)
 				soundManager.PlayBGM(BGM_WIN);
 			else if(dInfo.isFinished && (showcardcode == 2 || showcardcode == 3))
@@ -5040,6 +5045,7 @@ void Game::ResetZoneSummary() {
 	zone_hover_part = 0;
 	zone_last_setcode_open = false;
 	ClearZoneRevealed();
+	ResetAttackEffects();
 }
 
 void Game::OpenZoneFullWindow(int player, int location) {
@@ -6391,5 +6397,46 @@ void Game::FitSystemPopupWindow(irr::gui::IGUIElement* element) {
 	irr::s32 wx = std::max<irr::s32>(fieldLeft, std::min<irr::s32>(fieldRight - winW, cx - winW / 2));
 	irr::s32 wy = std::max<irr::s32>(fieldTop, std::min<irr::s32>(fieldBot - winH, cy - winH / 2));
 	element->setRelativePosition(irr::core::recti(wx, wy, wx + winW, wy + winH));
+}
+
+void Game::ResetAttackEffects() {
+	is_attacking = 0;
+	atk_anim_frame = 0;
+	atk_charge_active = false;
+	atk_charge_frame = 0;
+	atk_impact_frame = 0;
+	cam_shake_frame = 0;
+}
+
+void Game::UpdateCameraShake() {
+	if(!camera || !driver)
+		return;
+	if(cam_shake_frame > 0) {
+		static const float kShakeX[8] = { 1.00f, -0.85f, 0.72f, -0.56f, 0.42f, -0.28f, 0.16f, -0.08f };
+		static const float kShakeY[8] = { -0.52f, 0.76f, -0.48f, 0.44f, -0.30f, 0.20f, -0.11f, 0.05f };
+		int denom = std::max(1, cam_shake_max);
+		float decay = static_cast<float>(cam_shake_frame) / static_cast<float>(denom);
+		int idx = std::max(0, std::min(7, denom - cam_shake_frame));
+		float ox = kShakeX[idx] * cam_shake_amp * decay;
+		float oy = kShakeY[idx] * cam_shake_amp * decay;
+		irr::core::matrix4 mView;
+		mView.buildCameraLookAtMatrixLH(
+			irr::core::vector3df(gameConf.cam_x + ox, gameConf.cam_y + oy, gameConf.cam_z),
+			irr::core::vector3df(gameConf.cam_look_x + ox, gameConf.cam_look_y + oy, gameConf.cam_look_z),
+			irr::core::vector3df(0, 0, 1));
+		camera->setViewMatrixAffector(mView);
+		driver->setTransform(irr::video::ETS_VIEW, mView);
+		--cam_shake_frame;
+		cam_shake_dirty = true;
+	} else if(cam_shake_dirty) {
+		irr::core::matrix4 mView;
+		mView.buildCameraLookAtMatrixLH(
+			irr::core::vector3df(gameConf.cam_x, gameConf.cam_y, gameConf.cam_z),
+			irr::core::vector3df(gameConf.cam_look_x, gameConf.cam_look_y, gameConf.cam_look_z),
+			irr::core::vector3df(0, 0, 1));
+		camera->setViewMatrixAffector(mView);
+		driver->setTransform(irr::video::ETS_VIEW, mView);
+		cam_shake_dirty = false;
+	}
 }
 }
