@@ -1618,27 +1618,10 @@ void Game::DrawMisc() {
 				irr::s32 y0 = cy - h / 2 + yOff;
 				irr::core::recti rc(x0, y0, x0 + w + 8, y0 + h + 8);
 
-				// 1. 柔和羽化深色暗晕（3 层同心无边框胶囊，压暗杂乱卡图同时不产生硬边/贴纸感）
-				struct HaloLayer { float px; float py; float a; };
-				static const HaloLayer kHalos[3] = {
-					{ 16.0f, 6.5f, 38.0f },
-					{ 10.0f, 4.0f, 64.0f },
-					{  5.0f, 2.0f, 84.0f }
-				};
-				for(int i = 0; i < 3; ++i) {
-					irr::s32 px = static_cast<irr::s32>(kHalos[i].px * yScale + 0.5f);
-					irr::s32 py = static_cast<irr::s32>(kHalos[i].py * yScale + 0.5f);
-					irr::core::recti hr(x0 - px, y0 - py, x0 + w + px, y0 + h + py);
-					int rad = std::max(4, hr.getHeight() / 2);
-					ZoneDrawRoundedFill(driver, hr, rad, irr::video::SColor(static_cast<irr::u32>(finalAlpha * kHalos[i].a), 6, 10, 18));
-				}
-
-				// 2. 轻度下落投影（增强立体悬浮感）
-				irr::s32 shY = std::max<irr::s32>(2, static_cast<irr::s32>(2.0f * yScale + 0.5f));
+				// 方案 A：极细单层正下方贴边影 + 无描边单遍净字（零背景污渍）
+				irr::s32 shY = std::max<irr::s32>(1, static_cast<irr::s32>(1.6f * yScale + 0.5f));
 				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, shY),
-					irr::video::SColor(static_cast<irr::u32>(finalAlpha * 165.0f), 4, 7, 14), false, false, 0);
-
-				// 3. 无描边单遍净字（与顶部 LP 同款锐利字体）
+					irr::video::SColor(static_cast<irr::u32>(finalAlpha * 180.0f), 4, 8, 16), false, false, 0);
 				fnt->drawUstring(lpcstring, rc, irr::video::SColor(aMain, cR, cG, cB), false, false, 0);
 			}
 		} else {

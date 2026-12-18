@@ -3531,7 +3531,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		else
 			myswprintf(event_string, dataManager.GetSysString(1614), val);
 		mainGame->gMutex.lock();
-		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xffef4444 : 0xffff0000;
+		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xfff87171 : 0xffff0000;
 		mainGame->lpplayer = player;
 		mainGame->lpc_anim_frame = 0;
 		mainGame->lpc_heavy = (val >= 3000);
@@ -3733,7 +3733,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		soundManager.PlaySoundEffect(SOUND_DAMAGE);
 		mainGame->lpd = (mainGame->dInfo.lp[player] - final) / 10;
 		mainGame->gMutex.lock();
-		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xffef4444 : 0xff0000ff;
+		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xfff87171 : 0xff0000ff;
 		mainGame->lpplayer = player;
 		mainGame->lpc_anim_frame = 0;
 		mainGame->lpc_heavy = (cost >= 3000);
