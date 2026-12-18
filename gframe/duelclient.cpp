@@ -3896,11 +3896,11 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			return true;
 		}
 		const bool quick = mainGame->gameConf.quick_animation != 0;
-		const int fLift = quick ? 8 : 10;
+		const int fLift = quick ? 7 : 9;
 		const int fHold = quick ? 3 : 4;
 		const int fLunge = quick ? 5 : 6;
 		const int fHit = quick ? 3 : 4;
-		const int fReturn = quick ? 8 : 10;
+		const int fReturn = quick ? 7 : 9;
 		const int totalFrames = fLift + fHold + fLunge + fHit + fReturn;
 
 		irr::core::vector3df startPos = attacker->curPos;
@@ -3936,7 +3936,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			mainGame->atk_def_home_pos = defender->curPos;
 			mainGame->atk_def_home_rot = defender->curRot;
 		}
-		mainGame->atk_windup_pos = startPos - dir * 0.22f + irr::core::vector3df(0.0f, 0.0f, 1.05f);
+		mainGame->atk_windup_pos = startPos - dir * 0.18f + irr::core::vector3df(0.0f, 0.0f, 0.95f);
 		mainGame->atk_lunge_pos = startPos + dir * stopDist + irr::core::vector3df(0.0f, 0.0f, 0.42f);
 		mainGame->atk_motion_dir = dir;
 		mainGame->atk_yaw_delta = yawDelta;
@@ -3946,7 +3946,15 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		attacker->aniFrame = 0;
 		mainGame->gMutex.unlock();
 
-		mainGame->WaitFrameSignal(totalFrames);
+		int guard = totalFrames * 2 + 24;
+		while(guard-- > 0) {
+			mainGame->gMutex.lock();
+			bool done = !mainGame->atk_motion_active || !mainGame->dInfo.isStarted || mainGame->dInfo.isReplaySkiping;
+			mainGame->gMutex.unlock();
+			if(done)
+				break;
+			mainGame->WaitFrameSignal(1);
+		}
 
 		// 收口兜底：确保退出时严格归位且不留状态
 		mainGame->gMutex.lock();
