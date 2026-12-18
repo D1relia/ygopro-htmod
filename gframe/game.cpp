@@ -279,6 +279,8 @@ bool Game::Initialize() {
 		BufferIO::CopyString(gameConf.textfont, mediumFontPath);
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 12);
 	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, gameConf.modern_ui ? 26 : 48);
+	dmgFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 34);
+	dmgHeavyFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 42);
 	float initScale = gameConf.window_height / 640.0f;
 	irr::u32 initTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.92f + 0.5f));
 	irr::u32 initGuiSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.82f + 0.5f));
@@ -3393,14 +3395,20 @@ void Game::OnResize() {
 	irr::gui::CGUITTFont* old_numFont = numFont;
 	irr::gui::CGUITTFont* old_adFont = adFont;
 	irr::gui::CGUITTFont* old_lpcFont = lpcFont;
+	irr::gui::CGUITTFont* old_dmgFont = dmgFont;
+	irr::gui::CGUITTFont* old_dmgHeavyFont = dmgHeavyFont;
 	irr::gui::CGUITTFont* old_textFont = textFont;
 	numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.5 ? 16 * yScale : 8));
 	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.75 ? 12 * yScale : 9));
 	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 26 : 48) * yScale);
+	dmgFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, std::max<irr::u32>(16, static_cast<irr::u32>(34 * yScale + 0.5f)));
+	dmgHeavyFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, std::max<irr::u32>(20, static_cast<irr::u32>(42 * yScale + 0.5f)));
 	textFont = irr::gui::CGUITTFont::createTTFont(env, medPath, (yScale > 0.642 ? static_cast<irr::u32>(gameConf.textfontsize * yScale * 0.92f + 0.5f) : 9));
 	old_numFont->drop();
 	old_adFont->drop();
 	old_lpcFont->drop();
+	if(old_dmgFont) old_dmgFont->drop();
+	if(old_dmgHeavyFont) old_dmgHeavyFont->drop();
 	old_textFont->drop();
 	float uiScale = std::min(xScale, yScale);
 	irr::u32 scaledTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.92f + 0.5f));
@@ -6435,6 +6443,10 @@ void Game::ResetAttackEffects() {
 		atk_trails[i].life = 0;
 	atk_impact_frame = 0;
 	cam_shake_frame = 0;
+	lpc_anim_frame = 0;
+	lpc_heavy = false;
+	lpc_has_world_pos = false;
+	atk_recent_battle = false;
 }
 
 void Game::UpdateAttackMotion() {

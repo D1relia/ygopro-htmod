@@ -1561,10 +1561,69 @@ void Game::DrawMisc() {
 		lpframe--;
 	}
 	if(lpcstring.size()) {
-		if(lpplayer == 0) {
-			DrawShadowText(lpcFont, lpcstring, Resize(400, 472, 922, 520), Resize(0, 2, 2, 0), lpccolor, lpccolor | 0x00ffffff, true, false, 0);
+		if(gameConf.modern_ui) {
+			++lpc_anim_frame;
+			auto* fnt = (lpc_heavy && dmgHeavyFont) ? dmgHeavyFont : (dmgFont ? dmgFont : lpcFont);
+			auto dim = fnt->getDimension(lpcstring.c_str());
+
+			// 默认落点：对应玩家半场中线
+			irr::s32 cx = static_cast<irr::s32>(660.0f * xScale);
+			irr::s32 cy = static_cast<irr::s32>((lpplayer == 0 ? 468.0f : 166.0f) * yScale);
+
+			// 战斗伤害：投影碰撞目标的 3D 世界坐标到屏幕，并做安全边界钳制
+			if(lpc_has_world_pos && smgr && camera) {
+				auto sp = smgr->getSceneCollisionManager()->getScreenCoordinatesFrom3DPosition(
+					lpc_world_pos + irr::core::vector3df(0.0f, 0.0f, 0.35f), camera);
+				irr::s32 minX = static_cast<irr::s32>(360.0f * xScale);
+				irr::s32 maxX = static_cast<irr::s32>(950.0f * xScale);
+				irr::s32 minY = static_cast<irr::s32>(118.0f * yScale);
+				irr::s32 maxY = static_cast<irr::s32>(530.0f * yScale);
+				cx = std::max(minX, std::min(maxX, sp.X));
+				cy = std::max(minY, std::min(maxY, sp.Y - static_cast<irr::s32>(18.0f * yScale)));
+			}
+
+			// 弹性砸落 + 淡出轻度上浮
+			irr::s32 yOff = 0;
+			float alphaMul = 1.0f;
+			if(lpc_anim_frame <= 4) {
+				float t = static_cast<float>(lpc_anim_frame) / 4.0f;
+				float drop = (1.0f - t) * (1.0f - t);
+				float bounce = (lpc_anim_frame == 3) ? (lpc_heavy ? 5.0f : 3.0f) : 0.0f;
+				yOff = static_cast<irr::s32>((-16.0f * drop + bounce) * yScale);
+				alphaMul = 0.35f + 0.65f * t;
+			} else if(lpframe > 0) {
+				float fp = static_cast<float>(10 - lpframe) / 10.0f;
+				yOff = static_cast<irr::s32>(-14.0f * fp * yScale);
+			}
+
+			irr::u32 baseA = (lpccolor >> 24) & 0xff;
+			irr::u32 finalA = static_cast<irr::u32>(std::min(255.0f, baseA * alphaMul));
+			irr::video::SColor mainCol(finalA, (lpccolor >> 16) & 0xff, (lpccolor >> 8) & 0xff, lpccolor & 0xff);
+			irr::video::SColor outlineCol(static_cast<irr::u32>(finalA * 0.92f), 15, 23, 42);
+			irr::video::SColor shadowCol(static_cast<irr::u32>(finalA * 0.55f), 4, 8, 16);
+
+			irr::s32 x0 = cx - static_cast<irr::s32>(dim.Width / 2);
+			irr::s32 y0 = cy - static_cast<irr::s32>(dim.Height / 2) + yOff;
+			irr::core::recti rc(x0, y0, x0 + static_cast<irr::s32>(dim.Width) + 8, y0 + static_cast<irr::s32>(dim.Height) + 8);
+			irr::s32 ol = std::max<irr::s32>(2, static_cast<irr::s32>(2.0f * yScale + 0.5f));
+			irr::s32 shY = std::max<irr::s32>(3, static_cast<irr::s32>(3.5f * yScale + 0.5f));
+
+			// 下落阴影
+			fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, shY), shadowCol, false, false, 0);
+			// 8 方向深色描边（确保纯白场地卡图高可读）
+			static const int kDx[8] = { -1, 1, 0, 0, -1, 1, -1, 1 };
+			static const int kDy[8] = { 0, 0, -1, 1, -1, -1, 1, 1 };
+			for(int k = 0; k < 8; ++k) {
+				fnt->drawUstring(lpcstring, rc + irr::core::position2di(kDx[k] * ol, kDy[k] * ol), outlineCol, false, false, 0);
+			}
+			// 主字
+			fnt->drawUstring(lpcstring, rc, mainCol, false, false, 0);
 		} else {
-			DrawShadowText(lpcFont, lpcstring, Resize(400, 162, 922, 210), Resize(0, 2, 2, 0), lpccolor, lpccolor | 0x00ffffff, true, false, 0);
+			if(lpplayer == 0) {
+				DrawShadowText(lpcFont, lpcstring, Resize(400, 472, 922, 520), Resize(0, 2, 2, 0), lpccolor, lpccolor | 0x00ffffff, true, false, 0);
+			} else {
+				DrawShadowText(lpcFont, lpcstring, Resize(400, 162, 922, 210), Resize(0, 2, 2, 0), lpccolor, lpccolor | 0x00ffffff, true, false, 0);
+			}
 		}
 	}
 	auto ProjectToVirtual = [&](const irr::core::vector3df& pos) -> irr::core::vector2di {
@@ -1623,8 +1682,8 @@ void Game::DrawMisc() {
 		irr::s32 rad = std::max<irr::s32>(5, boxH / 3);
 		irr::core::recti box(sx - boxW / 2, sy - boxH / 2, sx + boxW / 2, sy + boxH / 2);
 
-		irr::video::SColor accentCol = isRight ? irr::video::SColor(235, 248, 113, 113) : irr::video::SColor(235, 56, 189, 248);
-		irr::video::SColor borderCol = isRight ? irr::video::SColor(185, 248, 113, 113) : irr::video::SColor(185, 56, 189, 248);
+		irr::video::SColor accentCol = isRight ? irr::video::SColor(235, 244, 114, 132) : irr::video::SColor(235, 56, 189, 248);
+		irr::video::SColor borderCol = isRight ? irr::video::SColor(185, 244, 114, 132) : irr::video::SColor(185, 56, 189, 248);
 		irr::video::SColor glassTop  = isRight ? irr::video::SColor(168, 52, 26, 44) : irr::video::SColor(168, 22, 42, 68);
 		irr::video::SColor glassBot  = irr::video::SColor(182, 12, 18, 32);
 
@@ -3096,7 +3155,7 @@ void Game::DrawSetcodeDrawer() {
 		? irr::video::SColor(235, 190, 45, 65)
 		: irr::video::SColor(200, 30, 41, 59);
 	irr::video::SColor closeBorder = setcode_drawer_hover_close
-		? irr::video::SColor(255, 248, 113, 113)
+		? irr::video::SColor(255, 244, 114, 132)
 		: irr::video::SColor(165, 86, 108, 136);
 	irr::video::SColor closeFg = setcode_drawer_hover_close
 		? irr::video::SColor(255, 255, 255, 255)
@@ -4852,18 +4911,18 @@ void Game::DrawAttackEffects() {
 	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 
 	bool isOpp = (atk_fx_player == 1);
-	irr::u32 dR = isOpp ? 95 : 8;
-	irr::u32 dG = isOpp ? 14 : 44;
-	irr::u32 dB = isOpp ? 34 : 88;
-	irr::u32 oR = isOpp ? 248 : 20;
-	irr::u32 oG = isOpp ? 62 : 188;
-	irr::u32 oB = isOpp ? 96 : 255;
-	irr::u32 mR = isOpp ? 255 : 135;
-	irr::u32 mG = isOpp ? 158 : 232;
-	irr::u32 mB = isOpp ? 140 : 255;
-	irr::u32 cR = isOpp ? 255 : 238;
-	irr::u32 cG = isOpp ? 244 : 252;
-	irr::u32 cB = isOpp ? 238 : 255;
+	irr::u32 dR = isOpp ? 88 : 12;
+	irr::u32 dG = isOpp ? 26 : 48;
+	irr::u32 dB = isOpp ? 40 : 74;
+	irr::u32 oR = isOpp ? 244 : 56;
+	irr::u32 oG = isOpp ? 114 : 189;
+	irr::u32 oB = isOpp ? 132 : 248;
+	irr::u32 mR = isOpp ? 253 : 186;
+	irr::u32 mG = isOpp ? 188 : 230;
+	irr::u32 mB = isOpp ? 198 : 253;
+	irr::u32 cR = isOpp ? 255 : 240;
+	irr::u32 cG = isOpp ? 241 : 249;
+	irr::u32 cB = isOpp ? 243 : 255;
 
 	float cardHalfW = std::max(0.20f, fabsf(matManager.vCardFront[0].Pos.X));
 	float cardHalfH = std::max(0.30f, fabsf(matManager.vCardFront[0].Pos.Y));

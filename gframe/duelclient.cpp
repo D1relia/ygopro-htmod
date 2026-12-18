@@ -1561,6 +1561,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_SELECT_BATTLECMD: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
+		mainGame->atk_recent_battle = false;
 		mainGame->gMutex.unlock();
 		/*int selecting_player = */BufferIO::Read<uint8_t>(pbuf);
 		int desc, count, con, seq/*, diratt*/;
@@ -1628,6 +1629,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_SELECT_IDLECMD: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
+		mainGame->atk_recent_battle = false;
 		mainGame->gMutex.unlock();
 		/*int selecting_player = */BufferIO::Read<uint8_t>(pbuf);
 		int desc, count, con, seq;
@@ -2847,6 +2849,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_NEW_PHASE: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
+		mainGame->atk_recent_battle = false;
 		mainGame->gMutex.unlock();
 		unsigned short phase = BufferIO::Read<uint16_t>(pbuf);
 		mainGame->btnPhaseStatus->setVisible(false);
@@ -3525,10 +3528,21 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			myswprintf(event_string, dataManager.GetSysString(1613), val);
 		else
 			myswprintf(event_string, dataManager.GetSysString(1614), val);
-		mainGame->lpccolor = 0xffff0000;
+		mainGame->gMutex.lock();
+		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xfff47284 : 0xffff0000;
 		mainGame->lpplayer = player;
+		mainGame->lpc_anim_frame = 0;
+		mainGame->lpc_heavy = (val >= 3000);
+		if(mainGame->gameConf.modern_ui && mainGame->atk_recent_battle) {
+			mainGame->lpc_has_world_pos = true;
+			mainGame->lpc_world_pos = mainGame->atk_recent_pos;
+			mainGame->atk_recent_battle = false;
+		} else {
+			mainGame->lpc_has_world_pos = false;
+		}
 		myswprintf(textBuffer, L"-%d", val);
 		mainGame->lpcstring = textBuffer;
+		mainGame->gMutex.unlock();
 		mainGame->WaitFrameSignal(30);
 		mainGame->lpframe = 10;
 		mainGame->WaitFrameSignal(11);
@@ -3554,10 +3568,15 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			myswprintf(event_string, dataManager.GetSysString(1615), val);
 		else
 			myswprintf(event_string, dataManager.GetSysString(1616), val);
-		mainGame->lpccolor = 0xff00ff00;
+		mainGame->gMutex.lock();
+		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xff34d399 : 0xff00ff00;
 		mainGame->lpplayer = player;
+		mainGame->lpc_anim_frame = 0;
+		mainGame->lpc_heavy = (val >= 3000);
+		mainGame->lpc_has_world_pos = false;
 		myswprintf(textBuffer, L"+%d", val);
 		mainGame->lpcstring = textBuffer;
+		mainGame->gMutex.unlock();
 		mainGame->WaitFrameSignal(30);
 		mainGame->lpframe = 10;
 		mainGame->WaitFrameSignal(11);
@@ -3706,10 +3725,15 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		}
 		soundManager.PlaySoundEffect(SOUND_DAMAGE);
 		mainGame->lpd = (mainGame->dInfo.lp[player] - final) / 10;
-		mainGame->lpccolor = 0xff0000ff;
+		mainGame->gMutex.lock();
+		mainGame->lpccolor = mainGame->gameConf.modern_ui ? 0xfff47284 : 0xff0000ff;
 		mainGame->lpplayer = player;
+		mainGame->lpc_anim_frame = 0;
+		mainGame->lpc_heavy = (cost >= 3000);
+		mainGame->lpc_has_world_pos = false;
 		myswprintf(textBuffer, L"-%d", cost);
 		mainGame->lpcstring = textBuffer;
+		mainGame->gMutex.unlock();
 		mainGame->WaitFrameSignal(30);
 		mainGame->lpframe = 10;
 		mainGame->WaitFrameSignal(11);
@@ -3922,6 +3946,8 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->dField.attacker = attacker;
 		mainGame->atk_fx_player = ca;
 		mainGame->atk_end = targetPos;
+		mainGame->atk_recent_battle = true;
+		mainGame->atk_recent_pos = targetPos;
 		mainGame->atk_f_lift = fLift;
 		mainGame->atk_f_hold = fHold;
 		mainGame->atk_f_lunge = fLunge;
