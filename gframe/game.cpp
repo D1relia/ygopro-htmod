@@ -1412,6 +1412,8 @@ void Game::MainLoop() {
 			smgr->drawAll();
 			driver->setMaterial(irr::video::IdentityMaterial);
 			driver->clearZBuffer();
+			if(gameConf.modern_ui)
+				DrawModernAttackReadyMarkers();
 		} else if(is_building) {
 			soundManager.PlayBGM(BGM_DECK);
 			DrawBackImage(imageManager.tBackGround_deck);

@@ -893,7 +893,7 @@ void Game::DrawCard(ClientCard* pcard) {
 		driver->setMaterial(matManager.mTexture);
 		driver->drawVertexPrimitiveList(matManager.vNegate, 4, matManager.iRectangle, 2);
 	}
-	if(pcard->cmdFlag & COMMAND_ATTACK) {
+	if((pcard->cmdFlag & COMMAND_ATTACK) && !gameConf.modern_ui) {
 		matManager.mTexture.setTexture(0, imageManager.tAttack);
 		driver->setMaterial(matManager.mTexture);
 		irr::core::matrix4 atk;
@@ -1576,7 +1576,7 @@ void Game::DrawMisc() {
 				auto sp = smgr->getSceneCollisionManager()->getScreenCoordinatesFrom3DPosition(
 					lpc_world_pos + irr::core::vector3df(0.0f, 0.0f, 0.45f), camera);
 				irr::s32 liftPx = lpc_is_direct
-					? static_cast<irr::s32>((lpplayer == 0 ? 28.0f : 12.0f) * yScale)
+					? static_cast<irr::s32>((lpplayer == 0 ? 24.0f : -22.0f) * yScale)
 					: static_cast<irr::s32>(34.0f * yScale);
 				irr::s32 minX = static_cast<irr::s32>(360.0f * xScale);
 				irr::s32 maxX = static_cast<irr::s32>(955.0f * xScale);
@@ -5243,5 +5243,139 @@ void Game::DrawAttackEffects() {
 	}
 
 	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
+}
+
+void Game::DrawModernAttackReadyMarkers() {
+	if(!gameConf.modern_ui || !driver || !smgr || !camera)
+		return;
+	if(dField.attackable_cards.empty())
+		return;
+	if(atk_motion_active || is_attacking || atk_beam_active)
+		return;
+	if(wBigCard && wBigCard->isVisible())
+		return;
+
+	static const irr::video::SMaterial mat2D = []() {
+		irr::video::SMaterial m;
+		m.Lighting = false;
+		m.ZBuffer = irr::video::ECFN_DISABLED;
+		m.ZWriteEnable = irr::video::EZW_OFF;
+		m.BackfaceCulling = false;
+		m.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
+		return m;
+	}();
+
+	std::vector<irr::video::S3DVertex> verts;
+	std::vector<irr::u16> indices;
+	verts.reserve(256);
+	indices.reserve(384);
+
+	auto pushTri = [&](float x1, float y1, float x2, float y2, float x3, float y3, irr::video::SColor col) {
+		if(col.getAlpha() == 0)
+			return;
+		irr::u16 base = static_cast<irr::u16>(verts.size());
+		verts.emplace_back(x1, y1, 0.0f, 0.0f, 0.0f, 1.0f, col, 0.0f, 0.0f);
+		verts.emplace_back(x2, y2, 0.0f, 0.0f, 0.0f, 1.0f, col, 0.0f, 0.0f);
+		verts.emplace_back(x3, y3, 0.0f, 0.0f, 0.0f, 1.0f, col, 0.0f, 0.0f);
+		indices.push_back(base);
+		indices.push_back(static_cast<irr::u16>(base + 1));
+		indices.push_back(static_cast<irr::u16>(base + 2));
+	};
+
+	auto pushChevron = [&](float cx, float apexY, float halfSpan, float drop, float thick, irr::video::SColor col) {
+		// Left wing quad (2 tris)
+		pushTri(cx, apexY, cx - halfSpan, apexY + drop, cx - halfSpan, apexY + drop + thick, col);
+		pushTri(cx, apexY, cx - halfSpan, apexY + drop + thick, cx, apexY + thick, col);
+		// Right wing quad (2 tris)
+		pushTri(cx, apexY, cx, apexY + thick, cx + halfSpan, apexY + drop + thick, col);
+		pushTri(cx, apexY, cx + halfSpan, apexY + drop + thick, cx + halfSpan, apexY + drop, col);
+	};
+
+	auto pushDiamond = [&](float cx, float topY, float botY, float halfW, irr::video::SColor col) {
+		float midY = (topY + botY) * 0.5f;
+		pushTri(cx, topY, cx - halfW, midY, cx + halfW, midY, col);
+		pushTri(cx, botY, cx + halfW, midY, cx - halfW, midY, col);
+	};
+
+	const float tSec = device ? (static_cast<float>(device->getTimer()->getTime()) * 0.001f) : 0.0f;
+	const float period = 1.55f;
+	const float s = 14.0f * yScale;
+	const float pad = 1.2f * yScale;
+	const irr::video::SColor backCol(185, 5, 16, 30);
+
+	for(ClientCard* pcard : dField.attackable_cards) {
+		if(!pcard || !(pcard->cmdFlag & COMMAND_ATTACK) || pcard->location != LOCATION_MZONE)
+			continue;
+
+		irr::core::vector3df anchor = pcard->curPos + irr::core::vector3df(0.0f, -0.41f, 0.08f);
+		irr::core::position2di sp = smgr->getSceneCollisionManager()->getScreenCoordinatesFrom3DPosition(anchor, camera);
+		float cx = static_cast<float>(sp.X);
+		float cy = static_cast<float>(sp.Y);
+
+		const bool hovered = (dField.hovered_card == pcard);
+		if(hovered)
+			cy -= 3.0f * yScale;
+
+		float phase = fmodf(tSec / period + static_cast<float>(pcard->sequence) * 0.19f, 1.0f);
+
+		// 下翼激活窗口 [0.00, 0.48]
+		float lowA = 130.0f;
+		if(phase <= 0.48f) {
+			float u = phase / 0.48f;
+			lowA = 130.0f + 115.0f * sinf(kAtkPi * u);
+		}
+		// 上翼激活窗口 [0.18, 0.70]
+		float upA = 170.0f;
+		float coreA = 130.0f;
+		if(phase >= 0.18f && phase <= 0.70f) {
+			float u = (phase - 0.18f) / 0.52f;
+			float arch = sinf(kAtkPi * u);
+			upA = 170.0f + 85.0f * arch;
+			coreA = 150.0f + 105.0f * arch;
+		}
+		if(hovered) {
+			lowA = 255.0f;
+			upA = 255.0f;
+			coreA = 255.0f;
+		}
+
+		const irr::video::SColor colLow(static_cast<irr::u32>(lowA), 56, 189, 248);
+		const irr::video::SColor colUp(static_cast<irr::u32>(upA), 56, 189, 248);
+		const irr::video::SColor colCore(static_cast<irr::u32>(coreA), 240, 249, 255);
+
+		// 1. 深色反差衬底
+		pushChevron(cx, cy + 0.04f * s - pad, 0.75f * s + pad, 0.52f * s, 0.22f * s + 2.0f * pad, backCol);
+		pushChevron(cx, cy - 0.50f * s - pad, 0.95f * s + pad, 0.66f * s, 0.26f * s + 2.0f * pad, backCol);
+		pushDiamond(cx, cy - 0.12f * s - pad, cy + 0.64f * s + pad, 0.09f * s + pad, backCol);
+
+		// 2. 下翼（副折翼 ∧）
+		pushChevron(cx, cy + 0.04f * s, 0.75f * s, 0.52f * s, 0.22f * s, colLow);
+
+		// 3. 上翼（主折翼 ∧）+ 细亮芯
+		pushChevron(cx, cy - 0.50f * s, 0.95f * s, 0.66f * s, 0.26f * s, colUp);
+		pushChevron(cx, cy - 0.42f * s, 0.80f * s, 0.55f * s, 0.08f * s, colCore);
+
+		// 4. 中轴光针
+		pushDiamond(cx, cy - 0.12f * s, cy + 0.64f * s, 0.09f * s, colCore);
+
+		// 5. 极淡上飘回波 [0.36, 0.88]
+		if(phase >= 0.36f && phase <= 0.88f) {
+			float u = (phase - 0.36f) / 0.52f;
+			float drift = 7.5f * yScale * u;
+			irr::u32 echoA = static_cast<irr::u32>(115.0f * (1.0f - u));
+			if(echoA > 0) {
+				pushChevron(cx, cy - 0.50f * s - drift, 0.95f * s, 0.66f * s, std::max(1.0f, 1.0f * yScale),
+					irr::video::SColor(echoA, 56, 189, 248));
+			}
+		}
+	}
+
+	if(!indices.empty()) {
+		driver->setMaterial(mat2D);
+		driver->draw2DVertexPrimitiveList(
+			verts.data(), static_cast<irr::u32>(verts.size()),
+			indices.data(), static_cast<irr::u32>(indices.size() / 3),
+			irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES, irr::video::EIT_16BIT);
+	}
 }
 }

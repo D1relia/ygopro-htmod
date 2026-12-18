@@ -369,6 +369,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	void UpdateCameraShake();
 	void UpdateAttackMotion();
 	void DrawAttackEffects();
+	void DrawModernAttackReadyMarkers();
 
 	struct CardGridItem {
 		int origIndex{ -1 };

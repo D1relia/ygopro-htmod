@@ -3813,7 +3813,8 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		float xa = mainGame->dField.attacker->curPos.X;
 		float ya = mainGame->dField.attacker->curPos.Y;
 		float xd = 3.95f;
-		float yd = (ca == 0) ? -3.5f : 3.5f;
+		float yd = mainGame->gameConf.modern_ui ? ((ca == 0) ? -3.2f : 3.2f) : ((ca == 0) ? -3.5f : 3.5f);
+		float zd = mainGame->gameConf.modern_ui ? 0.05f : 0.0f;
 		float sy;
 		ClientCard* tgtCard = nullptr;
 		if (ld != 0) {
@@ -3841,7 +3842,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		else
 			mainGame->atk_r = irr::core::vector3df(0, 0, 3.1415926 - atan((xd - xa) / (yd - ya)));
 		mainGame->atk_start = irr::core::vector3df(xa, ya, mainGame->dField.attacker->curPos.Z);
-		mainGame->atk_end = irr::core::vector3df(xd, yd, 0.0f);
+		mainGame->atk_end = irr::core::vector3df(xd, yd, zd);
 		mainGame->atk_fx_player = ca;
 		mainGame->atk_fx_direct = (ld == 0);
 		mainGame->atk_fx_attacker = mainGame->dField.attacker;
@@ -3940,7 +3941,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		irr::core::vector3df startPos = attacker->curPos;
 		irr::core::vector3df targetPos = defender
 			? defender->curPos
-			: irr::core::vector3df(3.95f, (ca == 0 ? -3.5f : 3.5f), 0.0f);
+			: irr::core::vector3df(3.95f, (ca == 0 ? -3.2f : 3.2f), 0.05f);
 		irr::core::vector3df dir(targetPos.X - startPos.X, targetPos.Y - startPos.Y, 0.0f);
 		float dist = dir.getLength();
 		if(dist > 0.001f)
@@ -3950,7 +3951,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 
 		float rawYaw = (ca == 0) ? atan2f(dir.X, -dir.Y) : atan2f(-dir.X, dir.Y);
 		float yawDelta = std::max(-0.44f, std::min(0.44f, rawYaw));
-		float stopDist = std::max(0.0f, dist - (defender ? 0.48f : 0.50f));
+		float stopDist = std::max(0.0f, dist - (defender ? 0.48f : 0.40f));
 
 		mainGame->dField.attacker = attacker;
 		mainGame->atk_fx_player = ca;
