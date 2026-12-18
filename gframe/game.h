@@ -662,6 +662,7 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	bool atk_can_pitch{ false };
 	bool atk_def_can_pitch{ false };
 	bool atk_impact_fired{ false };
+	bool atk_heavy_hit{ false };
 	ClientCard* atk_motion_attacker{ nullptr };
 	ClientCard* atk_motion_defender{ nullptr };
 	irr::core::vector3df atk_home_pos;

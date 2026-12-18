@@ -3781,7 +3781,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		float xa = mainGame->dField.attacker->curPos.X;
 		float ya = mainGame->dField.attacker->curPos.Y;
 		float xd = 3.95f;
-		float yd = (ca == 0) ? -3.5f : 3.5f;
+		float yd = (ca == 0) ? (mainGame->gameConf.modern_ui ? -2.25f : -3.5f) : (mainGame->gameConf.modern_ui ? 2.25f : 3.5f);
 		float sy;
 		ClientCard* tgtCard = nullptr;
 		if (ld != 0) {
@@ -3896,17 +3896,18 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			return true;
 		}
 		const bool quick = mainGame->gameConf.quick_animation != 0;
+		const bool isHeavy = (aatk >= 3000);
 		const int fLift = quick ? 7 : 9;
-		const int fHold = quick ? 3 : 4;
+		const int fHold = quick ? (isHeavy ? 4 : 3) : (isHeavy ? 5 : 4);
 		const int fLunge = quick ? 5 : 6;
-		const int fHit = quick ? 3 : 4;
-		const int fReturn = quick ? 7 : 9;
+		const int fHit = quick ? (isHeavy ? 6 : 5) : (isHeavy ? 7 : 6);
+		const int fReturn = quick ? 9 : 11;
 		const int totalFrames = fLift + fHold + fLunge + fHit + fReturn;
 
 		irr::core::vector3df startPos = attacker->curPos;
 		irr::core::vector3df targetPos = defender
 			? defender->curPos
-			: irr::core::vector3df(3.95f, (ca == 0 ? -3.5f : 3.5f), 0.0f);
+			: irr::core::vector3df(3.95f, (ca == 0 ? -2.25f : 2.25f), 0.0f);
 		irr::core::vector3df dir(targetPos.X - startPos.X, targetPos.Y - startPos.Y, 0.0f);
 		float dist = dir.getLength();
 		if(dist > 0.001f)
@@ -3916,10 +3917,11 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 
 		float rawYaw = (ca == 0) ? atan2f(dir.X, -dir.Y) : atan2f(-dir.X, dir.Y);
 		float yawDelta = std::max(-0.44f, std::min(0.44f, rawYaw));
-		float stopDist = std::max(0.0f, dist - (defender ? 0.50f : 0.30f));
+		float stopDist = std::max(0.0f, dist - (defender ? 0.48f : 0.28f));
 
 		mainGame->dField.attacker = attacker;
 		mainGame->atk_fx_player = ca;
+		mainGame->atk_end = targetPos;
 		mainGame->atk_f_lift = fLift;
 		mainGame->atk_f_hold = fHold;
 		mainGame->atk_f_lunge = fLunge;
@@ -3928,6 +3930,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->atk_can_pitch = (attacker->position & POS_ATTACK) != 0;
 		mainGame->atk_def_can_pitch = defender && ((defender->position & POS_ATTACK) != 0);
 		mainGame->atk_impact_fired = false;
+		mainGame->atk_heavy_hit = isHeavy;
 		mainGame->atk_motion_attacker = attacker;
 		mainGame->atk_motion_defender = defender;
 		mainGame->atk_home_pos = startPos;
