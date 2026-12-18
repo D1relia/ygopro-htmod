@@ -1577,7 +1577,7 @@ void Game::DrawMisc() {
 					lpc_world_pos + irr::core::vector3df(0.0f, 0.0f, 0.45f), camera);
 				irr::s32 liftPx = lpc_is_direct
 					? static_cast<irr::s32>((lpplayer == 0 ? 24.0f : -34.0f) * yScale)
-					: static_cast<irr::s32>(34.0f * yScale);
+					: static_cast<irr::s32>(46.0f * yScale);
 				irr::s32 minX = static_cast<irr::s32>(360.0f * xScale);
 				irr::s32 maxX = static_cast<irr::s32>(955.0f * xScale);
 				irr::s32 minY = static_cast<irr::s32>(94.0f * yScale);
@@ -5246,147 +5246,141 @@ void Game::DrawAttackEffects() {
 }
 
 void Game::DrawModernAttackReadyMarkers() {
-	if(!gameConf.modern_ui || !driver || !smgr || !camera)
+	if(!gameConf.modern_ui || !driver)
 		return;
 	if(atk_motion_active || is_attacking)
 		return;
-	if(wBigCard && wBigCard->isVisible())
-		return;
 
-	const irr::core::dimension2du screenSize = driver->getScreenSize();
-	if(screenSize.Width == 0 || screenSize.Height == 0)
-		return;
-	const float invW = 2.0f / static_cast<float>(screenSize.Width);
-	const float invH = 2.0f / static_cast<float>(screenSize.Height);
+	// 与 3D 引导线完全一致：使用当前 3D 相机矩阵，世界矩阵置为单位阵
+	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 
-	std::vector<irr::video::S3DVertex> verts;
-	std::vector<irr::u16> indices;
-	verts.reserve(256);
-	indices.reserve(384);
+	// 己方终版单色相四层色阶（复用 DrawAttackEffects 规范）
+	constexpr irr::u32 dR = 12, dG = 48, dB = 74;
+	constexpr irr::u32 oR = 56, oG = 189, oB = 248;
+	constexpr irr::u32 mR = 186, mG = 230, mB = 253;
+	constexpr irr::u32 cR = 240, cG = 249, cB = 255;
 
-	auto toNDCX = [invW](float px) { return px * invW - 1.0f; };
-	auto toNDCY = [invH](float py) { return 1.0f - py * invH; };
-
-	auto pushTri = [&](float x1, float y1, float x2, float y2, float x3, float y3, irr::video::SColor col) {
+	auto drawWing3D = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick, irr::video::SColor col) {
 		if(col.getAlpha() == 0)
 			return;
-		irr::u16 base = static_cast<irr::u16>(verts.size());
-		verts.emplace_back(toNDCX(x1), toNDCY(y1), 0.0f, 0.0f, 0.0f, 1.0f, col, 0.0f, 0.0f);
-		verts.emplace_back(toNDCX(x2), toNDCY(y2), 0.0f, 0.0f, 0.0f, 1.0f, col, 0.0f, 0.0f);
-		verts.emplace_back(toNDCX(x3), toNDCY(y3), 0.0f, 0.0f, 0.0f, 1.0f, col, 0.0f, 0.0f);
-		indices.push_back(base);
-		indices.push_back(static_cast<irr::u16>(base + 1));
-		indices.push_back(static_cast<irr::u16>(base + 2));
+		float tipY = apexY - dirY * drop;
+		float innerApexY = apexY - dirY * thick;
+		float innerTipY = tipY - dirY * thick;
+		const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+		const irr::core::vector2df uv(0.0f, 0.0f);
+		irr::video::S3DVertex v[6];
+		v[0] = irr::video::S3DVertex(cx - halfW, tipY, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[1] = irr::video::S3DVertex(cx, apexY, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[2] = irr::video::S3DVertex(cx + halfW, tipY, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[3] = irr::video::S3DVertex(cx - halfW, innerTipY, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[4] = irr::video::S3DVertex(cx, innerApexY, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[5] = irr::video::S3DVertex(cx + halfW, innerTipY, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		static const irr::u16 idx[12] = { 0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4 };
+		driver->drawVertexPrimitiveList(v, 6, idx, 4, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
 	};
 
-	auto pushChevron = [&](float cx, float apexY, float halfSpan, float drop, float thick, irr::video::SColor col) {
-		pushTri(cx, apexY, cx - halfSpan, apexY + drop, cx - halfSpan, apexY + drop + thick, col);
-		pushTri(cx, apexY, cx - halfSpan, apexY + drop + thick, cx, apexY + thick, col);
-		pushTri(cx, apexY, cx, apexY + thick, cx + halfSpan, apexY + drop + thick, col);
-		pushTri(cx, apexY, cx + halfSpan, apexY + drop + thick, cx + halfSpan, apexY + drop, col);
+	auto drawDiamondNeedle3D = [&](float cx, float yBack, float yFront, float z, float halfW, irr::video::SColor col) {
+		if(col.getAlpha() == 0)
+			return;
+		float yMid = (yBack + yFront) * 0.5f;
+		const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+		const irr::core::vector2df uv(0.0f, 0.0f);
+		irr::video::S3DVertex v[4];
+		v[0] = irr::video::S3DVertex(cx, yFront, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[1] = irr::video::S3DVertex(cx - halfW, yMid, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[2] = irr::video::S3DVertex(cx, yBack, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		v[3] = irr::video::S3DVertex(cx + halfW, yMid, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
+		static const irr::u16 idx[6] = { 0, 1, 2, 0, 2, 3 };
+		driver->drawVertexPrimitiveList(v, 4, idx, 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
 	};
 
-	auto pushDiamond = [&](float cx, float topY, float botY, float halfW, irr::video::SColor col) {
-		float midY = (topY + botY) * 0.5f;
-		pushTri(cx, topY, cx - halfW, midY, cx + halfW, midY, col);
-		pushTri(cx, botY, cx + halfW, midY, cx - halfW, midY, col);
+	auto draw4LayerWing = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick, float intensity) {
+		// 1. 深蓝柔衬底（外扩 +0.038f）
+		driver->setMaterial(GetAttackBackMaterial(false));
+		drawWing3D(cx, apexY + dirY * 0.038f, z, dirY, halfW + 0.038f, drop + 0.024f, thick + 0.076f,
+			AtkCol(0.56f * intensity, dR, dG, dB));
+		// 2. 宽幅 #38BDF8 外晕（外扩 +0.022f）
+		driver->setMaterial(GetAttackGlowMaterial(false));
+		drawWing3D(cx, apexY + dirY * 0.022f, z + 0.004f, dirY, halfW + 0.022f, drop + 0.012f, thick + 0.044f,
+			AtkCol(0.68f * intensity, oR, oG, oB));
+		// 3. #BAE6FD 过渡带（基准宽度）
+		drawWing3D(cx, apexY, z + 0.008f, dirY, halfW, drop, thick,
+			AtkCol(0.82f * intensity, mR, mG, mB));
+		// 4. #F0F9FF 能量亮芯（0.42x 宽度）
+		float coreThick = thick * 0.42f;
+		float coreOffset = dirY * ((thick - coreThick) * 0.5f);
+		drawWing3D(cx, apexY - coreOffset, z + 0.012f, dirY, halfW * 0.90f, drop * 0.92f, coreThick,
+			AtkCol(0.96f * intensity, cR, cG, cB));
 	};
 
 	const float tSec = device ? (static_cast<float>(device->getTimer()->getTime()) * 0.001f) : 0.0f;
 	const float period = 1.55f;
-	const float s = 14.0f * yScale;
-	const float pad = 1.2f * yScale;
-	const irr::video::SColor backCol(185, 5, 16, 30);
+	constexpr float cardHalfH = 0.5f;
 
-	// 严格对齐原版 tAttack 显示条件：遍历 mzone 检查 COMMAND_ATTACK
 	for(int p = 0; p < 2; ++p) {
 		for(ClientCard* pcard : dField.mzone[p]) {
 			if(!pcard || !(pcard->cmdFlag & COMMAND_ATTACK))
 				continue;
 
-			irr::core::vector3df anchor = pcard->curPos + irr::core::vector3df(0.0f, -0.41f, 0.08f);
-			irr::core::position2di sp = smgr->getSceneCollisionManager()->getScreenCoordinatesFrom3DPosition(anchor, camera);
-			float cx = static_cast<float>(sp.X);
-			float cy = static_cast<float>(sp.Y);
-
+			// 已结合直攻锚点核对：己方(controler==0)面向对手为 -Y，对手(controler==1)面向己方为 +Y
+			const float dirY = (pcard->controler == 0) ? -1.0f : 1.0f;
 			const bool hovered = (dField.hovered_card == pcard);
-			if(hovered)
-				cy -= 3.0f * yScale;
+
+			const float baseX = pcard->curPos.X;
+			const float baseY = pcard->curPos.Y + dirY * (cardHalfH + (hovered ? 0.06f : 0.0f));
+			const float baseZ = pcard->curPos.Z + 0.05f + (hovered ? 0.06f : 0.0f);
 
 			float phase = fmodf(tSec / period + static_cast<float>(pcard->sequence) * 0.19f, 1.0f);
 
-			// 下翼激活窗口 [0.00, 0.48]
-			float lowA = 130.0f;
+			// 下翼激活窗口 [0.00, 0.48]：0.45 -> 0.75
+			float lowInt = 0.45f;
 			if(phase <= 0.48f) {
 				float u = phase / 0.48f;
-				lowA = 130.0f + 115.0f * sinf(kAtkPi * u);
+				lowInt = 0.45f + 0.30f * sinf(kAtkPi * u);
 			}
-			// 上翼激活窗口 [0.18, 0.70]
-			float upA = 170.0f;
-			float coreA = 130.0f;
+			// 上翼滞后窗口 [0.18, 0.70]：0.52 -> 0.78
+			float upInt = 0.52f;
 			if(phase >= 0.18f && phase <= 0.70f) {
 				float u = (phase - 0.18f) / 0.52f;
-				float arch = sinf(kAtkPi * u);
-				upA = 170.0f + 85.0f * arch;
-				coreA = 150.0f + 105.0f * arch;
+				upInt = 0.52f + 0.26f * sinf(kAtkPi * u);
 			}
 			if(hovered) {
-				lowA = 255.0f;
-				upA = 255.0f;
-				coreA = 255.0f;
+				lowInt = 1.0f;
+				upInt = 1.0f;
 			}
 
-			const irr::video::SColor colLow(static_cast<irr::u32>(lowA), 56, 189, 248);
-			const irr::video::SColor colUp(static_cast<irr::u32>(upA), 56, 189, 248);
-			const irr::video::SColor colCore(static_cast<irr::u32>(coreA), 240, 249, 255);
+			// 1. 下翼（副折翼 ∧）：翼尖 baseY + dirY * 0.04f -> 翼尾 baseY - dirY * 0.14f，半宽 0.24f，厚 0.055f
+			draw4LayerWing(baseX, baseY + dirY * 0.04f, baseZ, dirY, 0.24f, 0.18f, 0.055f, lowInt);
 
-			// 1. 深色反差衬底
-			pushChevron(cx, cy + 0.04f * s - pad, 0.75f * s + pad, 0.52f * s, 0.22f * s + 2.0f * pad, backCol);
-			pushChevron(cx, cy - 0.50f * s - pad, 0.95f * s + pad, 0.66f * s, 0.26f * s + 2.0f * pad, backCol);
-			pushDiamond(cx, cy - 0.12f * s - pad, cy + 0.64f * s + pad, 0.09f * s + pad, backCol);
+			// 2. 上翼（主折翼 ∧）：翼尖 baseY + dirY * 0.27f -> 翼尾 baseY + dirY * 0.05f，半宽 0.30f，厚 0.065f
+			draw4LayerWing(baseX, baseY + dirY * 0.27f, baseZ + 0.002f, dirY, 0.30f, 0.22f, 0.065f, upInt);
 
-			// 2. 下翼（副折翼 ∧）
-			pushChevron(cx, cy + 0.04f * s, 0.75f * s, 0.52f * s, 0.22f * s, colLow);
+			// 3. 中轴光针：半宽 0.028f，纵向 baseY - dirY * 0.12f 至 baseY + dirY * 0.18f
+			float needleInt = hovered ? 1.0f : std::max(lowInt, upInt);
+			driver->setMaterial(GetAttackBackMaterial(false));
+			drawDiamondNeedle3D(baseX, baseY - dirY * 0.14f, baseY + dirY * 0.20f, baseZ + 0.006f, 0.048f,
+				AtkCol(0.50f * needleInt, dR, dG, dB));
+			driver->setMaterial(GetAttackGlowMaterial(false));
+			drawDiamondNeedle3D(baseX, baseY - dirY * 0.12f, baseY + dirY * 0.18f, baseZ + 0.014f, 0.028f,
+				AtkCol(0.95f * needleInt, cR, cG, cB));
 
-			// 3. 上翼（主折翼 ∧）+ 细亮芯
-			pushChevron(cx, cy - 0.50f * s, 0.95f * s, 0.66f * s, 0.26f * s, colUp);
-			pushChevron(cx, cy - 0.42f * s, 0.80f * s, 0.55f * s, 0.08f * s, colCore);
-
-			// 4. 中轴光针
-			pushDiamond(cx, cy - 0.12f * s, cy + 0.64f * s, 0.09f * s, colCore);
-
-			// 5. 极淡上飘回波 [0.36, 0.88]
+			// 4. 极淡上飘回波 [0.36, 0.88]：沿 dirY 前移 0 -> 0.18f，Alpha 0.42 -> 0
 			if(phase >= 0.36f && phase <= 0.88f) {
 				float u = (phase - 0.36f) / 0.52f;
-				float drift = 7.5f * yScale * u;
-				irr::u32 echoA = static_cast<irr::u32>(115.0f * (1.0f - u));
-				if(echoA > 0) {
-					pushChevron(cx, cy - 0.50f * s - drift, 0.95f * s, 0.66f * s, std::max(1.0f, 1.0f * yScale),
-						irr::video::SColor(echoA, 56, 189, 248));
+				float drift = 0.18f * u;
+				float echoA = 0.42f * (1.0f - u);
+				if(echoA > 0.01f) {
+					float eApex = baseY + dirY * (0.27f + drift);
+					driver->setMaterial(GetAttackGlowMaterial(false));
+					drawWing3D(baseX, eApex, baseZ + 0.016f, dirY, 0.30f, 0.22f, 0.022f,
+						AtkCol(echoA, oR, oG, oB));
+					drawWing3D(baseX, eApex - dirY * 0.006f, baseZ + 0.018f, dirY, 0.27f, 0.20f, 0.010f,
+						AtkCol(echoA * 0.9f, cR, cG, cB));
 				}
 			}
 		}
 	}
 
-	if(!indices.empty()) {
-		const irr::core::matrix4 oldProjMat = driver->getTransform(irr::video::ETS_PROJECTION);
-		const irr::core::matrix4 oldViewMat = driver->getTransform(irr::video::ETS_VIEW);
-		const irr::core::matrix4 oldWorldMat = driver->getTransform(irr::video::ETS_WORLD);
-		driver->setTransform(irr::video::ETS_PROJECTION, irr::core::matrix4());
-		driver->setTransform(irr::video::ETS_VIEW, irr::core::matrix4());
-		driver->setTransform(irr::video::ETS_WORLD, irr::core::matrix4());
-
-		irr::video::SMaterial mat = GetAttackBackMaterial(true);
-		mat.FogEnable = false;
-		mat.TextureLayer[0].Texture = nullptr;
-		driver->setMaterial(mat);
-		driver->drawIndexedTriangleList(
-			verts.data(), static_cast<irr::u32>(verts.size()),
-			indices.data(), static_cast<irr::u32>(indices.size() / 3));
-
-		driver->setTransform(irr::video::ETS_PROJECTION, oldProjMat);
-		driver->setTransform(irr::video::ETS_VIEW, oldViewMat);
-		driver->setTransform(irr::video::ETS_WORLD, oldWorldMat);
-	}
+	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 }
 }

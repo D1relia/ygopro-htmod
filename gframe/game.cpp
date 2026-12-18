@@ -1406,14 +1406,14 @@ void Game::MainLoop() {
 			DrawBackImage(imageManager.tBackGround);
 			DrawBackGround();
 			DrawCards();
-			if(gameConf.modern_ui)
+			if(gameConf.modern_ui) {
+				DrawModernAttackReadyMarkers();
 				DrawAttackEffects();
+			}
 			DrawMisc();
 			smgr->drawAll();
 			driver->setMaterial(irr::video::IdentityMaterial);
 			driver->clearZBuffer();
-			if(gameConf.modern_ui)
-				DrawModernAttackReadyMarkers();
 		} else if(is_building) {
 			soundManager.PlayBGM(BGM_DECK);
 			DrawBackImage(imageManager.tBackGround_deck);
@@ -6543,10 +6543,26 @@ void Game::UpdateAttackMotion() {
 			atk->curRot.Z = atk_home_rot.Z + atk_yaw_delta;
 		}
 	} else if(atk_motion_frame <= tLungeEnd) {
-		// 阶段 3：EaseInCubic 爆发俯冲 + 能量残影
+		// 阶段 3：短促后撤蓄力（非 quick）+ EaseInCubic 爆发俯冲 + 能量残影
+		const bool isQuick = (atk_f_lunge <= 5);
 		float t = static_cast<float>(atk_motion_frame - tHoldEnd) / static_cast<float>(std::max(1, atk_f_lunge));
 		float e = easeInCubic(t);
-		atk->curPos = lerpV(apexPos, atk_lunge_pos, e);
+		if(!isQuick && atk_motion_dir.getLengthSQ() > 0.001f) {
+			irr::core::vector3df pullDir(atk_motion_dir.X, atk_motion_dir.Y, 0.0f);
+			pullDir.normalize();
+			irr::core::vector3df pullbackPos = apexPos - pullDir * 0.16f;
+			if(t <= 0.13f) {
+				float k = t / 0.13f;
+				atk->curPos = lerpV(apexPos, pullbackPos, easeOutQuad(k));
+				e = 0.0f;
+			} else {
+				float k = (t - 0.13f) / 0.87f;
+				e = easeInCubic(k);
+				atk->curPos = lerpV(pullbackPos, atk_lunge_pos, e);
+			}
+		} else {
+			atk->curPos = lerpV(apexPos, atk_lunge_pos, e);
+		}
 		atk->curRot = atk_home_rot;
 		if(atk_can_pitch) {
 			atk->curRot.X = atk_home_rot.X + pitchSign * (0.24f - 0.38f * e);
