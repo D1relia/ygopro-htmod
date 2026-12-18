@@ -997,8 +997,8 @@ void Game::DrawMisc() {
 
 			const irr::video::SColor chainCol = gameConf.modern_ui
 				? (isSelf
-					? (isTopChain ? irr::video::SColor(255, 125, 211, 252) : irr::video::SColor(255, 56, 189, 248))
-					: (isTopChain ? irr::video::SColor(255, 255, 152, 162) : irr::video::SColor(255, 251, 90, 104)))
+					? (isTopChain ? irr::video::SColor(255, 103, 209, 252) : irr::video::SColor(255, 56, 189, 248))
+					: (isTopChain ? irr::video::SColor(255, 255, 122, 134) : irr::video::SColor(255, 251, 90, 104)))
 				: irr::video::SColor(0xffffff00);
 			const irr::video::SColor numCol = gameConf.modern_ui
 				? (isSelf ? irr::video::SColor(255, 240, 249, 255) : irr::video::SColor(255, 255, 241, 242))
@@ -3619,7 +3619,7 @@ void Game::DrawZoneSummary() {
 			hdrFont->drawUstring(L"已展示", titleRc, irr::video::SColor(255, 244, 248, 252), false, true, &titleRc);
 
 		ZoneDrawRoundedFill(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(205, 50, 22, 32));
-		ZoneDrawRoundedBorder(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(175, 216, 94, 108));
+		ZoneDrawRoundedBorder(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(220, 255, 122, 134));
 		if(tagFont)
 			tagFont->drawUstring(L"对手", oppTag, irr::video::SColor(255, 255, 224, 229), true, true, &m.header);
 
@@ -3726,8 +3726,8 @@ void Game::DrawZoneSummary() {
 
 	// 3. 第 2、3 行：表侧额外(3) / 除外(5) / 墓地(8×2)，跟随全局阵营色
 	irr::video::SColor panelBorder = isOpp
-		? irr::video::SColor(192, 216, 94, 108)
-		: irr::video::SColor(192, 72, 114, 156);
+		? irr::video::SColor(175, 251, 90, 104)
+		: irr::video::SColor(175, 56, 189, 248);
 	irr::video::SColor iconCol = isOpp
 		? irr::video::SColor(255, 255, 122, 134)
 		: irr::video::SColor(255, 103, 212, 245);
@@ -3769,8 +3769,8 @@ void Game::DrawZoneSummary() {
 		irr::video::SColor badgeBorder = isEmpty
 			? irr::video::SColor(115, 82, 96, 122)
 			: (isOpp
-				? (cntHover ? irr::video::SColor(255, 255, 122, 134) : irr::video::SColor(192, 216, 94, 108))
-				: (cntHover ? irr::video::SColor(255, 56, 189, 248) : irr::video::SColor(192, 68, 152, 212)));
+				? (cntHover ? irr::video::SColor(255, 255, 122, 134) : irr::video::SColor(220, 255, 122, 134))
+				: (cntHover ? irr::video::SColor(255, 56, 189, 248) : irr::video::SColor(220, 56, 189, 248)));
 		wchar_t cntBuf[16];
 		myswprintf(cntBuf, L"%zu", vec.size());
 		ZoneDrawRoundedFill(driver, m.countBadge, std::max<irr::s32>(4, L.btnRad - 1), curBadgeBg);
