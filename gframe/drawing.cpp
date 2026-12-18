@@ -1589,19 +1589,15 @@ void Game::DrawMisc() {
 			irr::u32 baseA = (lpccolor >> 24) & 0xff;
 			irr::u32 colR = (lpccolor >> 16) & 0xff;
 			irr::u32 colG = (lpccolor >> 8) & 0xff;
-			irr::u32 colB = lpccolor & 0xff;
 			const bool isRecover = (colG > colR);
 
-			// 对齐引导线的三层色阶（去纯黑描边）：深色同系衬底 / 主发光色 / 柔亮字芯
-			const irr::u32 dR = isRecover ? 12 : 74;
-			const irr::u32 dG = isRecover ? 58 : 18;
-			const irr::u32 dB = isRecover ? 48 : 34;
-			const irr::u32 oR = isRecover ? 52 : 244;
-			const irr::u32 oG = isRecover ? 211 : 114;
-			const irr::u32 oB = isRecover ? 153 : 132;
-			const irr::u32 cR = isRecover ? 224 : 255;
-			const irr::u32 cG = isRecover ? 252 : 228;
-			const irr::u32 cB = isRecover ? 240 : 233;
+			// 统一红芯 #F47284（回复 #34D399）+ 纯白描边 + 轻度同色外晕与柔和下落影
+			const irr::u32 cR = isRecover ? 52 : 244;
+			const irr::u32 cG = isRecover ? 211 : 114;
+			const irr::u32 cB = isRecover ? 153 : 132;
+			const irr::u32 sR = isRecover ? 10 : 62;
+			const irr::u32 sG = isRecover ? 46 : 16;
+			const irr::u32 sB = isRecover ? 38 : 28;
 
 			irr::s32 yOff = 0;
 			float alphaIn = 1.0f;
@@ -1627,10 +1623,10 @@ void Game::DrawMisc() {
 				irr::s32 y0 = cy - static_cast<irr::s32>(dim.Height / 2) + yOff;
 				irr::core::recti rc(x0, y0, x0 + static_cast<irr::s32>(dim.Width) + 12, y0 + static_cast<irr::s32>(dim.Height) + 12);
 
-				float rRim = std::max(1.0f, 0.75f * yScale);
-				float rBack = std::max(1.6f, 1.55f * yScale);
-				float rBloom = std::max(2.6f, 2.50f * yScale);
-				irr::s32 shY = std::max<irr::s32>(2, static_cast<irr::s32>(2.2f * yScale + 0.5f));
+				float rWhite = std::max(1.3f, 1.35f * yScale);
+				float rWhiteIn = rWhite * 0.55f;
+				float rBloom = rWhite + std::max(1.0f, 0.95f * yScale);
+				irr::s32 shY = std::max<irr::s32>(2, static_cast<irr::s32>(2.4f * yScale + 0.5f));
 
 				static const float kCos16[16] = {
 					 1.000f,  0.924f,  0.707f,  0.383f,  0.000f, -0.383f, -0.707f, -0.924f,
@@ -1641,34 +1637,33 @@ void Game::DrawMisc() {
 					 0.000f, -0.383f, -0.707f, -0.924f, -1.000f, -0.924f, -0.707f, -0.383f
 				};
 
-				// 1. 外层柔和同色光晕（还原引导线发光氛围）
-				irr::video::SColor bloomCol(static_cast<irr::u32>(finalAlpha * (lpc_heavy ? 58.0f : 44.0f)), oR, oG, oB);
+				// 1. 外层极淡同色微光（不破坏白边干净感）
+				irr::video::SColor bloomCol(static_cast<irr::u32>(finalAlpha * (lpc_heavy ? 52.0f : 38.0f)), cR, cG, cB);
 				for(int k = 0; k < 16; k += 2) {
 					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rBloom));
 					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rBloom));
 					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), bloomCol, false, false, 0);
 				}
 
-				// 2. 深色同系下落投影 + 精瘦衬底轮廓（取代生硬纯黑厚描边）
-				irr::video::SColor dropCol(static_cast<irr::u32>(finalAlpha * 145.0f), dR / 2, dG / 2, dB / 2);
+				// 2. 柔和下落暗影（在白底场地卡图上托起白边）
+				irr::video::SColor dropCol(static_cast<irr::u32>(finalAlpha * 115.0f), sR, sG, sB);
 				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, shY), dropCol, false, false, 0);
+				fnt->drawUstring(lpcstring, rc + irr::core::position2di(0, shY + 1), irr::video::SColor(static_cast<irr::u32>(finalAlpha * 70.0f), sR, sG, sB), false, false, 0);
 
-				irr::video::SColor backCol(static_cast<irr::u32>(finalAlpha * 225.0f), dR, dG, dB);
+				// 3. 清晰纯白描边（外 16 向 + 内 8 向实填，高分屏无锯齿漏缝）
+				irr::video::SColor whiteCol(static_cast<irr::u32>(finalAlpha * 248.0f), 255, 255, 255);
 				for(int k = 0; k < 16; ++k) {
-					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rBack));
-					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rBack));
-					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), backCol, false, false, 0);
+					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rWhite));
+					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rWhite));
+					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), whiteCol, false, false, 0);
 				}
-
-				// 3. 高饱和 #F47284 / #34D399 发光边（紧贴字缘）
-				irr::video::SColor rimCol(static_cast<irr::u32>(finalAlpha * 242.0f), oR, oG, oB);
 				for(int k = 0; k < 16; k += 2) {
-					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rRim));
-					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rRim));
-					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), rimCol, false, false, 0);
+					irr::s32 dx = static_cast<irr::s32>(std::round(kCos16[k] * rWhiteIn));
+					irr::s32 dy = static_cast<irr::s32>(std::round(kSin16[k] * rWhiteIn));
+					fnt->drawUstring(lpcstring, rc + irr::core::position2di(dx, dy), whiteCol, false, false, 0);
 				}
 
-				// 4. 清透单遍柔亮字芯（不膨胀、利落高对比）
+				// 4. 统一红芯 #F47284 / 薄荷绿芯 #34D399（单遍居中，不发胀）
 				irr::video::SColor coreCol(aMain, cR, cG, cB);
 				fnt->drawUstring(lpcstring, rc, coreCol, false, false, 0);
 			}
