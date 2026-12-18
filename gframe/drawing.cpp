@@ -1269,7 +1269,8 @@ void Game::DrawMisc() {
 		};
 
 		const irr::video::SColor kSelfCyan(255, 56, 189, 248);  // 新版己方冰青蓝 #38BDF8
-		const irr::video::SColor kOppRose(255, 248, 113, 113);  // 新版对方红（对齐攻击按钮） #F87171
+		const irr::video::SColor kOppRose(255, 248, 113, 113);  // 新版对方红（细框/箭头） #F87171
+		const irr::video::SColor kOppRedFill(255, 239, 68, 68); // 新版对方深红（LP条/大数字） #EF4444
 
 		int cardRad = std::max(6, (int)(9 * yScale));
 		int barRad = std::max(3, (int)(4 * yScale));
@@ -1302,7 +1303,7 @@ void Game::DrawMisc() {
 			if(dInfo.lp[1] > 0) {
 				int w1 = (dInfo.lp[1] >= maxLP) ? maxW1 : (int)((long long)maxW1 * dInfo.lp[1] / maxLP);
 				if(w1 > 0) {
-					irr::video::SColor col1 = (dInfo.lp[1] > maxLP) ? irr::video::SColor(255, 245, 196, 105) : kOppRose;
+					irr::video::SColor col1 = (dInfo.lp[1] > maxLP) ? irr::video::SColor(255, 245, 196, 105) : kOppRedFill;
 					DrawHudPill(irr::core::recti(trackP1.LowerRightCorner.X - w1, trackP1.UpperLeftCorner.Y, trackP1.LowerRightCorner.X, trackP1.LowerRightCorner.Y), barRad, col1, irr::video::SColor(0, 0, 0, 0));
 				}
 			}
@@ -1337,7 +1338,7 @@ void Game::DrawMisc() {
 		irr::core::recti lpRect0(rightEdge0 - lpW0, lpY1, rightEdge0, lpY2);
 		irr::core::recti lpRect1(leftEdge1, lpY1, (int)(810.0f * xScale), lpY2);
 		DrawShadowText(lpBigFont, dInfo.strLP[0], lpRect0, Resize(0, 0, 0, 0), kSelfCyan, 0x00000000, false, true, 0);
-		DrawShadowText(lpBigFont, dInfo.strLP[1], lpRect1, Resize(0, 0, 0, 0), kOppRose, 0x00000000, false, true, 0);
+		DrawShadowText(lpBigFont, dInfo.strLP[1], lpRect1, Resize(0, 0, 0, 0), kOppRedFill, 0x00000000, false, true, 0);
 
 		// Unified timer bars + animated hourglass + timer numbers
 		if(showTimer) {
@@ -4934,14 +4935,14 @@ void Game::DrawAttackEffects() {
 
 	bool isOpp = (atk_fx_player == 1);
 	irr::u32 dR = isOpp ? 92 : 12;
-	irr::u32 dG = isOpp ? 30 : 48;
-	irr::u32 dB = isOpp ? 34 : 74;
-	irr::u32 oR = isOpp ? 248 : 56;
-	irr::u32 oG = isOpp ? 113 : 189;
-	irr::u32 oB = isOpp ? 113 : 248;
-	irr::u32 mR = isOpp ? 252 : 186;
-	irr::u32 mG = isOpp ? 165 : 230;
-	irr::u32 mB = isOpp ? 165 : 253;
+	irr::u32 dG = isOpp ? 24 : 48;
+	irr::u32 dB = isOpp ? 28 : 74;
+	irr::u32 oR = isOpp ? 239 : 56;
+	irr::u32 oG = isOpp ? 68 : 189;
+	irr::u32 oB = isOpp ? 68 : 248;
+	irr::u32 mR = isOpp ? 248 : 186;
+	irr::u32 mG = isOpp ? 138 : 230;
+	irr::u32 mB = isOpp ? 138 : 253;
 	irr::u32 cR = isOpp ? 254 : 240;
 	irr::u32 cG = isOpp ? 242 : 249;
 	irr::u32 cB = isOpp ? 242 : 255;

@@ -610,6 +610,13 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 			drawCyanHoverRims(r, rad);
 		return;
 	}
+	if(elemId == BUTTON_LEAVE_GAME) {
+		// 左上角常驻「投降」按钮（对齐攻击按钮暗绯红底 + #F87171 细框）
+		video::SColor fill = hov ? video::SColor(252, 92, 30, 34) : video::SColor(244, 54, 22, 26);
+		video::SColor bd = hov ? video::SColor(255, 248, 113, 113) : video::SColor(235, 248, 113, 113);
+		drawRoundedBox(r, rad, fill, bd, clip, true);
+		return;
+	}
 	if(elemId == BUTTON_SURRENDER_YES) {
 		// 绯红高危按钮（确认投降）
 		video::SColor fill = hov ? video::SColor(252, 108, 32, 36) : video::SColor(246, 54, 22, 26);
@@ -705,8 +712,8 @@ void CModernLightSkin::draw3DButtonPanePressed(IGUIElement* element, const core:
 		drawRoundedBox(halo, rad + 1, video::SColor(0, 0, 0, 0), video::SColor(165, 56, 189, 248), clip, false);
 		return;
 	}
-	if(elemId == BUTTON_SURRENDER_YES) {
-		drawRoundedBox(r, rad, video::SColor(255, 158, 36, 66), video::SColor(255, 253, 164, 175), clip, true);
+	if(elemId == BUTTON_SURRENDER_YES || elemId == BUTTON_LEAVE_GAME) {
+		drawRoundedBox(r, rad, video::SColor(255, 108, 32, 36), video::SColor(255, 248, 113, 113), clip, true);
 		return;
 	}
 	drawRoundedBox(r, rad, video::SColor(255, 10, 102, 204), video::SColor(255, 56, 189, 248), clip, true);
@@ -853,7 +860,7 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 		video::SColor badgeTxtCol(255, 240, 249, 255);
 		if(tone == DuelPopupTone::Rose) {
 			frameBd     = video::SColor(208, 248, 113, 113);
-			accentCol   = video::SColor(235, 248, 113, 113);
+			accentCol   = video::SColor(235, 239, 68, 68);
 			badgeFill   = video::SColor(242, 92, 30, 34);
 			badgeBd     = video::SColor(245, 248, 113, 113);
 			badgeTxtCol = video::SColor(255, 254, 242, 242);
