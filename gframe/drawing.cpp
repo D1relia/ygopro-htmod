@@ -3618,7 +3618,7 @@ void Game::DrawZoneSummary() {
 		if(hdrFont)
 			hdrFont->drawUstring(L"已展示", titleRc, irr::video::SColor(255, 244, 248, 252), false, true, &titleRc);
 
-		ZoneDrawRoundedFill(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(205, 50, 22, 32));
+		ZoneDrawRoundedFill(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(235, 50, 22, 32));
 		ZoneDrawRoundedBorder(driver, oppTag, std::max<irr::s32>(4, L.btnRad - 2), irr::video::SColor(220, 255, 122, 134));
 		if(tagFont)
 			tagFont->drawUstring(L"对手", oppTag, irr::video::SColor(255, 255, 224, 229), true, true, &m.header);
@@ -3726,17 +3726,17 @@ void Game::DrawZoneSummary() {
 
 	// 3. 第 2、3 行：表侧额外(3) / 除外(5) / 墓地(8×2)，跟随全局阵营色
 	irr::video::SColor panelBorder = isOpp
-		? irr::video::SColor(175, 251, 90, 104)
-		: irr::video::SColor(175, 56, 189, 248);
+		? irr::video::SColor(220, 251, 90, 104)
+		: irr::video::SColor(200, 56, 189, 248);
 	irr::video::SColor iconCol = isOpp
 		? irr::video::SColor(255, 255, 122, 134)
-		: irr::video::SColor(255, 103, 212, 245);
+		: irr::video::SColor(255, 56, 189, 248);
 	irr::video::SColor badgeBg = isOpp
-		? irr::video::SColor(240, 60, 24, 36)
+		? irr::video::SColor(235, 50, 22, 32)
 		: irr::video::SColor(240, 24, 48, 78);
 	irr::video::SColor badgeFg = isOpp
 		? irr::video::SColor(255, 255, 224, 229)
-		: irr::video::SColor(255, 147, 218, 252);
+		: irr::video::SColor(255, 224, 244, 255);
 
 	auto drawPilePanel = [&](int panelIdx, const ZonePanelMetrics& m, int iconKind, const wchar_t* title, int location) {
 		ZoneDrawRoundedFill(driver, m.panel, L.panelRad, irr::video::SColor(232, 19, 29, 48));
