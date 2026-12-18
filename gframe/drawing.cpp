@@ -4872,7 +4872,7 @@ void Game::DrawAttackEffects() {
 	if(atk_motion_active && atk_motion_attacker) {
 		float liftH = atk_motion_attacker->curPos.Z - atk_home_pos.Z;
 		if(liftH > 0.03f) {
-			float hNorm = std::min(1.0f, liftH / 1.05f);
+			float hNorm = std::min(1.0f, liftH / 1.15f);
 			float shAlpha = 0.38f * std::min(1.0f, liftH / 0.25f) * (1.0f - 0.30f * hNorm);
 			float shScale = 1.0f + 0.10f * hNorm;
 			irr::core::vector3df shPos(
@@ -4941,7 +4941,7 @@ void Game::DrawAttackEffects() {
 		}
 	}
 
-	// 4. MD 风格攻击宣言引导线（位于 3D 牌桌层；稀疏折线 + 箭簇净指锁框外缘）
+	// 4. MD 风格攻击宣言引导线（位于 3D 牌桌层；稀疏折线 + 箭簇直指锁框中心）
 	if(atk_beam_active) {
 		++atk_anim_frame;
 		float reveal = std::min(1.0f, static_cast<float>(atk_anim_frame) / 10.0f);
@@ -4955,12 +4955,7 @@ void Game::DrawAttackEffects() {
 		float dist = diff.getLength();
 		irr::core::vector3df fwd = (dist > 0.001f) ? (diff / dist) : irr::core::vector3df(0.0f, isOpp ? 1.0f : -1.0f, 0.0f);
 		irr::core::vector3df side(-fwd.Y, fwd.X, 0.0f);
-		float arcH = std::max(0.30f, std::min(0.78f, dist * 0.15f));
-
-		// 末端箭簇回退至目标菱形锁框外缘，避免插穿锁框中心
-		float endPull = std::min(0.42f, dist * 0.35f);
-		float endT = std::max(0.45f, (dist > 0.001f) ? (1.0f - endPull / dist) : 1.0f);
-		float beamReveal = reveal * endT;
+		float arcH = std::max(0.30f, std::min(0.82f, dist * 0.15f));
 
 		auto evalArc = [&](float t) -> irr::core::vector3df {
 			return irr::core::vector3df(
@@ -4992,7 +4987,7 @@ void Game::DrawAttackEffects() {
 
 		for(int i = 0; i <= kSegs; ++i) {
 			float u = static_cast<float>(i) / kSegs;
-			float t = u * beamReveal;
+			float t = u * reveal;
 			irr::core::vector3df p = evalArc(t);
 			float endEnv = sinf(kAtkPi * std::min(1.0f, u));
 			float bW = 0.070f * (0.55f + 0.45f * endEnv);
@@ -5024,9 +5019,9 @@ void Game::DrawAttackEffects() {
 			idx[i * 2 + 1] = static_cast<irr::u16>(i * 2 + 1);
 		}
 
-		int numChev = std::max(2, std::min(6, static_cast<int>((dist * endT) / 0.68f)));
-		irr::core::vector3df tipPos = evalArc(beamReveal);
-		irr::core::vector3df tipTan = evalTan(beamReveal);
+		int numChev = std::max(2, std::min(6, static_cast<int>(dist / 0.68f)));
+		irr::core::vector3df tipPos = evalArc(reveal);
+		irr::core::vector3df tipTan = evalTan(reveal);
 		float lockP = (reveal > 0.65f) ? std::min(1.0f, (reveal - 0.65f) / 0.35f) : 0.0f;
 		float lockScale = (1.38f - 0.38f * lockP) * (0.96f + 0.04f * breath);
 		float lockRot = static_cast<float>(atk_anim_frame) * 0.025f;
@@ -5038,11 +5033,10 @@ void Game::DrawAttackEffects() {
 		driver->drawVertexPrimitiveList(vBackR, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 
 		for(int k = 0; k < numChev; ++k) {
-			float u = (static_cast<float>(k) + flow) / static_cast<float>(numChev);
-			float t = u * endT;
-			if(t * dist < 0.22f || (beamReveal - t) * dist < 0.28f)
+			float t = (static_cast<float>(k) + flow) / static_cast<float>(numChev);
+			if(t * dist < 0.22f || (reveal - t) * dist < 0.28f)
 				continue;
-			float env = sinf(kAtkPi * u);
+			float env = sinf(kAtkPi * t);
 			irr::core::vector3df cp = evalArc(t) + irr::core::vector3df(0, 0, 0.012f);
 			irr::core::vector3df ct = evalTan(t);
 			DrawChevron(driver, cp, ct, side, 0.11f, 0.17f, 0.08f, 0.085f,
@@ -5065,11 +5059,10 @@ void Game::DrawAttackEffects() {
 		driver->drawVertexPrimitiveList(vCoreR, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 
 		for(int k = 0; k < numChev; ++k) {
-			float u = (static_cast<float>(k) + flow) / static_cast<float>(numChev);
-			float t = u * endT;
-			if(t * dist < 0.22f || (beamReveal - t) * dist < 0.28f)
+			float t = (static_cast<float>(k) + flow) / static_cast<float>(numChev);
+			if(t * dist < 0.22f || (reveal - t) * dist < 0.28f)
 				continue;
-			float env = sinf(kAtkPi * u);
+			float env = sinf(kAtkPi * t);
 			irr::core::vector3df cp = evalArc(t) + irr::core::vector3df(0, 0, 0.022f);
 			irr::core::vector3df ct = evalTan(t);
 			DrawChevron(driver, cp, ct, side, 0.105f, 0.155f, 0.075f, 0.062f,
@@ -5107,7 +5100,7 @@ void Game::DrawAttackEffects() {
 		}
 	}
 
-	// 5. 方案 C：极简战术菱形脉冲（与引导线统一语言；ATK >= 3000 增加第二层极细内回波）
+	// 5. 方案 C：极简战术菱形脉冲（框线加粗并略扩出卡边；ATK >= 3000 带延迟双层回波）
 	if(atk_impact_frame > 0) {
 		int maxF = std::max(2, atk_impact_max);
 		float p = static_cast<float>(atk_impact_frame - 1) / static_cast<float>(maxF - 1);
@@ -5116,62 +5109,65 @@ void Game::DrawAttackEffects() {
 		float fade = u * u;
 		irr::core::vector3df ic(atk_impact_pos.X, atk_impact_pos.Y, 0.36f);
 
-		float rStart = atk_heavy_hit ? 0.26f : 0.24f;
-		float rEnd = atk_heavy_hit ? 0.90f : 0.70f;
+		float rStart = atk_heavy_hit ? 0.30f : 0.26f;
+		float rEnd = atk_heavy_hit ? 1.15f : 0.88f;
 		float rMid = rStart + (rEnd - rStart) * easeOut;
-		float halfThick = (atk_heavy_hit ? 0.032f : 0.024f) * (1.0f - 0.68f * p);
-		float coreHalf = std::max(0.005f, halfThick * 0.38f);
+		float halfThick = (atk_heavy_hit ? 0.048f : 0.036f) * (1.0f - 0.62f * p);
+		float coreHalf = std::max(0.007f, halfThick * 0.40f);
 		float pulseRot = kAtkPi * 0.25f + 0.20f * easeOut;
 
 		// 主战术菱形脉冲（深色衬底防亮场泛白 + 主色与细白芯）
 		driver->setMaterial(GetAttackBackMaterial(true));
 		DrawDiamondFrame(driver, ic, std::max(0.01f, rMid - halfThick * 1.45f), rMid + halfThick * 1.45f,
-			pulseRot, AtkCol((atk_heavy_hit ? 0.56f : 0.46f) * fade, dR, dG, dB));
+			pulseRot, AtkCol((atk_heavy_hit ? 0.64f : 0.52f) * fade, dR, dG, dB));
 
 		driver->setMaterial(GetAttackGlowMaterial(true));
 		DrawDiamondFrame(driver, ic, std::max(0.01f, rMid - halfThick), rMid + halfThick,
-			pulseRot, AtkCol((atk_heavy_hit ? 0.88f : 0.76f) * fade, oR, oG, oB));
+			pulseRot, AtkCol((atk_heavy_hit ? 0.94f : 0.84f) * fade, oR, oG, oB));
 		DrawDiamondFrame(driver, ic, std::max(0.01f, rMid - coreHalf), rMid + coreHalf,
-			pulseRot, AtkCol((atk_heavy_hit ? 0.96f : 0.86f) * fade, cR, cG, cB));
+			pulseRot, AtkCol((atk_heavy_hit ? 1.00f : 0.92f) * fade, cR, cG, cB));
 
 		// 4 枚外扩角标（承接锁框四角爆散）
-		if(p < 0.70f) {
-			float tp = p / 0.70f;
+		if(p < 0.75f) {
+			float tp = p / 0.75f;
 			float tFade = (1.0f - tp) * (1.0f - tp);
-			float tDist = rMid + (atk_heavy_hit ? 0.14f : 0.10f) * (0.4f + 0.6f * tp);
-			float tLen = (atk_heavy_hit ? 0.13f : 0.10f) * (1.0f - 0.55f * tp);
-			float tWid = (atk_heavy_hit ? 0.024f : 0.019f) * (1.0f - 0.50f * tp);
+			float tDist = rMid + (atk_heavy_hit ? 0.16f : 0.12f) * (0.4f + 0.6f * tp);
+			float tLen = (atk_heavy_hit ? 0.17f : 0.13f) * (1.0f - 0.50f * tp);
+			float tWid = (atk_heavy_hit ? 0.032f : 0.025f) * (1.0f - 0.48f * tp);
 			for(int c = 0; c < 4; ++c) {
 				float ang = pulseRot + (kAtkPi * 0.5f) * c;
 				irr::core::vector3df radDir(cosf(ang), sinf(ang), 0.0f);
 				DrawGlowSlash(driver, ic + radDir * tDist, radDir, tLen, tWid,
-					AtkCol(0.86f * tFade, cR, cG, cB));
+					AtkCol(0.90f * tFade, cR, cG, cB));
 			}
 		}
 
-		// 极简接触亮芯（仅前 38% 帧闪现，交代接触瞬间）
-		if(p < 0.38f) {
-			float cp = p / 0.38f;
+		// 极简接触亮芯（前 42% 帧闪现，交代接触瞬间）
+		if(p < 0.42f) {
+			float cp = p / 0.42f;
 			float cFade = (1.0f - cp) * (1.0f - cp);
-			float cRad = (atk_heavy_hit ? 0.20f : 0.14f) * (1.0f - 0.45f * cp);
-			DrawDiamondFrame(driver, ic, 0.0f, cRad, pulseRot, AtkCol(0.92f * cFade, cR, cG, cB));
+			float cRad = (atk_heavy_hit ? 0.26f : 0.18f) * (1.0f - 0.45f * cp);
+			DrawDiamondFrame(driver, ic, 0.0f, cRad, pulseRot, AtkCol(0.95f * cFade, cR, cG, cB));
 		}
 
-		// 重击专属（ATK >= 3000）：延迟一拍的极细第二层菱形回波
-		if(atk_heavy_hit && p > 0.16f) {
-			float ep = (p - 0.16f) / 0.84f;
+		// 重击专属（ATK >= 3000）：延迟一拍的第二层菱形回波（扩出卡边）
+		if(atk_heavy_hit && p > 0.14f) {
+			float ep = (p - 0.14f) / 0.86f;
 			float eu = 1.0f - ep;
 			float eEase = 1.0f - eu * eu * eu;
 			float eFade = eu * eu;
-			float erMid = 0.18f + 0.50f * eEase;
-			float eHalf = 0.015f * (1.0f - 0.60f * ep);
+			float erMid = 0.22f + 0.66f * eEase;
+			float eHalf = 0.024f * (1.0f - 0.55f * ep);
+			float eCoreHalf = std::max(0.005f, eHalf * 0.38f);
 			float eRot = kAtkPi * 0.25f - 0.14f * eEase;
 			driver->setMaterial(GetAttackBackMaterial(true));
-			DrawDiamondFrame(driver, ic, std::max(0.01f, erMid - eHalf * 1.4f), erMid + eHalf * 1.4f,
-				eRot, AtkCol(0.42f * eFade, dR, dG, dB));
+			DrawDiamondFrame(driver, ic, std::max(0.01f, erMid - eHalf * 1.45f), erMid + eHalf * 1.45f,
+				eRot, AtkCol(0.50f * eFade, dR, dG, dB));
 			driver->setMaterial(GetAttackGlowMaterial(true));
 			DrawDiamondFrame(driver, ic, std::max(0.01f, erMid - eHalf), erMid + eHalf,
-				eRot, AtkCol(0.82f * eFade, mR, mG, mB));
+				eRot, AtkCol(0.90f * eFade, mR, mG, mB));
+			DrawDiamondFrame(driver, ic, std::max(0.01f, erMid - eCoreHalf), erMid + eCoreHalf,
+				eRot, AtkCol(0.92f * eFade, cR, cG, cB));
 		}
 
 		++atk_impact_frame;

@@ -3781,7 +3781,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		float xa = mainGame->dField.attacker->curPos.X;
 		float ya = mainGame->dField.attacker->curPos.Y;
 		float xd = 3.95f;
-		float yd = (ca == 0) ? (mainGame->gameConf.modern_ui ? -2.25f : -3.5f) : (mainGame->gameConf.modern_ui ? 2.25f : 3.5f);
+		float yd = (ca == 0) ? -3.5f : 3.5f;
 		float sy;
 		ClientCard* tgtCard = nullptr;
 		if (ld != 0) {
@@ -3907,7 +3907,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		irr::core::vector3df startPos = attacker->curPos;
 		irr::core::vector3df targetPos = defender
 			? defender->curPos
-			: irr::core::vector3df(3.95f, (ca == 0 ? -2.25f : 2.25f), 0.0f);
+			: irr::core::vector3df(3.95f, (ca == 0 ? -3.5f : 3.5f), 0.0f);
 		irr::core::vector3df dir(targetPos.X - startPos.X, targetPos.Y - startPos.Y, 0.0f);
 		float dist = dir.getLength();
 		if(dist > 0.001f)
@@ -3917,7 +3917,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 
 		float rawYaw = (ca == 0) ? atan2f(dir.X, -dir.Y) : atan2f(-dir.X, dir.Y);
 		float yawDelta = std::max(-0.44f, std::min(0.44f, rawYaw));
-		float stopDist = std::max(0.0f, dist - (defender ? 0.48f : 0.28f));
+		float stopDist = std::max(0.0f, dist - (defender ? 0.48f : 0.50f));
 
 		mainGame->dField.attacker = attacker;
 		mainGame->atk_fx_player = ca;
@@ -3939,7 +3939,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			mainGame->atk_def_home_pos = defender->curPos;
 			mainGame->atk_def_home_rot = defender->curRot;
 		}
-		mainGame->atk_windup_pos = startPos - dir * 0.18f + irr::core::vector3df(0.0f, 0.0f, 0.95f);
+		mainGame->atk_windup_pos = startPos - dir * (isHeavy ? 0.22f : 0.18f) + irr::core::vector3df(0.0f, 0.0f, isHeavy ? 1.12f : 0.95f);
 		mainGame->atk_lunge_pos = startPos + dir * stopDist + irr::core::vector3df(0.0f, 0.0f, 0.42f);
 		mainGame->atk_motion_dir = dir;
 		mainGame->atk_yaw_delta = yawDelta;
