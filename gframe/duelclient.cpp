@@ -1442,6 +1442,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_WIN: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->gMutex.unlock();
 		mainGame->dInfo.isFinished = true;
 		if(!mainGame->dInfo.isReplay && mainGame->dInfo.isReplaySkiping) {
@@ -1561,7 +1562,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_SELECT_BATTLECMD: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
-		mainGame->atk_recent_battle = false;
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->gMutex.unlock();
 		/*int selecting_player = */BufferIO::Read<uint8_t>(pbuf);
 		int desc, count, con, seq/*, diratt*/;
@@ -1629,7 +1630,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_SELECT_IDLECMD: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
-		mainGame->atk_recent_battle = false;
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->gMutex.unlock();
 		/*int selecting_player = */BufferIO::Read<uint8_t>(pbuf);
 		int desc, count, con, seq;
@@ -2801,6 +2802,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_NEW_TURN: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->gMutex.unlock();
 		int r_player = BufferIO::Read<uint8_t>(pbuf);
 		int player = mainGame->LocalPlayer(r_player & 0x1);
@@ -2849,7 +2851,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_NEW_PHASE: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(false);
-		mainGame->atk_recent_battle = false;
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->gMutex.unlock();
 		unsigned short phase = BufferIO::Read<uint16_t>(pbuf);
 		mainGame->btnPhaseStatus->setVisible(false);
@@ -3533,12 +3535,16 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->lpplayer = player;
 		mainGame->lpc_anim_frame = 0;
 		mainGame->lpc_heavy = (val >= 3000);
-		if(mainGame->gameConf.modern_ui && mainGame->atk_recent_battle) {
+		int pBit = (player == 0 || player == 1) ? (1 << player) : 0;
+		if(mainGame->gameConf.modern_ui && pBit && (mainGame->atk_recent_dmg_mask & pBit)) {
 			mainGame->lpc_has_world_pos = true;
-			mainGame->lpc_world_pos = mainGame->atk_recent_pos;
-			mainGame->atk_recent_battle = false;
+			bool isRecoil = (player == mainGame->atk_recent_atk_player);
+			mainGame->lpc_world_pos = isRecoil ? mainGame->atk_recent_atk_pos : mainGame->atk_recent_def_pos;
+			mainGame->lpc_is_direct = (!isRecoil && mainGame->atk_recent_direct);
+			mainGame->atk_recent_dmg_mask &= ~pBit;
 		} else {
 			mainGame->lpc_has_world_pos = false;
+			mainGame->lpc_is_direct = false;
 		}
 		myswprintf(textBuffer, L"-%d", val);
 		mainGame->lpcstring = textBuffer;
@@ -3574,6 +3580,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->lpc_anim_frame = 0;
 		mainGame->lpc_heavy = (val >= 3000);
 		mainGame->lpc_has_world_pos = false;
+		mainGame->lpc_is_direct = false;
 		myswprintf(textBuffer, L"+%d", val);
 		mainGame->lpcstring = textBuffer;
 		mainGame->gMutex.unlock();
@@ -3731,6 +3738,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->lpc_anim_frame = 0;
 		mainGame->lpc_heavy = (cost >= 3000);
 		mainGame->lpc_has_world_pos = false;
+		mainGame->lpc_is_direct = false;
 		myswprintf(textBuffer, L"-%d", cost);
 		mainGame->lpcstring = textBuffer;
 		mainGame->gMutex.unlock();
@@ -3826,6 +3834,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		sy = (float)sqrt((xa - xd) * (xa - xd) + (ya - yd) * (ya - yd)) / 2;
 		int waitFrames = mainGame->gameConf.modern_ui ? (mainGame->gameConf.quick_animation ? 12 : 18) : 40;
 		mainGame->gMutex.lock();
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->atk_t = irr::core::vector3df((xa + xd) / 2, (ya + yd) / 2, 0);
 		if (ca == 0)
 			mainGame->atk_r = irr::core::vector3df(0, 0, -atan((xd - xa) / (yd - ya)));
@@ -3946,8 +3955,11 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->dField.attacker = attacker;
 		mainGame->atk_fx_player = ca;
 		mainGame->atk_end = targetPos;
-		mainGame->atk_recent_battle = true;
-		mainGame->atk_recent_pos = targetPos;
+		mainGame->atk_recent_dmg_mask = 0x3;
+		mainGame->atk_recent_atk_player = ca;
+		mainGame->atk_recent_direct = (defender == nullptr);
+		mainGame->atk_recent_atk_pos = startPos;
+		mainGame->atk_recent_def_pos = targetPos;
 		mainGame->atk_f_lift = fLift;
 		mainGame->atk_f_hold = fHold;
 		mainGame->atk_f_lunge = fLunge;
@@ -4009,6 +4021,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	case MSG_ATTACK_DISABLED: {
 		mainGame->gMutex.lock();
 		mainGame->ClearAttackGuide(true);
+		mainGame->atk_recent_dmg_mask = 0;
 		mainGame->gMutex.unlock();
 		if(mainGame->dField.attacker)
 			myswprintf(event_string, dataManager.GetSysString(1621), dataManager.GetName(mainGame->dField.attacker->code));
