@@ -612,12 +612,12 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	}
 	if(elemId == BUTTON_SURRENDER_YES) {
 		// 绯红高危按钮（确认投降）
-		video::SColor fill = hov ? video::SColor(252, 148, 42, 70) : video::SColor(246, 118, 32, 56);
-		video::SColor bd = hov ? video::SColor(255, 253, 164, 175) : video::SColor(240, 244, 114, 132);
+		video::SColor fill = hov ? video::SColor(252, 108, 32, 36) : video::SColor(246, 54, 22, 26);
+		video::SColor bd = hov ? video::SColor(255, 252, 165, 165) : video::SColor(240, 248, 113, 113);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov) {
 			core::rect<s32> halo(r.UpperLeftCorner.X - 2, r.UpperLeftCorner.Y - 2, r.LowerRightCorner.X + 2, r.LowerRightCorner.Y + 2);
-			drawRoundedBox(halo, rad + 2, video::SColor(0, 0, 0, 0), video::SColor(130, 244, 114, 132), clip, false);
+			drawRoundedBox(halo, rad + 2, video::SColor(0, 0, 0, 0), video::SColor(130, 248, 113, 113), clip, false);
 		}
 		return;
 	}
@@ -852,11 +852,11 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 		video::SColor badgeBd(245, 56, 189, 248);
 		video::SColor badgeTxtCol(255, 240, 249, 255);
 		if(tone == DuelPopupTone::Rose) {
-			frameBd     = video::SColor(208, 244, 114, 132);
-			accentCol   = video::SColor(235, 244, 114, 132);
-			badgeFill   = video::SColor(242, 118, 32, 56);
-			badgeBd     = video::SColor(245, 244, 114, 132);
-			badgeTxtCol = video::SColor(255, 255, 236, 241);
+			frameBd     = video::SColor(208, 248, 113, 113);
+			accentCol   = video::SColor(235, 248, 113, 113);
+			badgeFill   = video::SColor(242, 92, 30, 34);
+			badgeBd     = video::SColor(245, 248, 113, 113);
+			badgeTxtCol = video::SColor(255, 254, 242, 242);
 		}
 
 		drawSoftShadow(rect, panelRad, clip);
