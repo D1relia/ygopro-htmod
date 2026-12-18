@@ -29,6 +29,8 @@ bool ImageManager::Initial() {
 		tAct = driver->getTexture("textures/act.png");
 	if(!tAttack)
 		tAttack = driver->getTexture("textures/attack.png");
+	tAtkSlash = driver->getTexture("textures/atk_slash.png");
+	tAtkFlash = driver->getTexture("textures/atk_flash.png");
 	tChain = driver->getTexture("textures/chain.png");
 	tNegated = driver->getTexture("textures/negated.png");
 	tNumber = driver->getTexture("textures/number.png");

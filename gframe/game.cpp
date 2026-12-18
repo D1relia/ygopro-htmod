@@ -1386,12 +1386,13 @@ void Game::MainLoop() {
 		atkdy = (float)sin(atkframe);
 		driver->beginScene(true, true, irr::video::SColor(0, 0, 0, 0));
 		gMutex.lock();
-		if(!dInfo.isStarted && (cam_shake_dirty || atk_beam_active || atk_charge_active || atk_impact_frame > 0)) {
+		if(!dInfo.isStarted && (cam_shake_dirty || atk_beam_active || atk_motion_active || atk_impact_frame > 0)) {
 			ResetAttackEffects();
 			UpdateCameraShake();
 		}
 		if(dInfo.isStarted) {
 			UpdateCameraShake();
+			UpdateAttackMotion();
 			if(dInfo.isFinished && showcardcode == 1)
 				soundManager.PlayBGM(BGM_WIN);
 			else if(dInfo.isFinished && (showcardcode == 2 || showcardcode == 3))
@@ -1405,6 +1406,8 @@ void Game::MainLoop() {
 			DrawBackImage(imageManager.tBackGround);
 			DrawBackGround();
 			DrawCards();
+			if(gameConf.modern_ui)
+				DrawAttackEffects();
 			DrawMisc();
 			smgr->drawAll();
 			driver->setMaterial(irr::video::IdentityMaterial);
@@ -6421,10 +6424,177 @@ void Game::ResetAttackEffects() {
 	atk_fx_direct = false;
 	atk_fx_attacker = nullptr;
 	atk_fx_target = nullptr;
-	atk_charge_active = false;
-	atk_charge_frame = 0;
+	atk_motion_active = false;
+	atk_motion_frame = 0;
+	atk_impact_fired = false;
+	atk_motion_attacker = nullptr;
+	atk_motion_defender = nullptr;
+	atk_hitflash_frame = 0;
+	for(int i = 0; i < 3; ++i)
+		atk_trails[i].life = 0;
 	atk_impact_frame = 0;
 	cam_shake_frame = 0;
+}
+
+void Game::UpdateAttackMotion() {
+	// 残影与受击闪白每帧衰减（不依赖 atk_motion_active）
+	for(int i = 0; i < 3; ++i) {
+		if(atk_trails[i].life > 0)
+			--atk_trails[i].life;
+	}
+	if(atk_hitflash_frame > 0)
+		--atk_hitflash_frame;
+
+	if(!atk_motion_active)
+		return;
+
+	auto isOnMZone = [&](int p, const ClientCard* target) -> bool {
+		if(!target || (p != 0 && p != 1))
+			return false;
+		for(ClientCard* c : dField.mzone[p]) {
+			if(c == target)
+				return true;
+		}
+		return false;
+	};
+
+	if(!isOnMZone(atk_fx_player, atk_motion_attacker)) {
+		atk_motion_active = false;
+		atk_motion_attacker = nullptr;
+		atk_motion_defender = nullptr;
+		ClearAttackGuide(true);
+		return;
+	}
+	ClientCard* atk = atk_motion_attacker;
+	ClientCard* def = isOnMZone(1 - atk_fx_player, atk_motion_defender) ? atk_motion_defender : nullptr;
+
+	auto easeOutCubic = [](float t) -> float {
+		float u = 1.0f - std::max(0.0f, std::min(1.0f, t));
+		return 1.0f - u * u * u;
+	};
+	auto easeInCubic = [](float t) -> float {
+		float u = std::max(0.0f, std::min(1.0f, t));
+		return u * u * u;
+	};
+	auto easeOutQuad = [](float t) -> float {
+		float u = 1.0f - std::max(0.0f, std::min(1.0f, t));
+		return 1.0f - u * u;
+	};
+	auto lerpV = [](const irr::core::vector3df& a, const irr::core::vector3df& b, float t) -> irr::core::vector3df {
+		return a + (b - a) * t;
+	};
+
+	++atk_motion_frame;
+	const int tLiftEnd = std::max(1, atk_f_lift);
+	const int tHoldEnd = tLiftEnd + std::max(1, atk_f_hold);
+	const int tLungeEnd = tHoldEnd + std::max(1, atk_f_lunge);
+	const int tHitEnd = tLungeEnd + std::max(1, atk_f_hit);
+	const int tTotal = tHitEnd + std::max(1, atk_f_return);
+
+	const float pitchSign = (atk_fx_player == 0) ? 1.0f : -1.0f;
+	const irr::core::vector3df apexPos = atk_windup_pos + irr::core::vector3df(0.0f, 0.0f, 0.06f);
+	irr::core::vector3df lungeRot = atk_home_rot;
+	if(atk_can_pitch) {
+		lungeRot.X = atk_home_rot.X - pitchSign * 0.14f;
+		lungeRot.Z = atk_home_rot.Z + atk_yaw_delta;
+	}
+	irr::core::vector3df defRecoilEndPos = atk_def_home_pos + atk_motion_dir * 0.26f + irr::core::vector3df(0.0f, 0.0f, 0.14f);
+	irr::core::vector3df defRecoilEndRot = atk_def_home_rot;
+	if(atk_def_can_pitch)
+		defRecoilEndRot.X = atk_def_home_rot.X - pitchSign * 0.16f;
+
+	atk->is_moving = false;
+	atk->aniFrame = 0;
+
+	if(atk_motion_frame <= tLiftEnd) {
+		// 阶段 1：EaseOutCubic 浮起 + 微仰 + 斜向朝目标偏转
+		float e = easeOutCubic(static_cast<float>(atk_motion_frame) / static_cast<float>(tLiftEnd));
+		atk->curPos = lerpV(atk_home_pos, atk_windup_pos, e);
+		atk->curRot = atk_home_rot;
+		if(atk_can_pitch) {
+			atk->curRot.X = atk_home_rot.X + pitchSign * 0.22f * e;
+			atk->curRot.Z = atk_home_rot.Z + atk_yaw_delta * e;
+		}
+	} else if(atk_motion_frame <= tHoldEnd) {
+		// 阶段 2：顶点悬停蓄力
+		float t = static_cast<float>(atk_motion_frame - tLiftEnd) / static_cast<float>(std::max(1, atk_f_hold));
+		atk->curPos = lerpV(atk_windup_pos, apexPos, easeOutQuad(t));
+		atk->curRot = atk_home_rot;
+		if(atk_can_pitch) {
+			atk->curRot.X = atk_home_rot.X + pitchSign * 0.24f;
+			atk->curRot.Z = atk_home_rot.Z + atk_yaw_delta;
+		}
+	} else if(atk_motion_frame <= tLungeEnd) {
+		// 阶段 3：EaseInCubic 爆发前冲 + 生成残影
+		float t = static_cast<float>(atk_motion_frame - tHoldEnd) / static_cast<float>(std::max(1, atk_f_lunge));
+		float e = easeInCubic(t);
+		atk->curPos = lerpV(apexPos, atk_lunge_pos, e);
+		atk->curRot = atk_home_rot;
+		if(atk_can_pitch) {
+			atk->curRot.X = atk_home_rot.X + pitchSign * (0.24f - 0.38f * e);
+			atk->curRot.Z = atk_home_rot.Z + atk_yaw_delta;
+		}
+		if(t >= 0.35f && atk_motion_frame < tLungeEnd && atk->code) {
+			atk_trails[2] = atk_trails[1];
+			atk_trails[1] = atk_trails[0];
+			atk_trails[0].code = atk->code;
+			atk_trails[0].pos = atk->curPos;
+			atk_trails[0].rot = atk->curRot;
+			atk_trails[0].maxLife = 6;
+			atk_trails[0].life = 6;
+		}
+	} else if(atk_motion_frame <= tHitEnd) {
+		// 阶段 4：撞击瞬间（触发引导线消散 + 贴图斩击 + 震屏 + 受击闪白后仰）
+		if(!atk_impact_fired) {
+			atk_impact_fired = true;
+			ClearAttackGuide(true);
+			atk_impact_pos = def ? atk_def_home_pos : atk_end;
+			atk_impact_dir = atk_motion_dir;
+			atk_impact_frame = 1;
+			atk_impact_max = (atk_f_hit <= 3) ? 13 : 16;
+			cam_shake_max = (atk_f_hit <= 3) ? 6 : 8;
+			cam_shake_frame = cam_shake_max;
+			cam_shake_amp = def ? 0.14f : 0.19f;
+			if(def) {
+				atk_hitflash_max = 4;
+				atk_hitflash_frame = 4;
+			}
+		}
+		int hf = atk_motion_frame - tLungeEnd;
+		float jitter = (hf == 1) ? 0.04f : ((hf == 2) ? -0.02f : 0.0f);
+		atk->curPos = atk_lunge_pos + atk_motion_dir * jitter;
+		atk->curRot = lungeRot;
+		if(def) {
+			def->is_moving = false;
+			def->aniFrame = 0;
+			float e = easeOutQuad(static_cast<float>(hf) / static_cast<float>(std::max(1, atk_f_hit)));
+			def->curPos = lerpV(atk_def_home_pos, defRecoilEndPos, e);
+			def->curRot = lerpV(atk_def_home_rot, defRecoilEndRot, e);
+		}
+	} else if(atk_motion_frame < tTotal) {
+		// 阶段 5：EaseOutCubic 弹性回位
+		float t = static_cast<float>(atk_motion_frame - tHitEnd) / static_cast<float>(std::max(1, atk_f_return));
+		float e = easeOutCubic(t);
+		atk->curPos = lerpV(atk_lunge_pos, atk_home_pos, e);
+		atk->curRot = lerpV(lungeRot, atk_home_rot, e);
+		if(def) {
+			def->is_moving = false;
+			def->aniFrame = 0;
+			def->curPos = lerpV(defRecoilEndPos, atk_def_home_pos, e);
+			def->curRot = lerpV(defRecoilEndRot, atk_def_home_rot, e);
+		}
+	} else {
+		// 精确归零对齐
+		atk->curPos = atk_home_pos;
+		atk->curRot = atk_home_rot;
+		if(def) {
+			def->curPos = atk_def_home_pos;
+			def->curRot = atk_def_home_rot;
+		}
+		atk_motion_active = false;
+		atk_motion_attacker = nullptr;
+		atk_motion_defender = nullptr;
+	}
 }
 
 void Game::UpdateCameraShake() {

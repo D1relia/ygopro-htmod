@@ -2167,9 +2167,7 @@ void Game::DrawSpec() {
 			mainGame->ShowCardInfo(showcardcode);
 		}
 	}
-	if(gameConf.modern_ui) {
-		DrawAttackEffects();
-	} else if(is_attacking) {
+	if(!gameConf.modern_ui && is_attacking) {
 		irr::core::matrix4 matk;
 		matk.setTranslation(atk_t);
 		matk.setRotationRadians(atk_r);
@@ -4640,41 +4638,70 @@ void Game::DrawHandSelect() {
 namespace {
 constexpr float kAtkPi = 3.14159265f;
 
-const irr::video::SMaterial& GetAttackBackMaterial() {
+const irr::video::SMaterial& GetAttackBackMaterial(bool ignoreZ = false) {
 	static bool inited = false;
-	static irr::video::SMaterial mat;
+	static irr::video::SMaterial matZ;
+	static irr::video::SMaterial matNoZ;
 	if(!inited) {
-		mat.Lighting = false;
-		mat.ZWriteEnable = irr::video::EZW_OFF;
-		mat.setFlag(irr::video::EMF_BACK_FACE_CULLING, false);
-		mat.ColorMaterial = irr::video::ECM_DIFFUSE;
-		mat.MaterialType = irr::video::EMT_ONETEXTURE_BLEND;
-		mat.MaterialTypeParam = irr::video::pack_textureBlendFunc(
+		matZ.Lighting = false;
+		matZ.ZWriteEnable = irr::video::EZW_OFF;
+		matZ.ZBuffer = irr::video::ECFN_LESSEQUAL;
+		matZ.setFlag(irr::video::EMF_BACK_FACE_CULLING, false);
+		matZ.ColorMaterial = irr::video::ECM_DIFFUSE;
+		matZ.MaterialType = irr::video::EMT_ONETEXTURE_BLEND;
+		matZ.MaterialTypeParam = irr::video::pack_textureBlendFunc(
 			irr::video::EBF_SRC_ALPHA,
 			irr::video::EBF_ONE_MINUS_SRC_ALPHA,
 			irr::video::EMFN_MODULATE_1X,
 			irr::video::EAS_VERTEX_COLOR);
+		matNoZ = matZ;
+		matNoZ.ZBuffer = irr::video::ECFN_ALWAYS;
 		inited = true;
 	}
-	return mat;
+	return ignoreZ ? matNoZ : matZ;
 }
 
-const irr::video::SMaterial& GetAttackGlowMaterial() {
+const irr::video::SMaterial& GetAttackGlowMaterial(bool ignoreZ = false) {
 	static bool inited = false;
-	static irr::video::SMaterial mat;
+	static irr::video::SMaterial matZ;
+	static irr::video::SMaterial matNoZ;
 	if(!inited) {
-		mat.Lighting = false;
-		mat.ZWriteEnable = irr::video::EZW_OFF;
-		mat.setFlag(irr::video::EMF_BACK_FACE_CULLING, false);
-		mat.ColorMaterial = irr::video::ECM_DIFFUSE;
-		mat.MaterialType = irr::video::EMT_ONETEXTURE_BLEND;
-		mat.MaterialTypeParam = irr::video::pack_textureBlendFunc(
+		matZ.Lighting = false;
+		matZ.ZWriteEnable = irr::video::EZW_OFF;
+		matZ.ZBuffer = irr::video::ECFN_LESSEQUAL;
+		matZ.setFlag(irr::video::EMF_BACK_FACE_CULLING, false);
+		matZ.ColorMaterial = irr::video::ECM_DIFFUSE;
+		matZ.MaterialType = irr::video::EMT_ONETEXTURE_BLEND;
+		matZ.MaterialTypeParam = irr::video::pack_textureBlendFunc(
 			irr::video::EBF_SRC_ALPHA,
 			irr::video::EBF_ONE,
 			irr::video::EMFN_MODULATE_1X,
 			irr::video::EAS_VERTEX_COLOR);
+		matNoZ = matZ;
+		matNoZ.ZBuffer = irr::video::ECFN_ALWAYS;
 		inited = true;
 	}
+	return ignoreZ ? matNoZ : matZ;
+}
+
+irr::video::SMaterial MakeAttackTexMaterial(irr::video::ITexture* tex, bool additive, bool useTexAlpha, bool ignoreZ) {
+	irr::video::SMaterial mat;
+	mat.Lighting = false;
+	mat.ZWriteEnable = irr::video::EZW_OFF;
+	mat.ZBuffer = ignoreZ ? irr::video::ECFN_ALWAYS : irr::video::ECFN_LESSEQUAL;
+	mat.setFlag(irr::video::EMF_BACK_FACE_CULLING, false);
+	mat.setFlag(irr::video::EMF_BILINEAR_FILTER, true);
+	mat.ColorMaterial = irr::video::ECM_DIFFUSE;
+	mat.MaterialType = irr::video::EMT_ONETEXTURE_BLEND;
+	irr::u32 alphaSrc = useTexAlpha
+		? static_cast<irr::u32>(irr::video::EAS_TEXTURE | irr::video::EAS_VERTEX_COLOR)
+		: static_cast<irr::u32>(irr::video::EAS_VERTEX_COLOR);
+	mat.MaterialTypeParam = irr::video::pack_textureBlendFunc(
+		irr::video::EBF_SRC_ALPHA,
+		additive ? irr::video::EBF_ONE : irr::video::EBF_ONE_MINUS_SRC_ALPHA,
+		irr::video::EMFN_MODULATE_1X,
+		alphaSrc);
+	mat.setTexture(0, tex);
 	return mat;
 }
 
@@ -4716,7 +4743,7 @@ void DrawGlowOrb(irr::video::IVideoDriver* driver, const irr::core::vector3df& c
 	float radius, irr::video::SColor colCenter) {
 	if(colCenter.getAlpha() == 0 || radius <= 0.001f)
 		return;
-	constexpr int kSides = 10;
+	constexpr int kSides = 12;
 	irr::video::S3DVertex verts[kSides + 1];
 	irr::u16 idx[kSides * 3];
 	irr::video::SColor colZero(0, colCenter.getRed(), colCenter.getGreen(), colCenter.getBlue());
@@ -4751,6 +4778,26 @@ void DrawGlowSlash(irr::video::IVideoDriver* driver, const irr::core::vector3df&
 	verts[4] = irr::video::S3DVertex(center - perp * halfWidth, nrm, colZero, uv);
 	static const irr::u16 idx[12] = { 0, 1, 3, 0, 3, 2, 0, 2, 4, 0, 4, 1 };
 	driver->drawVertexPrimitiveList(verts, 5, idx, 4, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+}
+
+void DrawSparkStreak(irr::video::IVideoDriver* driver, const irr::core::vector3df& head,
+	const irr::core::vector3df& dirUnit, float length, float halfWidth,
+	irr::video::SColor colHead, irr::video::SColor colTail) {
+	if(colHead.getAlpha() == 0 || length <= 0.001f)
+		return;
+	irr::core::vector3df tail = head - dirUnit * length;
+	irr::core::vector3df mid = head - dirUnit * (length * 0.25f);
+	irr::core::vector3df perp(-dirUnit.Y, dirUnit.X, 0.0f);
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	const irr::core::vector2df uv(0.0f, 0.0f);
+	irr::video::S3DVertex v[4] = {
+		irr::video::S3DVertex(head, nrm, colHead, uv),
+		irr::video::S3DVertex(mid + perp * halfWidth, nrm, colHead, uv),
+		irr::video::S3DVertex(tail, nrm, colTail, uv),
+		irr::video::S3DVertex(mid - perp * halfWidth, nrm, colHead, uv)
+	};
+	static const irr::u16 idx[6] = { 0, 1, 2, 0, 2, 3 };
+	driver->drawVertexPrimitiveList(v, 4, idx, 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
 }
 
 void DrawChevron(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
@@ -4798,6 +4845,97 @@ void DrawDiamondFrame(irr::video::IVideoDriver* driver, const irr::core::vector3
 	}
 	driver->drawVertexPrimitiveList(v, 10, idx, 8, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 }
+
+void DrawTexturedQuadXY(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
+	float rotZ, float halfW, float halfH, irr::video::SColor col) {
+	if(col.getAlpha() == 0 || halfW <= 0.001f || halfH <= 0.001f)
+		return;
+	float c = cosf(rotZ);
+	float s = sinf(rotZ);
+	irr::core::vector3df rx(c * halfW, s * halfW, 0.0f);
+	irr::core::vector3df ry(-s * halfH, c * halfH, 0.0f);
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	irr::video::S3DVertex v[4] = {
+		irr::video::S3DVertex(center - rx - ry, nrm, col, irr::core::vector2df(0.0f, 0.0f)),
+		irr::video::S3DVertex(center + rx - ry, nrm, col, irr::core::vector2df(1.0f, 0.0f)),
+		irr::video::S3DVertex(center - rx + ry, nrm, col, irr::core::vector2df(0.0f, 1.0f)),
+		irr::video::S3DVertex(center + rx + ry, nrm, col, irr::core::vector2df(1.0f, 1.0f))
+	};
+	static const irr::u16 idx[6] = { 0, 1, 2, 2, 1, 3 };
+	driver->drawVertexPrimitiveList(v, 4, idx, 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+}
+
+void DrawCurvedCrescentFallback(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
+	float rotZ, float halfSpan, float camber, float maxHalfThick, irr::video::SColor colCore) {
+	if(colCore.getAlpha() == 0)
+		return;
+	constexpr int kSegs = 18;
+	float cs = cosf(rotZ);
+	float sn = sinf(rotZ);
+	irr::core::vector3df axisX(cs, sn, 0.0f);
+	irr::core::vector3df axisY(-sn, cs, 0.0f);
+	irr::video::S3DVertex vA[(kSegs + 1) * 2];
+	irr::video::S3DVertex vB[(kSegs + 1) * 2];
+	irr::u16 idx[(kSegs + 1) * 2];
+	irr::video::SColor colZero(0, colCore.getRed(), colCore.getGreen(), colCore.getBlue());
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	const irr::core::vector2df uv(0.0f, 0.0f);
+	for(int i = 0; i <= kSegs; ++i) {
+		float u = -1.0f + 2.0f * static_cast<float>(i) / kSegs;
+		float env = std::max(0.0f, 1.0f - u * u);
+		float lx = u * halfSpan;
+		float ly = -camber * env;
+		float thLead = maxHalfThick * 0.35f * env;
+		float thTrail = maxHalfThick * 1.15f * env;
+		irr::core::vector3df p = center + axisX * lx + axisY * ly;
+		irr::video::SColor cMid = AtkCol((colCore.getAlpha() / 255.0f) * sqrtf(env), colCore.getRed(), colCore.getGreen(), colCore.getBlue());
+		vA[i * 2] = irr::video::S3DVertex(p - axisY * thLead, nrm, colZero, uv);
+		vA[i * 2 + 1] = irr::video::S3DVertex(p, nrm, cMid, uv);
+		vB[i * 2] = irr::video::S3DVertex(p, nrm, cMid, uv);
+		vB[i * 2 + 1] = irr::video::S3DVertex(p + axisY * thTrail, nrm, colZero, uv);
+		idx[i * 2] = static_cast<irr::u16>(i * 2);
+		idx[i * 2 + 1] = static_cast<irr::u16>(i * 2 + 1);
+	}
+	driver->drawVertexPrimitiveList(vA, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+	driver->drawVertexPrimitiveList(vB, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
+}
+
+void DrawSoftCardShadow(irr::video::IVideoDriver* driver, const irr::core::vector3df& center,
+	float rotZ, float scale, float alpha) {
+	if(alpha <= 0.005f)
+		return;
+	float iw = 0.56f * scale;
+	float ih = 0.84f * scale;
+	float ow = 0.78f * scale;
+	float oh = 1.08f * scale;
+	float cs = cosf(rotZ);
+	float sn = sinf(rotZ);
+	auto xform = [&](float lx, float ly) -> irr::core::vector3df {
+		return irr::core::vector3df(center.X + lx * cs - ly * sn, center.Y + lx * sn + ly * cs, center.Z);
+	};
+	const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+	const irr::core::vector2df uv(0.0f, 0.0f);
+	irr::video::SColor cIn = AtkCol(alpha, 5, 9, 18);
+	irr::video::SColor cOut(0, 5, 9, 18);
+	irr::video::S3DVertex v[8] = {
+		irr::video::S3DVertex(xform(-iw, -ih), nrm, cIn, uv),
+		irr::video::S3DVertex(xform( iw, -ih), nrm, cIn, uv),
+		irr::video::S3DVertex(xform( iw,  ih), nrm, cIn, uv),
+		irr::video::S3DVertex(xform(-iw,  ih), nrm, cIn, uv),
+		irr::video::S3DVertex(xform(-ow, -oh), nrm, cOut, uv),
+		irr::video::S3DVertex(xform( ow, -oh), nrm, cOut, uv),
+		irr::video::S3DVertex(xform( ow,  oh), nrm, cOut, uv),
+		irr::video::S3DVertex(xform(-ow,  oh), nrm, cOut, uv)
+	};
+	static const irr::u16 idx[30] = {
+		0, 1, 2, 0, 2, 3,
+		4, 5, 1, 4, 1, 0,
+		5, 6, 2, 5, 2, 1,
+		6, 7, 3, 6, 3, 2,
+		7, 4, 0, 7, 0, 3
+	};
+	driver->drawVertexPrimitiveList(v, 8, idx, 10, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+}
 } // namespace
 
 void Game::DrawAttackEffects() {
@@ -4826,22 +4964,26 @@ void Game::DrawAttackEffects() {
 			ClearAttackGuide(true);
 	}
 
-	bool hasAny = atk_beam_active || atk_charge_active || (atk_impact_frame > 0);
+	bool hasTrails = false;
+	for(int i = 0; i < 3; ++i) {
+		if(atk_trails[i].life > 0) {
+			hasTrails = true;
+			break;
+		}
+	}
+	bool hasAny = atk_beam_active || atk_motion_active || hasTrails || (atk_hitflash_frame > 0) || (atk_impact_frame > 0);
 	if(!hasAny)
 		return;
 
 	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 
 	bool isOpp = (atk_fx_player == 1);
-	// 深色对比衬底（防亮色场地过曝）
 	irr::u32 dR = isOpp ? 95 : 8;
 	irr::u32 dG = isOpp ? 14 : 44;
 	irr::u32 dB = isOpp ? 34 : 88;
-	// 主色（饱和冰青 / 炽红）
 	irr::u32 oR = isOpp ? 248 : 20;
 	irr::u32 oG = isOpp ? 62 : 188;
 	irr::u32 oB = isOpp ? 96 : 255;
-	// 亮芯
 	irr::u32 mR = isOpp ? 255 : 135;
 	irr::u32 mG = isOpp ? 158 : 232;
 	irr::u32 mB = isOpp ? 140 : 255;
@@ -4849,7 +4991,84 @@ void Game::DrawAttackEffects() {
 	irr::u32 cG = isOpp ? 244 : 252;
 	irr::u32 cB = isOpp ? 238 : 255;
 
-	// 1. MD 风格攻击宣言引导线（常驻到怪兽撞击后快速消散）
+	// 1. 物理浮空贴地投影（取代多余地面圆圈，随浮起高度微扩淡出）
+	if(atk_motion_active && atk_motion_attacker) {
+		float liftH = atk_motion_attacker->curPos.Z - atk_home_pos.Z;
+		if(liftH > 0.03f) {
+			float hNorm = std::min(1.0f, liftH / 1.15f);
+			float shAlpha = 0.44f * std::min(1.0f, liftH / 0.28f) * (1.0f - 0.28f * hNorm);
+			float shScale = 1.0f + 0.16f * hNorm;
+			irr::core::vector3df shPos(
+				atk_motion_attacker->curPos.X + 0.07f * liftH,
+				atk_motion_attacker->curPos.Y + 0.15f * liftH,
+				0.025f);
+			driver->setMaterial(GetAttackBackMaterial(false));
+			DrawSoftCardShadow(driver, shPos, atk_motion_attacker->curRot.Z, shScale, shAlpha);
+		}
+	}
+
+	// 2. 俯冲阶段能量残影（位于实体卡片后方，增强速度感）
+	if(hasTrails) {
+		const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+		static const irr::u16 qIdx[6] = { 0, 1, 2, 2, 1, 3 };
+		for(int i = 2; i >= 0; --i) {
+			const auto& tr = atk_trails[i];
+			if(tr.life <= 0 || !tr.code)
+				continue;
+			auto* tex = imageManager.GetTexture(tr.code, false);
+			if(!tex)
+				continue;
+			float ratio = static_cast<float>(tr.life) / static_cast<float>(std::max(1, tr.maxLife));
+			irr::video::SColor tc = AtkCol(0.30f * ratio * ratio, mR, mG, mB);
+			irr::core::matrix4 mTrail;
+			mTrail.setTranslation(tr.pos - irr::core::vector3df(0.0f, 0.0f, 0.015f));
+			mTrail.setRotationRadians(tr.rot);
+			driver->setTransform(irr::video::ETS_WORLD, mTrail);
+			irr::video::SMaterial mat = MakeAttackTexMaterial(tex, true, false, false);
+			driver->setMaterial(mat);
+			irr::video::S3DVertex qv[4] = {
+				irr::video::S3DVertex(irr::core::vector3df(-0.65f, -0.94f, 0.0f), nrm, tc, irr::core::vector2df(0.0f, 0.0f)),
+				irr::video::S3DVertex(irr::core::vector3df( 0.65f, -0.94f, 0.0f), nrm, tc, irr::core::vector2df(1.0f, 0.0f)),
+				irr::video::S3DVertex(irr::core::vector3df(-0.65f,  0.94f, 0.0f), nrm, tc, irr::core::vector2df(0.0f, 1.0f)),
+				irr::video::S3DVertex(irr::core::vector3df( 0.65f,  0.94f, 0.0f), nrm, tc, irr::core::vector2df(1.0f, 1.0f))
+			};
+			driver->drawVertexPrimitiveList(qv, 4, qIdx, 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+		}
+		driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
+	}
+
+	// 3. 防方卡片表面短促受击闪白
+	if(atk_hitflash_frame > 0 && atk_motion_defender && (atk_fx_player == 0 || atk_fx_player == 1)) {
+		bool defAlive = false;
+		for(ClientCard* c : dField.mzone[1 - atk_fx_player]) {
+			if(c == atk_motion_defender) {
+				defAlive = true;
+				break;
+			}
+		}
+		if(defAlive) {
+			float fRatio = static_cast<float>(atk_hitflash_frame) / static_cast<float>(std::max(1, atk_hitflash_max));
+			irr::video::SColor fc = AtkCol(0.70f * fRatio * fRatio, 255, 252, 245);
+			irr::core::matrix4 mFlash;
+			mFlash.setTranslation(atk_motion_defender->curPos + irr::core::vector3df(0.0f, 0.0f, 0.035f));
+			mFlash.setRotationRadians(atk_motion_defender->curRot);
+			driver->setTransform(irr::video::ETS_WORLD, mFlash);
+			driver->setMaterial(GetAttackGlowMaterial(false));
+			const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
+			const irr::core::vector2df uv(0.0f, 0.0f);
+			irr::video::S3DVertex fv[4] = {
+				irr::video::S3DVertex(irr::core::vector3df(-0.66f, -0.95f, 0.0f), nrm, fc, uv),
+				irr::video::S3DVertex(irr::core::vector3df( 0.66f, -0.95f, 0.0f), nrm, fc, uv),
+				irr::video::S3DVertex(irr::core::vector3df(-0.66f,  0.95f, 0.0f), nrm, fc, uv),
+				irr::video::S3DVertex(irr::core::vector3df( 0.66f,  0.95f, 0.0f), nrm, fc, uv)
+			};
+			static const irr::u16 fIdx[6] = { 0, 1, 2, 2, 1, 3 };
+			driver->drawVertexPrimitiveList(fv, 4, fIdx, 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
+			driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
+		}
+	}
+
+	// 4. MD 风格攻击宣言引导线（位于 3D 牌桌层，不盖住 2D 弹窗；无起点圆圈）
 	if(atk_beam_active) {
 		++atk_anim_frame;
 		float reveal = std::min(1.0f, static_cast<float>(atk_anim_frame) / 10.0f);
@@ -4934,10 +5153,9 @@ void Game::DrawAttackEffects() {
 		float lockScale = (1.38f - 0.38f * lockP) * (0.96f + 0.04f * breath);
 		float lockRot = static_cast<float>(atk_anim_frame) * 0.025f;
 		irr::core::vector3df dstCenter(atk_end.X, atk_end.Y, 0.11f);
-		irr::core::vector3df srcCenter(atk_start.X, atk_start.Y, 0.08f);
 
-		// Pass 1：半透深色/饱和色本体（确保亮色场地下轮廓锐利清晰）
-		driver->setMaterial(GetAttackBackMaterial());
+		// Pass 1：半透深色衬底
+		driver->setMaterial(GetAttackBackMaterial(false));
 		driver->drawVertexPrimitiveList(vBackL, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 		driver->drawVertexPrimitiveList(vBackR, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 
@@ -4960,8 +5178,8 @@ void Game::DrawAttackEffects() {
 			DrawDiamondFrame(driver, dstCenter, 0.30f * lockScale, 0.37f * lockScale, lockRot, AtkCol(0.68f * lockP * fade, dR, dG, dB));
 		}
 
-		// Pass 2：加法发光芯（极细高光 + 流动折线亮边 + 锐利箭簇 + 菱形锁定框）
-		driver->setMaterial(GetAttackGlowMaterial());
+		// Pass 2：加法发光芯 + 流动折线 + 箭簇 + 目标菱形锁定框
+		driver->setMaterial(GetAttackGlowMaterial(false));
 		driver->drawVertexPrimitiveList(vGlowL, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 		driver->drawVertexPrimitiveList(vGlowR, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
 		driver->drawVertexPrimitiveList(vCoreL, (kSegs + 1) * 2, idx, kSegs * 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLE_STRIP);
@@ -4979,8 +5197,6 @@ void Game::DrawAttackEffects() {
 			DrawChevron(driver, cp + irr::core::vector3df(0, 0, 0.006f), ct, side, 0.102f, 0.135f, 0.065f, 0.028f,
 				AtkCol(0.95f * env * fade, cR, cG, cB), AtkCol(0.15f * env * fade, mR, mG, mB));
 		}
-
-		// 末端箭簇
 		if(reveal > 0.15f) {
 			irr::core::vector3df tp = tipPos + irr::core::vector3df(0, 0, 0.026f);
 			DrawChevron(driver, tp, tipTan, side, 0.17f, 0.21f, 0.095f, 0.11f,
@@ -4988,11 +5204,6 @@ void Game::DrawAttackEffects() {
 			DrawChevron(driver, tp + irr::core::vector3df(0, 0, 0.006f), tipTan, side, 0.165f, 0.17f, 0.080f, 0.045f,
 				AtkCol(1.00f * fade, cR, cG, cB), AtkCol(0.30f * fade, mR, mG, mB));
 		}
-
-		// 攻击起点极简微光环
-		DrawGlowRing(driver, srcCenter, 0.24f, 0.30f, 0.38f, AtkCol(0.45f * breath * fade, oR, oG, oB));
-
-		// 目标菱形锁定框 + 4 枚精简内指角标
 		if(lockP > 0.01f) {
 			irr::core::vector3df dc = dstCenter + irr::core::vector3df(0, 0, 0.012f);
 			DrawDiamondFrame(driver, dc, 0.315f * lockScale, 0.355f * lockScale, lockRot, AtkCol(0.85f * lockP * fade, oR, oG, oB));
@@ -5016,73 +5227,101 @@ void Game::DrawAttackEffects() {
 		}
 	}
 
-	// 2. 伤判浮起蓄力底环
-	if(atk_charge_active) {
-		++atk_charge_frame;
-		float cp = std::min(1.0f, static_cast<float>(atk_charge_frame) / static_cast<float>(std::max(1, atk_charge_max)));
-		irr::core::vector3df basePos = atk_charge_pos;
-		basePos.Z = 0.09f;
-		float rad = 0.62f - 0.18f * cp;
-		float intensity = 0.50f + 0.50f * sinf(cp * kAtkPi);
-		driver->setMaterial(GetAttackBackMaterial());
-		DrawGlowRing(driver, basePos, rad * 0.62f, rad * 0.82f, rad * 1.05f, AtkCol(0.45f * intensity, dR, dG, dB));
-		driver->setMaterial(GetAttackGlowMaterial());
-		DrawGlowRing(driver, basePos + irr::core::vector3df(0, 0, 0.01f), rad * 0.60f, rad * 0.82f, rad * 1.12f, AtkCol(0.75f * intensity, oR, oG, oB));
-		DrawGlowRing(driver, basePos + irr::core::vector3df(0, 0, 0.02f), rad * 0.75f, rad * 0.82f, rad * 0.89f, AtkCol(0.92f * intensity, cR, cG, cB));
-	}
-
-	// 3. 撞击瞬间锐利交叉斩击 + 扩散冲击波（双通道确保亮色场地下高对比度）
+	// 5. 方案 B：贴图弯月斩击 + 星芒爆闪 + 10 道飞溅火花 + 极细冲击环
 	if(atk_impact_frame > 0) {
 		int maxF = std::max(2, atk_impact_max);
 		float p = static_cast<float>(atk_impact_frame - 1) / static_cast<float>(maxF - 1);
 		float easeOut = 1.0f - (1.0f - p) * (1.0f - p);
+		float baseAng = atan2f(atk_impact_dir.Y, atk_impact_dir.X);
+		irr::core::vector3df ic(atk_impact_pos.X, atk_impact_pos.Y, 0.45f);
+
+		// 极细快散冲击环
 		float ringAlpha = (1.0f - p) * (1.0f - p);
+		float rMid = 0.28f + 1.48f * easeOut;
+		float band = 0.095f * (1.0f - 0.60f * p);
+		driver->setMaterial(GetAttackBackMaterial(true));
+		DrawGlowRing(driver, ic, std::max(0.02f, rMid - band), rMid, rMid + band, AtkCol(0.45f * ringAlpha, dR, dG, dB));
+		driver->setMaterial(GetAttackGlowMaterial(true));
+		DrawGlowRing(driver, ic, std::max(0.02f, rMid - band), rMid, rMid + band * 1.15f, AtkCol(0.85f * ringAlpha, oR, oG, oB));
+		DrawGlowRing(driver, ic, std::max(0.02f, rMid - band * 0.28f), rMid, rMid + band * 0.28f, AtkCol(0.95f * ringAlpha, cR, cG, cB));
 
-		float rMid = 0.24f + 1.32f * easeOut;
-		float band = 0.20f * (1.0f - 0.45f * p);
-		irr::core::vector3df ringCenter(atk_impact_pos.X, atk_impact_pos.Y, 0.24f);
+		// 主/副弯月斩击贴图（带自动程序化兜底）
+		if(p < 0.85f) {
+			float sp = p / 0.85f;
+			float sEase = 1.0f - (1.0f - sp) * (1.0f - sp) * (1.0f - sp);
+			float sAlpha = (1.0f - sp) * (1.0f - sp * 0.25f);
+			float ang1 = baseAng + 0.58f + 0.24f * sEase;
+			float ang2 = baseAng - 0.92f - 0.16f * sEase;
+			float hw1 = 1.10f + 1.05f * sEase;
+			float hh1 = 1.05f * (1.0f - 0.38f * sp);
+			float hw2 = hw1 * 0.64f;
+			float hh2 = hh1 * 0.62f;
 
-		driver->setMaterial(GetAttackBackMaterial());
-		DrawGlowRing(driver, ringCenter, std::max(0.02f, rMid - band), rMid, rMid + band, AtkCol(0.55f * ringAlpha, dR, dG, dB));
+			if(imageManager.tAtkSlash) {
+				auto matBack = MakeAttackTexMaterial(imageManager.tAtkSlash, false, true, true);
+				auto matGlow = MakeAttackTexMaterial(imageManager.tAtkSlash, true, true, true);
+				driver->setMaterial(matBack);
+				DrawTexturedQuadXY(driver, ic, ang1, hw1 * 1.04f, hh1 * 1.08f, AtkCol(0.56f * sAlpha, dR, dG, dB));
+				DrawTexturedQuadXY(driver, ic, ang2, hw2 * 1.04f, hh2 * 1.08f, AtkCol(0.42f * sAlpha, dR, dG, dB));
 
-		driver->setMaterial(GetAttackGlowMaterial());
-		DrawGlowRing(driver, ringCenter + irr::core::vector3df(0, 0, 0.012f), std::max(0.02f, rMid - band), rMid, rMid + band * 1.1f, AtkCol(0.90f * ringAlpha, oR, oG, oB));
-		DrawGlowRing(driver, ringCenter + irr::core::vector3df(0, 0, 0.024f), std::max(0.02f, rMid - band * 0.30f), rMid, rMid + band * 0.30f, AtkCol(0.98f * ringAlpha, cR, cG, cB));
+				driver->setMaterial(matGlow);
+				DrawTexturedQuadXY(driver, ic, ang1, hw1 * 1.03f, hh1 * 1.04f, AtkCol(0.95f * sAlpha, oR, oG, oB));
+				DrawTexturedQuadXY(driver, ic, ang1, hw1 * 0.96f, hh1 * 0.72f, AtkCol(1.00f * sAlpha, cR, cG, cB));
+				DrawTexturedQuadXY(driver, ic, ang2, hw2, hh2, AtkCol(0.75f * sAlpha, mR, mG, mB));
+				DrawTexturedQuadXY(driver, ic, ang2, hw2 * 0.92f, hh2 * 0.65f, AtkCol(0.92f * sAlpha, cR, cG, cB));
+			} else {
+				driver->setMaterial(GetAttackBackMaterial(true));
+				DrawCurvedCrescentFallback(driver, ic, ang1, hw1 * 0.92f, 0.34f, 0.24f * (1.0f - 0.45f * sp), AtkCol(0.55f * sAlpha, dR, dG, dB));
+				driver->setMaterial(GetAttackGlowMaterial(true));
+				DrawCurvedCrescentFallback(driver, ic, ang1, hw1 * 0.90f, 0.34f, 0.20f * (1.0f - 0.45f * sp), AtkCol(0.92f * sAlpha, oR, oG, oB));
+				DrawCurvedCrescentFallback(driver, ic, ang1, hw1 * 0.86f, 0.34f, 0.09f * (1.0f - 0.45f * sp), AtkCol(1.00f * sAlpha, cR, cG, cB));
+				DrawCurvedCrescentFallback(driver, ic, ang2, hw2 * 0.90f, 0.22f, 0.13f * (1.0f - 0.45f * sp), AtkCol(0.82f * sAlpha, mR, mG, mB));
+			}
+		}
 
-		if(p < 0.72f) {
-			float sp = p / 0.72f;
-			float sAlpha = (1.0f - sp) * (1.0f - sp * 0.30f);
-			float sLen = 0.68f + 1.48f * (1.0f - (1.0f - sp) * (1.0f - sp));
-			float sWid = 0.20f * (1.0f - 0.72f * sp);
+		// 星芒爆闪贴图（前 65% 帧）
+		if(p < 0.65f) {
+			float fp = p / 0.65f;
+			float fAlpha = (1.0f - fp) * (1.0f - fp);
+			float fRad = 0.78f + 0.98f * (1.0f - (1.0f - fp) * (1.0f - fp));
+			if(imageManager.tAtkFlash) {
+				auto matFBack = MakeAttackTexMaterial(imageManager.tAtkFlash, false, true, true);
+				auto matFGlow = MakeAttackTexMaterial(imageManager.tAtkFlash, true, true, true);
+				driver->setMaterial(matFBack);
+				DrawTexturedQuadXY(driver, ic, baseAng, fRad * 1.05f, fRad * 0.92f, AtkCol(0.45f * fAlpha, dR, dG, dB));
+				driver->setMaterial(matFGlow);
+				DrawTexturedQuadXY(driver, ic, baseAng, fRad * 1.04f, fRad * 0.92f, AtkCol(0.92f * fAlpha, oR, oG, oB));
+				DrawTexturedQuadXY(driver, ic, baseAng, fRad * 0.72f, fRad * 0.66f, AtkCol(1.00f * fAlpha, cR, cG, cB));
+			} else {
+				driver->setMaterial(GetAttackGlowMaterial(true));
+				DrawGlowOrb(driver, ic, fRad * 0.55f, AtkCol(0.90f * fAlpha, oR, oG, oB));
+				DrawGlowOrb(driver, ic, fRad * 0.28f, AtkCol(1.00f * fAlpha, cR, cG, cB));
+			}
+		}
 
-			float ang1 = 0.73f;
-			float ang2 = -0.82f;
-			irr::core::vector3df d1(
-				atk_impact_dir.X * cosf(ang1) - atk_impact_dir.Y * sinf(ang1),
-				atk_impact_dir.X * sinf(ang1) + atk_impact_dir.Y * cosf(ang1), 0.0f);
-			irr::core::vector3df d2(
-				atk_impact_dir.X * cosf(ang2) - atk_impact_dir.Y * sinf(ang2),
-				atk_impact_dir.X * sinf(ang2) + atk_impact_dir.Y * cosf(ang2), 0.0f);
-			irr::core::vector3df sc(atk_impact_pos.X, atk_impact_pos.Y, 0.36f);
-
-			driver->setMaterial(GetAttackBackMaterial());
-			DrawGlowSlash(driver, sc, d1, sLen * 1.02f, sWid * 1.55f, AtkCol(0.68f * sAlpha, dR, dG, dB));
-			DrawGlowSlash(driver, sc, d2, sLen * 0.68f, sWid * 0.95f, AtkCol(0.55f * sAlpha, dR, dG, dB));
-
-			driver->setMaterial(GetAttackGlowMaterial());
-			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.012f), d1, sLen, sWid * 1.35f, AtkCol(0.92f * sAlpha, oR, oG, oB));
-			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.024f), d1, sLen * 0.96f, sWid * 0.55f, AtkCol(1.00f * sAlpha, cR, cG, cB));
-			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.016f), d2, sLen * 0.66f, sWid * 0.80f, AtkCol(0.76f * sAlpha, mR, mG, mB));
-			DrawGlowSlash(driver, sc + irr::core::vector3df(0, 0, 0.028f), d2, sLen * 0.58f, sWid * 0.34f, AtkCol(0.95f * sAlpha, cR, cG, cB));
-
-			float burstR = 0.52f * (1.0f - 0.55f * sp);
-			DrawGlowOrb(driver, sc + irr::core::vector3df(0, 0, 0.036f), burstR, AtkCol(0.85f * sAlpha, mR, mG, mB));
-			DrawGlowOrb(driver, sc + irr::core::vector3df(0, 0, 0.044f), burstR * 0.48f, AtkCol(1.00f * sAlpha, cR, cG, cB));
+		// 10 道高速外射飞溅火花
+		driver->setMaterial(GetAttackGlowMaterial(true));
+		static const float kSparkAng[10] = { -2.42f, -1.78f, -1.16f, -0.54f, 0.14f, 0.72f, 1.38f, 1.96f, 2.58f, 3.04f };
+		static const float kSparkSpd[10] = { 1.18f, 0.86f, 1.32f, 0.94f, 1.24f, 1.08f, 0.82f, 1.36f, 0.96f, 1.12f };
+		float spkEase = 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);
+		float spkAlpha = (1.0f - p) * (1.0f - 0.20f * p);
+		for(int s = 0; s < 10; ++s) {
+			float a = baseAng + kSparkAng[s];
+			irr::core::vector3df sd(cosf(a), sinf(a), 0.0f);
+			float travel = (0.28f + 1.55f * spkEase) * kSparkSpd[s];
+			float len = (0.36f * (1.0f - 0.68f * p)) * kSparkSpd[s];
+			float hw = 0.030f * (1.0f - 0.55f * p);
+			irr::core::vector3df head = ic + sd * travel;
+			DrawSparkStreak(driver, head, sd, len, hw,
+				AtkCol(0.95f * spkAlpha, cR, cG, cB),
+				AtkCol(0.0f, oR, oG, oB));
 		}
 
 		++atk_impact_frame;
 		if(atk_impact_frame > maxF)
 			atk_impact_frame = 0;
 	}
+
+	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 }
 }

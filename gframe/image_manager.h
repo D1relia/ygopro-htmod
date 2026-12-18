@@ -83,6 +83,8 @@ public:
 	irr::video::ITexture* tLoading;
 	irr::video::ITexture* tAct;
 	irr::video::ITexture* tAttack;
+	irr::video::ITexture* tAtkSlash{ nullptr };
+	irr::video::ITexture* tAtkFlash{ nullptr };
 	irr::video::ITexture* tNegated;
 	irr::video::ITexture* tChain;
 	irr::video::ITexture* tNumber;

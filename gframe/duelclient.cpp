@@ -3896,12 +3896,13 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			return true;
 		}
 		const bool quick = mainGame->gameConf.quick_animation != 0;
-		const int fLift = quick ? 7 : 9;
-		const int fHold = quick ? 4 : 5;
+		const int fLift = quick ? 8 : 10;
+		const int fHold = quick ? 3 : 4;
 		const int fLunge = quick ? 5 : 6;
 		const int fHit = quick ? 3 : 4;
 		const int fReturn = quick ? 8 : 10;
-		const bool canPitch = (attacker->position & POS_ATTACK) != 0;
+		const int totalFrames = fLift + fHold + fLunge + fHit + fReturn;
+
 		irr::core::vector3df startPos = attacker->curPos;
 		irr::core::vector3df targetPos = defender
 			? defender->curPos
@@ -3913,76 +3914,55 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		else
 			dir = irr::core::vector3df(0.0f, (ca == 0 ? -1.0f : 1.0f), 0.0f);
 
-		// 阶段 1a：浮起并微仰蓄力
-		irr::core::vector3df windupPos = startPos - dir * 0.22f;
-		windupPos.Z = startPos.Z + 1.05f;
+		float rawYaw = (ca == 0) ? atan2f(dir.X, -dir.Y) : atan2f(-dir.X, dir.Y);
+		float yawDelta = std::max(-0.44f, std::min(0.44f, rawYaw));
+		float stopDist = std::max(0.0f, dist - (defender ? 0.50f : 0.30f));
+
 		mainGame->dField.attacker = attacker;
 		mainGame->atk_fx_player = ca;
-		mainGame->atk_charge_active = true;
-		mainGame->atk_charge_frame = 0;
-		mainGame->atk_charge_max = fLift + fHold + fLunge;
-		mainGame->atk_charge_pos = startPos;
-		attacker->dPos = (windupPos - startPos) / static_cast<float>(fLift);
-		attacker->dRot = canPitch
-			? irr::core::vector3df((ca == 0 ? 0.24f : -0.24f) / static_cast<float>(fLift), 0.0f, 0.0f)
-			: irr::core::vector3df(0.0f, 0.0f, 0.0f);
-		attacker->aniFrame = fLift;
-		attacker->is_moving = true;
-		mainGame->gMutex.unlock();
-		mainGame->WaitFrameSignal(fLift);
-
-		// 阶段 1b：最高点悬停停顿（提升可读性与蓄力重量感）
-		mainGame->gMutex.lock();
-		attacker->dPos = irr::core::vector3df(0.0f, 0.0f, 0.06f / static_cast<float>(fHold));
-		attacker->dRot = irr::core::vector3df(0.0f, 0.0f, 0.0f);
-		attacker->aniFrame = fHold;
-		attacker->is_moving = true;
-		mainGame->gMutex.unlock();
-		mainGame->WaitFrameSignal(fHold);
-
-		// 阶段 2：沿引导线高速前冲撞击
-		mainGame->gMutex.lock();
-		float stopDist = std::max(0.0f, dist - (defender ? 0.50f : 0.30f));
-		irr::core::vector3df lungePos = startPos + dir * stopDist;
-		lungePos.Z = startPos.Z + 0.45f;
-		attacker->dPos = (lungePos - attacker->curPos) / static_cast<float>(fLunge);
-		attacker->dRot = canPitch
-			? irr::core::vector3df((ca == 0 ? -0.34f : 0.34f) / static_cast<float>(fLunge), 0.0f, 0.0f)
-			: irr::core::vector3df(0.0f, 0.0f, 0.0f);
-		attacker->aniFrame = fLunge;
-		attacker->is_moving = true;
-		mainGame->gMutex.unlock();
-		mainGame->WaitFrameSignal(fLunge);
-
-		// 撞击瞬间：引导线快速消散 + 顿帧 + 双层斩击 + 震屏 + 防方受击后退
-		mainGame->gMutex.lock();
-		mainGame->atk_charge_active = false;
-		mainGame->ClearAttackGuide(true);
-		mainGame->atk_impact_pos = targetPos;
-		mainGame->atk_impact_dir = dir;
-		mainGame->atk_impact_frame = 1;
-		mainGame->atk_impact_max = quick ? 11 : 14;
-		mainGame->cam_shake_max = quick ? 6 : 8;
-		mainGame->cam_shake_frame = mainGame->cam_shake_max;
-		mainGame->cam_shake_amp = defender ? 0.14f : 0.19f;
+		mainGame->atk_f_lift = fLift;
+		mainGame->atk_f_hold = fHold;
+		mainGame->atk_f_lunge = fLunge;
+		mainGame->atk_f_hit = fHit;
+		mainGame->atk_f_return = fReturn;
+		mainGame->atk_can_pitch = (attacker->position & POS_ATTACK) != 0;
+		mainGame->atk_def_can_pitch = defender && ((defender->position & POS_ATTACK) != 0);
+		mainGame->atk_impact_fired = false;
+		mainGame->atk_motion_attacker = attacker;
+		mainGame->atk_motion_defender = defender;
+		mainGame->atk_home_pos = startPos;
+		mainGame->atk_home_rot = attacker->curRot;
 		if(defender) {
-			irr::core::vector3df recoilPos = defender->curPos + dir * 0.24f;
-			recoilPos.Z = defender->curPos.Z + 0.14f;
-			defender->dPos = (recoilPos - defender->curPos) / static_cast<float>(fHit);
-			defender->dRot = irr::core::vector3df(0.0f, 0.0f, 0.0f);
-			defender->aniFrame = fHit;
-			defender->is_moving = true;
+			mainGame->atk_def_home_pos = defender->curPos;
+			mainGame->atk_def_home_rot = defender->curRot;
 		}
+		mainGame->atk_windup_pos = startPos - dir * 0.22f + irr::core::vector3df(0.0f, 0.0f, 1.05f);
+		mainGame->atk_lunge_pos = startPos + dir * stopDist + irr::core::vector3df(0.0f, 0.0f, 0.42f);
+		mainGame->atk_motion_dir = dir;
+		mainGame->atk_yaw_delta = yawDelta;
+		mainGame->atk_motion_frame = 0;
+		mainGame->atk_motion_active = true;
+		attacker->is_moving = false;
+		attacker->aniFrame = 0;
 		mainGame->gMutex.unlock();
-		mainGame->WaitFrameSignal(fHit);
 
-		// 阶段 3：平滑回弹归位（MoveCard 自动复原位置与倾角）
+		mainGame->WaitFrameSignal(totalFrames);
+
+		// 收口兜底：确保退出时严格归位且不留状态
 		mainGame->gMutex.lock();
-		mainGame->dField.MoveCard(attacker, fReturn);
-		if(defender)
-			mainGame->dField.MoveCard(defender, fReturn);
+		if(mainGame->atk_motion_active) {
+			attacker->curPos = mainGame->atk_home_pos;
+			attacker->curRot = mainGame->atk_home_rot;
+			if(defender) {
+				defender->curPos = mainGame->atk_def_home_pos;
+				defender->curRot = mainGame->atk_def_home_rot;
+			}
+			mainGame->atk_motion_active = false;
+			mainGame->atk_motion_attacker = nullptr;
+			mainGame->atk_motion_defender = nullptr;
+		}
+		mainGame->ClearAttackGuide(true);
 		mainGame->gMutex.unlock();
-		mainGame->WaitFrameSignal(fReturn);
 		return true;
 	}
 	case MSG_ATTACK_DISABLED: {
