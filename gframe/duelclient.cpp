@@ -3931,11 +3931,11 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		}
 		const bool quick = mainGame->gameConf.quick_animation != 0;
 		const bool isHeavy = (aatk >= 3000);
-		const int fLift = quick ? 7 : 9;
+		const int fLift = quick ? 9 : 11;
 		const int fHold = quick ? (isHeavy ? 4 : 3) : (isHeavy ? 5 : 4);
-		const int fLunge = quick ? 5 : 6;
+		const int fLunge = quick ? 8 : 9;
 		const int fHit = quick ? (isHeavy ? 6 : 5) : (isHeavy ? 7 : 6);
-		const int fReturn = quick ? 9 : 11;
+		const int fReturn = quick ? 11 : 12;
 		const int totalFrames = fLift + fHold + fLunge + fHit + fReturn;
 
 		irr::core::vector3df startPos = attacker->curPos;
@@ -3978,7 +3978,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			mainGame->atk_def_home_pos = defender->curPos;
 			mainGame->atk_def_home_rot = defender->curRot;
 		}
-		mainGame->atk_windup_pos = startPos - dir * (isHeavy ? 0.22f : 0.18f) + irr::core::vector3df(0.0f, 0.0f, isHeavy ? 1.12f : 0.95f);
+		mainGame->atk_windup_pos = startPos - dir * (isHeavy ? 0.40f : 0.34f) + irr::core::vector3df(0.0f, 0.0f, isHeavy ? 1.12f : 0.95f);
 		mainGame->atk_lunge_pos = startPos + dir * stopDist + irr::core::vector3df(0.0f, 0.0f, 0.42f);
 		mainGame->atk_motion_dir = dir;
 		mainGame->atk_yaw_delta = yawDelta;

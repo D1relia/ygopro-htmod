@@ -5254,11 +5254,10 @@ void Game::DrawModernAttackReadyMarkers() {
 	// 与 3D 引导线完全一致：使用当前 3D 相机矩阵，世界矩阵置为单位阵
 	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 
-	// 己方终版单色相四层色阶（复用 DrawAttackEffects 规范）
-	constexpr irr::u32 dR = 12, dG = 48, dB = 74;
+	// 轻量化三层配色（防加法过曝发白）
+	constexpr irr::u32 dR = 8, dG = 28, dB = 48;
 	constexpr irr::u32 oR = 56, oG = 189, oB = 248;
-	constexpr irr::u32 mR = 186, mG = 230, mB = 253;
-	constexpr irr::u32 cR = 240, cG = 249, cB = 255;
+	constexpr irr::u32 cR = 235, cG = 248, cB = 255;
 
 	auto drawWing3D = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick, irr::video::SColor col) {
 		if(col.getAlpha() == 0)
@@ -5279,43 +5278,26 @@ void Game::DrawModernAttackReadyMarkers() {
 		driver->drawVertexPrimitiveList(v, 6, idx, 4, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
 	};
 
-	auto drawDiamondNeedle3D = [&](float cx, float yBack, float yFront, float z, float halfW, irr::video::SColor col) {
-		if(col.getAlpha() == 0)
-			return;
-		float yMid = (yBack + yFront) * 0.5f;
-		const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
-		const irr::core::vector2df uv(0.0f, 0.0f);
-		irr::video::S3DVertex v[4];
-		v[0] = irr::video::S3DVertex(cx, yFront, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
-		v[1] = irr::video::S3DVertex(cx - halfW, yMid, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
-		v[2] = irr::video::S3DVertex(cx, yBack, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
-		v[3] = irr::video::S3DVertex(cx + halfW, yMid, z, nrm.X, nrm.Y, nrm.Z, col, uv.X, uv.Y);
-		static const irr::u16 idx[6] = { 0, 1, 2, 0, 2, 3 };
-		driver->drawVertexPrimitiveList(v, 4, idx, 2, irr::video::EVT_STANDARD, irr::scene::EPT_TRIANGLES);
-	};
-
-	auto draw4LayerWing = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick, float intensity) {
-		// 1. 深蓝柔衬底（外扩 +0.038f）
+	auto draw3LayerWing = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick,
+		float backA, float bodyA, float coreA) {
+		// 1. 暗蓝贴边衬底（普通 Alpha，外扩 +0.014f）
 		driver->setMaterial(GetAttackBackMaterial(false));
-		drawWing3D(cx, apexY + dirY * 0.038f, z, dirY, halfW + 0.038f, drop + 0.024f, thick + 0.076f,
-			AtkCol(0.56f * intensity, dR, dG, dB));
-		// 2. 宽幅 #38BDF8 外晕（外扩 +0.022f）
+		drawWing3D(cx, apexY + dirY * 0.014f, z, dirY, halfW + 0.014f, drop + 0.010f, thick + 0.028f,
+			AtkCol(backA, dR, dG, dB));
+		// 2. 冰青主体光带（普通 Alpha，不叠烧白）
+		drawWing3D(cx, apexY, z + 0.004f, dirY, halfW, drop, thick,
+			AtkCol(bodyA, oR, oG, oB));
+		// 3. 发丝级亮芯（低强度加法，宽度 0.30x）
 		driver->setMaterial(GetAttackGlowMaterial(false));
-		drawWing3D(cx, apexY + dirY * 0.022f, z + 0.004f, dirY, halfW + 0.022f, drop + 0.012f, thick + 0.044f,
-			AtkCol(0.68f * intensity, oR, oG, oB));
-		// 3. #BAE6FD 过渡带（基准宽度）
-		drawWing3D(cx, apexY, z + 0.008f, dirY, halfW, drop, thick,
-			AtkCol(0.82f * intensity, mR, mG, mB));
-		// 4. #F0F9FF 能量亮芯（0.42x 宽度）
-		float coreThick = thick * 0.42f;
+		float coreThick = thick * 0.30f;
 		float coreOffset = dirY * ((thick - coreThick) * 0.5f);
-		drawWing3D(cx, apexY - coreOffset, z + 0.012f, dirY, halfW * 0.90f, drop * 0.92f, coreThick,
-			AtkCol(0.96f * intensity, cR, cG, cB));
+		drawWing3D(cx, apexY - coreOffset, z + 0.008f, dirY, halfW * 0.92f, drop * 0.94f, coreThick,
+			AtkCol(coreA, cR, cG, cB));
 	};
 
 	const float tSec = device ? (static_cast<float>(device->getTimer()->getTime()) * 0.001f) : 0.0f;
 	const float period = 1.55f;
-	constexpr float cardHalfH = 0.5f;
+	constexpr float cardHalfH = 0.50f;
 
 	for(int p = 0; p < 2; ++p) {
 		for(ClientCard* pcard : dField.mzone[p]) {
@@ -5327,55 +5309,50 @@ void Game::DrawModernAttackReadyMarkers() {
 			const bool hovered = (dField.hovered_card == pcard);
 
 			const float baseX = pcard->curPos.X;
-			const float baseY = pcard->curPos.Y + dirY * (cardHalfH + (hovered ? 0.06f : 0.0f));
-			const float baseZ = pcard->curPos.Z + 0.05f + (hovered ? 0.06f : 0.0f);
+			const float baseY = pcard->curPos.Y + dirY * (cardHalfH + (hovered ? 0.025f : 0.0f));
+			const float baseZ = pcard->curPos.Z + 0.04f + (hovered ? 0.025f : 0.0f);
 
 			float phase = fmodf(tSec / period + static_cast<float>(pcard->sequence) * 0.19f, 1.0f);
 
-			// 下翼激活窗口 [0.00, 0.48]：0.45 -> 0.75
-			float lowInt = 0.45f;
+			// 下翼激活窗口 [0.00, 0.48]：body 0.35 -> 0.78, core 0.28 -> 0.58
+			float lowBodyA = 0.35f;
+			float lowCoreA = 0.28f;
 			if(phase <= 0.48f) {
-				float u = phase / 0.48f;
-				lowInt = 0.45f + 0.30f * sinf(kAtkPi * u);
+				float u = sinf(kAtkPi * (phase / 0.48f));
+				lowBodyA = 0.35f + 0.43f * u;
+				lowCoreA = 0.28f + 0.30f * u;
 			}
-			// 上翼滞后窗口 [0.18, 0.70]：0.52 -> 0.78
-			float upInt = 0.52f;
+			// 上翼滞后窗口 [0.18, 0.70]：body 0.42 -> 0.85, core 0.28 -> 0.58
+			float upBodyA = 0.42f;
+			float upCoreA = 0.28f;
 			if(phase >= 0.18f && phase <= 0.70f) {
-				float u = (phase - 0.18f) / 0.52f;
-				upInt = 0.52f + 0.26f * sinf(kAtkPi * u);
+				float u = sinf(kAtkPi * ((phase - 0.18f) / 0.52f));
+				upBodyA = 0.42f + 0.43f * u;
+				upCoreA = 0.28f + 0.30f * u;
 			}
+			float backA = hovered ? (185.0f / 255.0f) : (145.0f / 255.0f);
 			if(hovered) {
-				lowInt = 1.0f;
-				upInt = 1.0f;
+				lowBodyA = 0.95f;
+				upBodyA = 0.95f;
+				lowCoreA = 0.85f;
+				upCoreA = 0.85f;
 			}
 
-			// 1. 下翼（副折翼 ∧）：翼尖 baseY + dirY * 0.04f -> 翼尾 baseY - dirY * 0.14f，半宽 0.24f，厚 0.055f
-			draw4LayerWing(baseX, baseY + dirY * 0.04f, baseZ, dirY, 0.24f, 0.18f, 0.055f, lowInt);
+			// 1. 下翼（轻压卡沿）：翼尖 baseY + dirY * 0.02f -> 尾端 baseY - dirY * 0.07f，半宽 0.115f，带厚 0.020f
+			draw3LayerWing(baseX, baseY + dirY * 0.02f, baseZ, dirY, 0.115f, 0.09f, 0.020f, backA, lowBodyA, lowCoreA);
 
-			// 2. 上翼（主折翼 ∧）：翼尖 baseY + dirY * 0.27f -> 翼尾 baseY + dirY * 0.05f，半宽 0.30f，厚 0.065f
-			draw4LayerWing(baseX, baseY + dirY * 0.27f, baseZ + 0.002f, dirY, 0.30f, 0.22f, 0.065f, upInt);
+			// 2. 上翼（微探卡缘）：翼尖 baseY + dirY * 0.14f -> 尾端 baseY + dirY * 0.045f，半宽 0.155f，带厚 0.025f
+			draw3LayerWing(baseX, baseY + dirY * 0.14f, baseZ + 0.002f, dirY, 0.155f, 0.095f, 0.025f, backA, upBodyA, upCoreA);
 
-			// 3. 中轴光针：半宽 0.028f，纵向 baseY - dirY * 0.12f 至 baseY + dirY * 0.18f
-			float needleInt = hovered ? 1.0f : std::max(lowInt, upInt);
-			driver->setMaterial(GetAttackBackMaterial(false));
-			drawDiamondNeedle3D(baseX, baseY - dirY * 0.14f, baseY + dirY * 0.20f, baseZ + 0.006f, 0.048f,
-				AtkCol(0.50f * needleInt, dR, dG, dB));
-			driver->setMaterial(GetAttackGlowMaterial(false));
-			drawDiamondNeedle3D(baseX, baseY - dirY * 0.12f, baseY + dirY * 0.18f, baseZ + 0.014f, 0.028f,
-				AtkCol(0.95f * needleInt, cR, cG, cB));
-
-			// 4. 极淡上飘回波 [0.36, 0.88]：沿 dirY 前移 0 -> 0.18f，Alpha 0.42 -> 0
+			// 3. 上飘回波（极细单线）[0.36, 0.88]：沿 dirY 前移 0 -> 0.09f，半宽 0.155f，带厚 0.011f，纯 #38BDF8，Alpha 0.36 -> 0
 			if(phase >= 0.36f && phase <= 0.88f) {
 				float u = (phase - 0.36f) / 0.52f;
-				float drift = 0.18f * u;
-				float echoA = 0.42f * (1.0f - u);
+				float drift = 0.09f * u;
+				float echoA = 0.36f * (1.0f - u);
 				if(echoA > 0.01f) {
-					float eApex = baseY + dirY * (0.27f + drift);
-					driver->setMaterial(GetAttackGlowMaterial(false));
-					drawWing3D(baseX, eApex, baseZ + 0.016f, dirY, 0.30f, 0.22f, 0.022f,
+					driver->setMaterial(GetAttackBackMaterial(false));
+					drawWing3D(baseX, baseY + dirY * (0.14f + drift), baseZ + 0.010f, dirY, 0.155f, 0.095f, 0.011f,
 						AtkCol(echoA, oR, oG, oB));
-					drawWing3D(baseX, eApex - dirY * 0.006f, baseZ + 0.018f, dirY, 0.27f, 0.20f, 0.010f,
-						AtkCol(echoA * 0.9f, cR, cG, cB));
 				}
 			}
 		}
