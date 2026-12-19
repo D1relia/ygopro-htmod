@@ -5254,12 +5254,34 @@ void Game::DrawModernAttackReadyMarkers() {
 	// 与 3D 引导线完全一致：使用当前 3D 相机矩阵，世界矩阵置为单位阵
 	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 
-	// 配色：清透厚玻璃冰青 #38BDF8 + 35/65 双斜面折光棱
 	constexpr irr::u32 oR = 56, oG = 189, oB = 248;
-	constexpr irr::u32 outR = 100, outG = 212, outB = 255;
-	constexpr irr::u32 midR = 220, midG = 246, midB = 255;
-	constexpr irr::u32 inR = 34, inG = 165, inB = 232;
-	constexpr irr::u32 hiR = 235, hiG = 250, hiB = 255;
+	constexpr irr::u32 hiR = 240, hiG = 250, hiB = 255;
+
+	auto lerpF = [](float a, float b, float t) -> float {
+		return a + (b - a) * t;
+	};
+	auto lerpCol = [&](float a0, irr::u32 r0, irr::u32 g0, irr::u32 b0,
+		float a1, irr::u32 r1, irr::u32 g1, irr::u32 b1, float t) -> irr::video::SColor {
+		return AtkCol(
+			lerpF(a0, a1, t),
+			static_cast<irr::u32>(lerpF(static_cast<float>(r0), static_cast<float>(r1), t) + 0.5f),
+			static_cast<irr::u32>(lerpF(static_cast<float>(g0), static_cast<float>(g1), t) + 0.5f),
+			static_cast<irr::u32>(lerpF(static_cast<float>(b0), static_cast<float>(b1), t) + 0.5f));
+	};
+	// 快亮慢灭包络（easeOutCubic 快亮 + 二次衰减余晖）
+	auto chasePulse = [](float phase, float start, float end) -> float {
+		if(phase < start || phase > end)
+			return 0.0f;
+		float u = (phase - start) / (end - start);
+		if(u < 0.22f) {
+			float k = u / 0.22f;
+			float inv = 1.0f - k;
+			return 1.0f - inv * inv * inv;
+		}
+		float k = (u - 0.22f) / 0.78f;
+		float inv = 1.0f - k;
+		return inv * inv;
+	};
 
 	auto drawWing3D = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick, irr::video::SColor col) {
 		if(col.getAlpha() == 0)
@@ -5294,7 +5316,7 @@ void Game::DrawModernAttackReadyMarkers() {
 		v[0] = irr::video::S3DVertex(cx - halfW, tipY, z, nrm.X, nrm.Y, nrm.Z, colOut, uv.X, uv.Y);
 		v[1] = irr::video::S3DVertex(cx, apexY, z, nrm.X, nrm.Y, nrm.Z, colOut, uv.X, uv.Y);
 		v[2] = irr::video::S3DVertex(cx + halfW, tipY, z, nrm.X, nrm.Y, nrm.Z, colOut, uv.X, uv.Y);
-		// 中脊
+		// 中脊（35%）
 		v[3] = irr::video::S3DVertex(cx - halfW, midTipY, z, nrm.X, nrm.Y, nrm.Z, colMid, uv.X, uv.Y);
 		v[4] = irr::video::S3DVertex(cx, midApexY, z, nrm.X, nrm.Y, nrm.Z, colMid, uv.X, uv.Y);
 		v[5] = irr::video::S3DVertex(cx + halfW, midTipY, z, nrm.X, nrm.Y, nrm.Z, colMid, uv.X, uv.Y);
@@ -5310,31 +5332,39 @@ void Game::DrawModernAttackReadyMarkers() {
 	};
 
 	auto draw4LayerHoloWing = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick,
-		float shadowA, float haloA, float intensity, float ridgeA) {
-		// 1. 极轻贴形浮空影（普通 Alpha）
+		float lit, float peakMul, bool hovered) {
+		float vLit = std::max(0.0f, std::min(1.0f, lit * peakMul));
+		// 1. 贴形浮空影（Alpha 85 -> 110）
+		float shadowA = lerpF(85.0f / 255.0f, 110.0f / 255.0f, vLit);
 		driver->setMaterial(GetAttackBackMaterial(false));
 		drawWing3D(cx, apexY - dirY * 0.014f + dirY * 0.008f, z - 0.008f, dirY, halfW + 0.008f, drop + 0.004f, thick + 0.016f,
 			AtkCol(shadowA, 6, 20, 38));
-		// 2. 外围通透柔光晕（低强度加法，外扩 +0.018f）
+		// 2. 外围通透柔光晕（待机 Alpha 0.04 -> 0.58，悬停 +0.14）
+		float haloA = lerpF(0.04f, 0.58f, vLit) + (hovered ? 0.14f : 0.0f);
+		haloA = std::min(1.0f, haloA);
 		driver->setMaterial(GetAttackGlowMaterial(false));
 		drawWing3D(cx, apexY + dirY * 0.018f, z - 0.003f, dirY, halfW + 0.018f, drop + 0.009f, thick + 0.036f,
 			AtkCol(haloA, oR, oG, oB));
-		// 3. 核心双斜面棱体（普通 Alpha，35% 前坡 / 65% 后坡饱满冰青玻璃体）
+		// 3. 核心双斜面玻璃体（休眠深蓝玻璃态 -> 通电高亮光翼态）
 		driver->setMaterial(GetAttackBackMaterial(false));
 		drawBevelWing3D(cx, apexY, z, dirY, halfW, drop, thick,
-			AtkCol(0.92f * intensity, outR, outG, outB),
-			AtkCol(0.98f * intensity, midR, midG, midB),
-			AtkCol(0.82f * intensity, inR, inG, inB));
-		// 4. 锐利高光脊线（轻加法，宽度 0.22x，贴合 35% 中脊）
-		driver->setMaterial(GetAttackGlowMaterial(false));
-		float ridgeThick = thick * 0.22f;
-		float ridgeOffset = dirY * (thick * 0.35f - ridgeThick * 0.5f);
-		drawWing3D(cx, apexY - ridgeOffset, z + 0.003f, dirY, halfW * 0.96f, drop * 0.96f, ridgeThick,
-			AtkCol(ridgeA, hiR, hiG, hiB));
+			lerpCol(0.50f, 32, 132, 198, 0.96f, 135, 228, 255, vLit),
+			lerpCol(0.58f, 72, 178, 232, 1.00f, 245, 252, 255, vLit),
+			lerpCol(0.36f, 14, 78, 138, 0.88f, 48, 185, 248, vLit));
+		// 4. 中脊高光晶丝（宽度 0.24x，待机 Alpha 0.00 -> 0.78，悬停 +0.14）
+		float ridgeA = lerpF(0.00f, 0.78f, vLit) + (hovered ? 0.14f : 0.0f);
+		ridgeA = std::min(1.0f, ridgeA);
+		if(ridgeA > 0.005f) {
+			driver->setMaterial(GetAttackGlowMaterial(false));
+			float ridgeThick = thick * 0.24f;
+			float ridgeOffset = dirY * (thick * 0.35f - ridgeThick * 0.5f);
+			drawWing3D(cx, apexY - ridgeOffset, z + 0.003f, dirY, halfW * 0.96f, drop * 0.96f, ridgeThick,
+				AtkCol(ridgeA, hiR, hiG, hiB));
+		}
 	};
 
 	const float tSec = device ? (static_cast<float>(device->getTimer()->getTime()) * 0.001f) : 0.0f;
-	const float period = 1.55f;
+	const float period = 1.15f;
 	constexpr float cardHalfH = 0.50f;
 
 	for(int p = 0; p < 2; ++p) {
@@ -5350,47 +5380,37 @@ void Game::DrawModernAttackReadyMarkers() {
 			const float baseY = pcard->curPos.Y + dirY * (cardHalfH + (hovered ? 0.028f : 0.0f));
 			const float baseZ = pcard->curPos.Z + 0.045f + (hovered ? 0.025f : 0.0f);
 
-			float phase = fmodf(tSec / period + static_cast<float>(pcard->sequence) * 0.19f, 1.0f);
+			float phase = fmodf(tSec / period + static_cast<float>(pcard->sequence) * 0.16f, 1.0f);
 
-			// 下翼激活窗口 [0.00, 0.48]：intensity 0.72 -> 0.98
-			float lowU = 0.0f;
-			if(phase <= 0.48f)
-				lowU = sinf(kAtkPi * (phase / 0.48f));
-			float lowIntensity = 0.72f + 0.26f * lowU;
-			float lowHaloA = 0.24f + 0.18f * lowU;
-			float lowRidgeA = 0.24f + 0.22f * lowU;
-
-			// 上翼滞后窗口 [0.18, 0.70]：intensity 0.76 -> 1.00
-			float upU = 0.0f;
-			if(phase >= 0.18f && phase <= 0.70f)
-				upU = sinf(kAtkPi * ((phase - 0.18f) / 0.52f));
-			float upIntensity = 0.76f + 0.24f * upU;
-			float upHaloA = 0.24f + 0.18f * upU;
-			float upRidgeA = 0.24f + 0.22f * upU;
-
-			float shadowA = hovered ? (120.0f / 255.0f) : (95.0f / 255.0f);
+			// 三拍接力窗口（[0.76, 1.00] 留出休止间歇）
+			float litLower = chasePulse(phase, 0.00f, 0.44f);
+			float litUpper = chasePulse(phase, 0.22f, 0.68f);
 			if(hovered) {
-				lowIntensity = 1.0f;
-				upIntensity = 1.0f;
-				lowHaloA = std::min(1.0f, lowHaloA + 0.18f);
-				upHaloA = std::min(1.0f, upHaloA + 0.18f);
-				lowRidgeA = std::min(1.0f, lowRidgeA + 0.18f);
-				upRidgeA = std::min(1.0f, upRidgeA + 0.18f);
+				litLower = 0.38f + 0.62f * litLower;
+				litUpper = 0.38f + 0.62f * litUpper;
 			}
 
-			// 第 2 道 · 下翼（推进翼，略宽稳底）：半宽 0.172f，厚 0.058f，外缘顶尖 +0.055f -> 尾端 -0.062f
+			// 第 2 道 · 下翼（第 1 拍先亮，峰值系数 0.92f）：半宽 0.172f，厚 0.058f
 			draw4LayerHoloWing(baseX, baseY + dirY * 0.055f, baseZ, dirY, 0.172f, 0.117f, 0.058f,
-				shadowA, lowHaloA, lowIntensity, lowRidgeA);
+				litLower, 0.92f, hovered);
 
-			// 第 1 道 · 上翼（前锋翼，略窄更锐）：半宽 0.135f，厚 0.056f，外缘顶尖 +0.180f -> 尾端 +0.088f
+			// 第 1 道 · 上翼（第 2 拍接力爆亮）：半宽 0.135f，厚 0.056f
 			draw4LayerHoloWing(baseX, baseY + dirY * 0.180f, baseZ + 0.002f, dirY, 0.135f, 0.092f, 0.056f,
-				shadowA, upHaloA, upIntensity, upRidgeA);
+				litUpper, 1.00f, hovered);
 
-			// 上飘回波（聚能逸出细线）[0.36, 0.88]：halfW 0.135f，厚 0.016f，前移 0 -> 0.085f，纯 #38BDF8，Alpha 0.42 -> 0
-			if(phase >= 0.36f && phase <= 0.88f) {
-				float u = (phase - 0.36f) / 0.52f;
-				float drift = 0.085f * u;
-				float echoA = 0.42f * (1.0f - u);
+			// 上飘回波（第 3 拍逸出）[0.32, 0.76]：easeOutQuad 前移 0 -> 0.095f，厚 0.016f，纯 #38BDF8
+			if(phase >= 0.32f && phase <= 0.76f) {
+				float eu = (phase - 0.32f) / 0.44f;
+				float easeOutQuad = 1.0f - (1.0f - eu) * (1.0f - eu);
+				float drift = 0.095f * easeOutQuad;
+				float echoA = 0.0f;
+				if(eu < 0.18f) {
+					echoA = 0.58f * (eu / 0.18f);
+				} else {
+					float k = (eu - 0.18f) / 0.82f;
+					float inv = 1.0f - k;
+					echoA = 0.58f * inv * inv;
+				}
 				if(echoA > 0.01f) {
 					driver->setMaterial(GetAttackBackMaterial(false));
 					drawWing3D(baseX, baseY + dirY * (0.180f + drift), baseZ + 0.010f, dirY, 0.135f, 0.092f, 0.016f,
