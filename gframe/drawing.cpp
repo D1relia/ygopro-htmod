@@ -5254,12 +5254,12 @@ void Game::DrawModernAttackReadyMarkers() {
 	// 与 3D 引导线完全一致：使用当前 3D 相机矩阵，世界矩阵置为单位阵
 	driver->setTransform(irr::video::ETS_WORLD, irr::core::IdentityMatrix);
 
-	// 配色：清透冰青 #38BDF8 + 双斜面折光棱
+	// 配色：清透厚玻璃冰青 #38BDF8 + 35/65 双斜面折光棱
 	constexpr irr::u32 oR = 56, oG = 189, oB = 248;
-	constexpr irr::u32 outR = 145, outG = 226, outB = 255;
-	constexpr irr::u32 midR = 235, midG = 249, midB = 255;
-	constexpr irr::u32 inR = 24, inG = 130, inB = 198;
-	constexpr irr::u32 hiR = 240, hiG = 249, hiB = 255;
+	constexpr irr::u32 outR = 100, outG = 212, outB = 255;
+	constexpr irr::u32 midR = 220, midG = 246, midB = 255;
+	constexpr irr::u32 inR = 34, inG = 165, inB = 232;
+	constexpr irr::u32 hiR = 235, hiG = 250, hiB = 255;
 
 	auto drawWing3D = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick, irr::video::SColor col) {
 		if(col.getAlpha() == 0)
@@ -5283,8 +5283,8 @@ void Game::DrawModernAttackReadyMarkers() {
 	auto drawBevelWing3D = [&](float cx, float apexY, float z, float dirY, float halfW, float drop, float thick,
 		irr::video::SColor colOut, irr::video::SColor colMid, irr::video::SColor colIn) {
 		float tipY = apexY - dirY * drop;
-		float midApexY = apexY - dirY * (thick * 0.5f);
-		float midTipY = tipY - dirY * (thick * 0.5f);
+		float midApexY = apexY - dirY * (thick * 0.35f);
+		float midTipY = tipY - dirY * (thick * 0.35f);
 		float inApexY = apexY - dirY * thick;
 		float inTipY = tipY - dirY * thick;
 		const irr::core::vector3df nrm(0.0f, 0.0f, 1.0f);
@@ -5315,20 +5315,20 @@ void Game::DrawModernAttackReadyMarkers() {
 		driver->setMaterial(GetAttackBackMaterial(false));
 		drawWing3D(cx, apexY - dirY * 0.014f + dirY * 0.008f, z - 0.008f, dirY, halfW + 0.008f, drop + 0.004f, thick + 0.016f,
 			AtkCol(shadowA, 6, 20, 38));
-		// 2. 外围通透柔光晕（低强度加法）
+		// 2. 外围通透柔光晕（低强度加法，外扩 +0.018f）
 		driver->setMaterial(GetAttackGlowMaterial(false));
-		drawWing3D(cx, apexY + dirY * 0.016f, z - 0.003f, dirY, halfW + 0.016f, drop + 0.008f, thick + 0.032f,
+		drawWing3D(cx, apexY + dirY * 0.018f, z - 0.003f, dirY, halfW + 0.018f, drop + 0.009f, thick + 0.036f,
 			AtkCol(haloA, oR, oG, oB));
-		// 3. 核心双斜面棱体（普通 Alpha，顶点色渐变制造晶莹折光棱线）
+		// 3. 核心双斜面棱体（普通 Alpha，35% 前坡 / 65% 后坡饱满冰青玻璃体）
 		driver->setMaterial(GetAttackBackMaterial(false));
 		drawBevelWing3D(cx, apexY, z, dirY, halfW, drop, thick,
-			AtkCol(0.82f * intensity, outR, outG, outB),
-			AtkCol(0.92f * intensity, midR, midG, midB),
-			AtkCol(0.62f * intensity, inR, inG, inB));
-		// 4. 锐利高光脊线（轻加法，宽度 0.26x）
+			AtkCol(0.92f * intensity, outR, outG, outB),
+			AtkCol(0.98f * intensity, midR, midG, midB),
+			AtkCol(0.82f * intensity, inR, inG, inB));
+		// 4. 锐利高光脊线（轻加法，宽度 0.22x，贴合 35% 中脊）
 		driver->setMaterial(GetAttackGlowMaterial(false));
-		float ridgeThick = thick * 0.26f;
-		float ridgeOffset = dirY * ((thick - ridgeThick) * 0.5f);
+		float ridgeThick = thick * 0.22f;
+		float ridgeOffset = dirY * (thick * 0.35f - ridgeThick * 0.5f);
 		drawWing3D(cx, apexY - ridgeOffset, z + 0.003f, dirY, halfW * 0.96f, drop * 0.96f, ridgeThick,
 			AtkCol(ridgeA, hiR, hiG, hiB));
 	};
@@ -5352,23 +5352,23 @@ void Game::DrawModernAttackReadyMarkers() {
 
 			float phase = fmodf(tSec / period + static_cast<float>(pcard->sequence) * 0.19f, 1.0f);
 
-			// 下翼激活窗口 [0.00, 0.48]：intensity 0.62 -> 0.96
+			// 下翼激活窗口 [0.00, 0.48]：intensity 0.72 -> 0.98
 			float lowU = 0.0f;
 			if(phase <= 0.48f)
 				lowU = sinf(kAtkPi * (phase / 0.48f));
-			float lowIntensity = 0.62f + 0.34f * lowU;
-			float lowHaloA = 0.18f + 0.16f * lowU;
-			float lowRidgeA = 0.22f + 0.26f * lowU;
+			float lowIntensity = 0.72f + 0.26f * lowU;
+			float lowHaloA = 0.24f + 0.18f * lowU;
+			float lowRidgeA = 0.24f + 0.22f * lowU;
 
-			// 上翼滞后窗口 [0.18, 0.70]：intensity 0.68 -> 1.00
+			// 上翼滞后窗口 [0.18, 0.70]：intensity 0.76 -> 1.00
 			float upU = 0.0f;
 			if(phase >= 0.18f && phase <= 0.70f)
 				upU = sinf(kAtkPi * ((phase - 0.18f) / 0.52f));
-			float upIntensity = 0.68f + 0.32f * upU;
-			float upHaloA = 0.18f + 0.16f * upU;
-			float upRidgeA = 0.22f + 0.26f * upU;
+			float upIntensity = 0.76f + 0.24f * upU;
+			float upHaloA = 0.24f + 0.18f * upU;
+			float upRidgeA = 0.24f + 0.22f * upU;
 
-			float shadowA = hovered ? (115.0f / 255.0f) : (85.0f / 255.0f);
+			float shadowA = hovered ? (120.0f / 255.0f) : (95.0f / 255.0f);
 			if(hovered) {
 				lowIntensity = 1.0f;
 				upIntensity = 1.0f;
@@ -5378,22 +5378,22 @@ void Game::DrawModernAttackReadyMarkers() {
 				upRidgeA = std::min(1.0f, upRidgeA + 0.18f);
 			}
 
-			// 第 2 道 · 下翼（推进翼，略宽稳底）：半宽 0.172f，厚 0.040f，外缘顶尖 +0.055f -> 尾端 -0.060f
-			draw4LayerHoloWing(baseX, baseY + dirY * 0.055f, baseZ, dirY, 0.172f, 0.115f, 0.040f,
+			// 第 2 道 · 下翼（推进翼，略宽稳底）：半宽 0.172f，厚 0.058f，外缘顶尖 +0.055f -> 尾端 -0.062f
+			draw4LayerHoloWing(baseX, baseY + dirY * 0.055f, baseZ, dirY, 0.172f, 0.117f, 0.058f,
 				shadowA, lowHaloA, lowIntensity, lowRidgeA);
 
-			// 第 1 道 · 上翼（前锋翼，略窄更锐）：半宽 0.135f，厚 0.038f，外缘顶尖 +0.155f -> 尾端 +0.060f
-			draw4LayerHoloWing(baseX, baseY + dirY * 0.155f, baseZ + 0.002f, dirY, 0.135f, 0.095f, 0.038f,
+			// 第 1 道 · 上翼（前锋翼，略窄更锐）：半宽 0.135f，厚 0.056f，外缘顶尖 +0.180f -> 尾端 +0.088f
+			draw4LayerHoloWing(baseX, baseY + dirY * 0.180f, baseZ + 0.002f, dirY, 0.135f, 0.092f, 0.056f,
 				shadowA, upHaloA, upIntensity, upRidgeA);
 
-			// 上飘回波（聚能逸出细线）[0.36, 0.88]：halfW 0.135f，厚 0.012f，前移 0 -> 0.085f，纯 #38BDF8，Alpha 0.38 -> 0
+			// 上飘回波（聚能逸出细线）[0.36, 0.88]：halfW 0.135f，厚 0.016f，前移 0 -> 0.085f，纯 #38BDF8，Alpha 0.42 -> 0
 			if(phase >= 0.36f && phase <= 0.88f) {
 				float u = (phase - 0.36f) / 0.52f;
 				float drift = 0.085f * u;
-				float echoA = 0.38f * (1.0f - u);
+				float echoA = 0.42f * (1.0f - u);
 				if(echoA > 0.01f) {
 					driver->setMaterial(GetAttackBackMaterial(false));
-					drawWing3D(baseX, baseY + dirY * (0.155f + drift), baseZ + 0.010f, dirY, 0.135f, 0.095f, 0.012f,
+					drawWing3D(baseX, baseY + dirY * (0.180f + drift), baseZ + 0.010f, dirY, 0.135f, 0.092f, 0.016f,
 						AtkCol(echoA, oR, oG, oB));
 				}
 			}
