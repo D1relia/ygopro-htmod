@@ -346,7 +346,7 @@ jobs:
       - name: Use premake to generate Visual Studio solution
         shell: pwsh
         run: |
-          .\premake5.exe vs2022 --use-simd=avx2
+          .\premake5.exe vs2022 --use-simd=sse2
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v3
