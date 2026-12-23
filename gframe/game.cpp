@@ -323,6 +323,14 @@ bool Game::Initialize() {
 			if(posX < 0) posX = 0;
 			if(posY < 0) posY = 0;
 			SetWindowPos(hWnd, nullptr, posX, posY, winW, winH, SWP_NOZORDER | SWP_FRAMECHANGED);
+			RECT clientRc{};
+			if(GetClientRect(hWnd, &clientRc) && clientRc.right > 0 && clientRc.bottom > 0) {
+				const irr::u32 clientW = static_cast<irr::u32>(clientRc.right);
+				const irr::u32 clientH = static_cast<irr::u32>(clientRc.bottom);
+				const auto screenSize = driver->getScreenSize();
+				if(clientW != screenSize.Width || clientH != screenSize.Height)
+					driver->OnResize(irr::core::dimension2d<irr::u32>(clientW, clientH));
+			}
 		}
 	}
 #endif
@@ -3468,6 +3476,14 @@ void Game::OnResize() {
 			button->setImage(imageManager.tButtonFacedown[imgInfo.first]);
 	}
 
+	std::unordered_map<irr::gui::IGUIElement*, irr::core::recti> preResizeFadingRects;
+	if(!fadingList.empty()) {
+		for(const auto& fu : fadingList) {
+			if(fu.guiFading)
+				preResizeFadingRects[fu.guiFading] = fu.guiFading->getRelativePosition();
+		}
+	}
+
 	wMainMenu->setRelativePosition(ResizeWin(370, 200, 650, 415));
 	wDeckEdit->setRelativePosition(Resize(309, 5, 605, 130));
 	cbDBDecks->setRelativePosition(Resize(80, 35, 220, 60));
@@ -3699,6 +3715,23 @@ void Game::OnResize() {
 	btnBigCardZoomIn->setRelativePosition(Resize(205, 140, 295, 175));
 	btnBigCardZoomOut->setRelativePosition(Resize(205, 180, 295, 215));
 	btnBigCardClose->setRelativePosition(Resize(205, 230, 295, 265));
+
+	for(auto& fu : fadingList) {
+		if(!fu.guiFading)
+			continue;
+		const irr::core::recti updatedRect = fu.guiFading->getRelativePosition();
+		const auto it = preResizeFadingRects.find(fu.guiFading);
+		const bool rectChanged = (it != preResizeFadingRects.end() && updatedRect != it->second);
+		if((rectChanged || fu.fadingFrame == 0) && updatedRect.getWidth() > 0 && updatedRect.getHeight() > 0) {
+			fu.fadingSize = updatedRect;
+			fu.fadingUL = fu.fadingSize.UpperLeftCorner;
+			fu.fadingLR = fu.fadingSize.LowerRightCorner;
+			fu.fadingDiff.X = fu.fadingSize.getWidth() / 10;
+			fu.fadingDiff.Y = (fu.fadingSize.getHeight() - 4) / 10;
+			if(fu.fadingFrame > 0)
+				fu.fadingFrame = 1;
+		}
+	}
 }
 void Game::ResizeChatInputWindow() {
 	irr::s32 x = wInfos->getRelativePosition().LowerRightCorner.X + 6;
