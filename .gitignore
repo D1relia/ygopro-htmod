@@ -129,3 +129,4 @@ core*
 __pycache__/
 *.pyc
 
+/vcpkg_installed

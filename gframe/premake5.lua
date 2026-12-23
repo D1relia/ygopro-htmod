@@ -54,6 +54,9 @@ project "YGOPro"
         end
     end
 
+    filter "configurations:Debug"
+        defines "_DEBUG"
+
     filter "system:windows"
         files "ygopro.rc"
         links { "ws2_32", "Dnsapi", "iphlpapi", "winmm" }
@@ -69,6 +72,10 @@ project "YGOPro"
 
     filter "not action:vs*"
         cppdialect "C++14"
+
+    filter { "system:windows", "action:gmake" }
+        links { "opengl32", "imm32" }
+        linkoptions { "-static" }
 
     filter "system:macosx"
         links { "OpenGL.framework", "Cocoa.framework", "IOKit.framework", "Carbon.framework" }
