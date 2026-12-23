@@ -18,12 +18,6 @@ namespace ygo {
 
 #define REPLAY_ID_YRP1	0x31707279
 #define REPLAY_ID_YRP2	0x32707279
-enum class ShuffleVersion : uint8_t {
-	None = 1,
-	MTRandom = 2,             // mtrandom with seed_sequence[0:8]
-	MTRandomWithSalt = 3,     // mtrandom with seed_sequence[0:8], 1
-	Other = 4,                // other than mtrandom
-};
 
 enum class ShuffleVersion : uint8_t {
 	None = 1,
