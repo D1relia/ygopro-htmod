@@ -16,20 +16,53 @@ pub struct MigrationProgressEvent {
     pub bytes_total: u64,
 }
 
-fn canonical_or_normalized(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = path.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
+fn normalize_for_compare(path: &Path) -> PathBuf {
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    let mut cursor = path;
+    while !cursor.exists() {
+        if let Some(name) = cursor.file_name() {
+            missing.push(name.to_os_string());
+        }
+        match cursor.parent() {
+            Some(parent) if parent != cursor => cursor = parent,
+            _ => break,
+        }
+    }
+    let mut resolved = fs::canonicalize(cursor).unwrap_or_else(|_| cursor.to_path_buf());
+    for part in missing.into_iter().rev() {
+        resolved.push(part);
+    }
+    let clean = strip_windows_verbatim(resolved);
+    #[cfg(windows)]
+    {
+        PathBuf::from(clean.to_string_lossy().to_ascii_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        clean
+    }
 }
 
 pub fn validate_migration_paths(old_root: &Path, new_root: &Path) -> Result<(), String> {
     if new_root.as_os_str().is_empty() {
         return Err("目标数据目录不能为空。".to_string());
     }
-    let old_norm = canonical_or_normalized(old_root);
-    let new_norm = if new_root.exists() {
-        canonical_or_normalized(new_root)
-    } else {
-        new_root.to_path_buf()
-    };
+    let old_norm = normalize_for_compare(old_root);
+    let new_norm = normalize_for_compare(new_root);
 
     if old_norm == new_norm {
         return Err("新目录与当前数据目录相同，无需迁移。".to_string());
