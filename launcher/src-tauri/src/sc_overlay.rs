@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Cursor, Read};
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter};
 use zip::ZipArchive;
 
@@ -162,73 +162,242 @@ fn build_old_to_new_setname(source_strings_path: Option<&Path>) -> HashMap<Strin
     diff
 }
 
-async fn fetch_cards_zip_cached(overlays_dir: &Path, app: Option<&AppHandle>, logger: &AppLogger) -> Result<Vec<u8>, String> {
+fn is_valid_cards_zip(bytes: &[u8]) -> bool {
+    let reader = Cursor::new(bytes);
+    let Ok(mut archive) = ZipArchive::new(reader) else {
+        return false;
+    };
+    archive.by_name("cards.json").is_ok()
+}
+
+fn format_reqwest_error(err: &reqwest::Error) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(err);
+    while let Some(src) = cur {
+        let s = src.to_string();
+        if !parts.last().map(|p| p == &s).unwrap_or(false) {
+            parts.push(s);
+        }
+        cur = src.source();
+    }
+    parts.join(" <- ")
+}
+
+fn build_ygocdb_client(connect_secs: u64, read_secs: u64, fresh_conn: bool) -> Result<Client, String> {
+    let mut builder = Client::builder()
+        .connect_timeout(Duration::from_secs(connect_secs))
+        .read_timeout(Duration::from_secs(read_secs))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    if fresh_conn {
+        builder = builder.pool_max_idle_per_host(0);
+    }
+    builder
+        .build()
+        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))
+}
+
+struct LocalCardsZip {
+    bytes: Vec<u8>,
+    md5: String,
+    source_label: String,
+    from_cache: bool,
+    modified: Option<SystemTime>,
+}
+
+fn infer_fallback_label(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if raw.contains("MyCardLibrary") {
+        "本机萌卡扩展目录".to_string()
+    } else if raw.contains("bundled") || raw.contains("assets") {
+        "安装包内置离线库".to_string()
+    } else {
+        "本地离线库".to_string()
+    }
+}
+
+fn select_best_local_cards_zip(
+    overlays_dir: &Path,
+    extra_fallbacks: &[PathBuf],
+    remote_md5: Option<&str>,
+) -> Option<LocalCardsZip> {
+    let cache_zip = overlays_dir.join("cache").join("cards.zip");
+    let mut candidates: Vec<(PathBuf, bool, String)> = vec![(cache_zip, true, "本地缓存".to_string())];
+    for p in extra_fallbacks {
+        if !candidates.iter().any(|(existing, _, _)| existing == p) {
+            candidates.push((p.clone(), false, infer_fallback_label(p)));
+        }
+    }
+
+    let mut best_fallback: Option<LocalCardsZip> = None;
+    for (path, from_cache, source_label) in candidates {
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        if !is_valid_cards_zip(&bytes) {
+            continue;
+        }
+        let md5 = format!("{:x}", md5::compute(&bytes));
+        let modified = fs::metadata(&path).ok().and_then(|m| m.modified().ok());
+        let item = LocalCardsZip {
+            bytes,
+            md5,
+            source_label,
+            from_cache,
+            modified,
+        };
+        if let Some(rm) = remote_md5 {
+            if item.md5 == rm {
+                return Some(item);
+            }
+        }
+        let replace = match &best_fallback {
+            None => true,
+            Some(prev) => match (item.modified, prev.modified) {
+                (Some(a), Some(b)) => a > b || (a == b && item.from_cache && !prev.from_cache),
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => item.from_cache && !prev.from_cache,
+            },
+        };
+        if replace {
+            best_fallback = Some(item);
+        }
+    }
+    best_fallback
+}
+
+async fn fetch_cards_zip_cached(
+    overlays_dir: &Path,
+    extra_fallbacks: &[PathBuf],
+    app: Option<&AppHandle>,
+    logger: &AppLogger,
+) -> Result<Vec<u8>, String> {
     let cache_dir = overlays_dir.join("cache");
     let _ = fs::create_dir_all(&cache_dir);
     let zip_path = cache_dir.join("cards.zip");
     let md5_path = cache_dir.join("cards.zip.md5");
 
-    let client = Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
-        .user_agent("YGOPro-HTmod-Launcher/0.2")
-        .build()
-        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
-
     emit_overlay(app, "downloading", "正在检查百鸽 (YGOCDB) 卡库更新…", 0, 100);
-    let remote_md5 = match client.get(YGOCDB_MD5_URL).send().await {
-        Ok(r) if r.status().is_success() => r
-            .text()
-            .await
-            .ok()
-            .and_then(|t| t.split_whitespace().next().map(|s| s.trim().trim_matches('"').to_ascii_lowercase())),
-        _ => None,
-    };
-
-    let local_bytes = fs::read(&zip_path).ok();
-    let local_md5 = fs::read_to_string(&md5_path)
-        .ok()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .or_else(|| local_bytes.as_ref().map(|b| format!("{:x}", md5::compute(b))));
-
-    if let (Some(bytes), Some(rm), Some(lm)) = (&local_bytes, &remote_md5, &local_md5) {
-        if rm == lm {
-            logger.info(format!("复用本地百鸽 cards.zip 缓存 (md5={rm})"));
-            return Ok(bytes.clone());
+    let mut remote_md5: Option<String> = None;
+    for attempt in 1..=2 {
+        if attempt > 1 {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+        let Ok(client) = build_ygocdb_client(8, 10, attempt > 1) else {
+            break;
+        };
+        match client.get(YGOCDB_MD5_URL).send().await {
+            Ok(r) if r.status().is_success() => {
+                remote_md5 = r.text().await.ok().and_then(|t| {
+                    t.split_whitespace()
+                        .next()
+                        .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase())
+                        .filter(|s| !s.is_empty())
+                });
+                if remote_md5.is_some() {
+                    break;
+                }
+            }
+            Ok(r) => logger.warn(format!("百鸽 MD5 探测返回 HTTP {} (第 {attempt}/2 次)", r.status())),
+            Err(err) => logger.warn(format!(
+                "百鸽 MD5 探测失败 (第 {attempt}/2 次): {}",
+                format_reqwest_error(&err)
+            )),
         }
     }
 
-    emit_overlay(app, "downloading", "正在下载百鸽 cards.zip…", 20, 100);
-    match client.get(YGOCDB_ZIP_URL).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            let bytes = resp
-                .bytes()
-                .await
-                .map_err(|e| format!("读取 cards.zip 响应失败: {e}"))?
-                .to_vec();
-            let actual_md5 = format!("{:x}", md5::compute(&bytes));
-            let _ = write_atomic_bytes(&zip_path, &bytes);
-            let _ = write_atomic_bytes(&md5_path, actual_md5.as_bytes());
-            logger.info(format!("已更新百鸽 cards.zip ({} 字节, md5={actual_md5})", bytes.len()));
-            Ok(bytes)
-        }
-        Ok(resp) => {
-            if let Some(bytes) = local_bytes {
-                logger.warn(format!("百鸽 cards.zip 下载返回 HTTP {}，回退本地缓存", resp.status()));
-                Ok(bytes)
-            } else {
-                Err(format!("下载百鸽 cards.zip 失败: HTTP {}", resp.status()))
+    let best_local = select_best_local_cards_zip(overlays_dir, extra_fallbacks, remote_md5.as_deref());
+    if let (Some(cand), Some(rm)) = (&best_local, &remote_md5) {
+        if &cand.md5 == rm {
+            if !cand.from_cache {
+                let _ = write_atomic_bytes(&zip_path, &cand.bytes);
+                let _ = write_atomic_bytes(&md5_path, cand.md5.as_bytes());
             }
+            logger.info(format!(
+                "复用{}百鸽 cards.zip (已是最新, md5={rm})",
+                cand.source_label
+            ));
+            return Ok(cand.bytes.clone());
         }
-        Err(err) => {
-            if let Some(bytes) = local_bytes {
-                logger.warn(format!("百鸽 cards.zip 网络异常 ({err})，回退本地缓存"));
-                Ok(bytes)
-            } else {
-                Err(format!("下载百鸽 cards.zip 失败: {err}"))
+    }
+
+    let delays_ms: [u64; 3] = [0, 600, 1500];
+    let mut last_err = String::new();
+    for (idx, delay) in delays_ms.iter().enumerate() {
+        let attempt = idx + 1;
+        if *delay > 0 {
+            emit_overlay(
+                app,
+                "downloading",
+                format!("百鸽连接波动，正在第 {attempt}/3 次重试下载 cards.zip…"),
+                20,
+                100,
+            );
+            tokio::time::sleep(Duration::from_millis(*delay)).await;
+        } else {
+            emit_overlay(app, "downloading", "正在下载百鸽 cards.zip…", 20, 100);
+        }
+
+        let client = build_ygocdb_client(12, 45, attempt > 1)?;
+        match client.get(YGOCDB_ZIP_URL).send().await {
+            Ok(resp) if resp.status().is_success() => match resp.bytes().await {
+                Ok(raw) => {
+                    let bytes = raw.to_vec();
+                    if !is_valid_cards_zip(&bytes) {
+                        last_err = "响应不是有效的 cards.zip（缺少 cards.json）".to_string();
+                        logger.warn(format!("百鸽 cards.zip 校验失败 (第 {attempt}/3 次): {last_err}"));
+                        continue;
+                    }
+                    let actual_md5 = format!("{:x}", md5::compute(&bytes));
+                    let _ = write_atomic_bytes(&zip_path, &bytes);
+                    let _ = write_atomic_bytes(&md5_path, actual_md5.as_bytes());
+                    logger.info(format!(
+                        "已更新百鸽 cards.zip ({} 字节, md5={actual_md5})",
+                        bytes.len()
+                    ));
+                    return Ok(bytes);
+                }
+                Err(err) => {
+                    last_err = format!("读取 cards.zip 响应失败: {}", format_reqwest_error(&err));
+                    logger.warn(format!("百鸽 cards.zip 读取失败 (第 {attempt}/3 次): {last_err}"));
+                }
+            },
+            Ok(resp) => {
+                last_err = format!("HTTP {}", resp.status());
+                logger.warn(format!("百鸽 cards.zip 下载返回 {last_err} (第 {attempt}/3 次)"));
+            }
+            Err(err) => {
+                last_err = format_reqwest_error(&err);
+                logger.warn(format!("百鸽 cards.zip 网络异常 (第 {attempt}/3 次): {last_err}"));
             }
         }
     }
+
+    if let Some(cand) = best_local {
+        if !cand.from_cache {
+            let _ = write_atomic_bytes(&zip_path, &cand.bytes);
+            let _ = write_atomic_bytes(&md5_path, cand.md5.as_bytes());
+        }
+        emit_overlay(
+            app,
+            "downloading",
+            format!("百鸽直连受阻，已自动回退使用{}生成简中官译…", cand.source_label),
+            35,
+            100,
+        );
+        logger.warn(format!(
+            "百鸽 cards.zip 3 次下载均失败 ({last_err})，已回退使用{} (md5={})",
+            cand.source_label, cand.md5
+        ));
+        return Ok(cand.bytes);
+    }
+
+    Err(format!(
+        "下载百鸽 cards.zip 失败（已重试 3 次，且未找到本地/内置离线库）: {last_err}"
+    ))
 }
 
 fn parse_ygocdb_zip(zip_bytes: &[u8]) -> Result<YgocdbMapping, String> {
@@ -710,6 +879,7 @@ pub async fn update_sc_overlay(
     official_snapshot: &Path,
     prerelease_snapshot: Option<&Path>,
     overlays_dir: &Path,
+    extra_fallbacks: &[PathBuf],
     app: Option<&AppHandle>,
     logger: &AppLogger,
 ) -> Result<ScOverlayReport, String> {
@@ -718,7 +888,7 @@ pub async fn update_sc_overlay(
         return Err("尚未找到官方 cards.cdb，请先同步 MyCard 游戏资源。".to_string());
     }
 
-    let zip_bytes = fetch_cards_zip_cached(overlays_dir, app, logger).await?;
+    let zip_bytes = fetch_cards_zip_cached(overlays_dir, extra_fallbacks, app, logger).await?;
     let out_dir = overlays_dir.join("sc_official");
     fs::create_dir_all(&out_dir).map_err(|e| format!("创建简中覆写目录失败: {e}"))?;
 
@@ -847,6 +1017,62 @@ mod tests {
         assert_eq!(n100, "青眼·白龙");
         assert_eq!(d100, "召唤「青眼·白龙」。");
         assert_eq!(d200, "配合「新字段」使用");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cards_zip_validation_and_fallback_selection() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        use zip::ZipWriter;
+
+        fn make_zip(payload: &str) -> Vec<u8> {
+            let mut buf = Vec::new();
+            {
+                let mut zw = ZipWriter::new(Cursor::new(&mut buf));
+                zw.start_file("cards.json", SimpleFileOptions::default()).unwrap();
+                zw.write_all(payload.as_bytes()).unwrap();
+                zw.finish().unwrap();
+            }
+            buf
+        }
+
+        let dir = std::env::temp_dir().join(format!("htmod_cards_zip_fb_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let overlays = dir.join("overlays");
+        let cache_dir = overlays.join("cache");
+        let bundled_assets = dir.join("bundled").join("assets");
+        let mycard_exp = dir.join("MyCardLibrary").join("ygopro").join("expansions");
+        fs::create_dir_all(&cache_dir).unwrap();
+        fs::create_dir_all(&bundled_assets).unwrap();
+        fs::create_dir_all(&mycard_exp).unwrap();
+
+        // Corrupt cache should be skipped in favor of valid fallback.
+        fs::write(cache_dir.join("cards.zip"), b"not-a-zip").unwrap();
+        let bundled_bytes = make_zip(r#"{"1":{"id":1,"sc_name":"A"}}"#);
+        let bundled_md5 = format!("{:x}", md5::compute(&bundled_bytes));
+        let bundled_path = bundled_assets.join("cards.zip");
+        fs::write(&bundled_path, &bundled_bytes).unwrap();
+
+        let mycard_bytes = make_zip(r#"{"2":{"id":2,"sc_name":"B"}}"#);
+        let mycard_md5 = format!("{:x}", md5::compute(&mycard_bytes));
+        let mycard_path = mycard_exp.join("cards.zip");
+        fs::write(&mycard_path, &mycard_bytes).unwrap();
+
+        let fallbacks = vec![bundled_path, mycard_path];
+
+        // Exact remote_md5 match wins even if not first candidate.
+        let picked_match = select_best_local_cards_zip(&overlays, &fallbacks, Some(&mycard_md5)).unwrap();
+        assert_eq!(picked_match.md5, mycard_md5);
+        assert!(!picked_match.from_cache);
+        assert_eq!(picked_match.source_label, "本机萌卡扩展目录");
+
+        // Without remote_md5, returns a valid fallback and skips the corrupt cache.
+        let picked_any = select_best_local_cards_zip(&overlays, &fallbacks, None).unwrap();
+        assert!(picked_any.md5 == bundled_md5 || picked_any.md5 == mycard_md5);
+        assert!(is_valid_cards_zip(&picked_any.bytes));
+        assert!(!is_valid_cards_zip(b"not-a-zip"));
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -524,6 +524,25 @@ jobs:
           Copy-Item "installer\fonts\MiSans-Medium.ttf" "launcher\src-tauri\bundled\assets\fonts\" -Force
           Copy-Item "installer\fonts\MiSans-Regular.ttf" "launcher\src-tauri\bundled\assets\fonts\" -Force
 
+          $cardsZipDst = "launcher\src-tauri\bundled\assets\cards.zip"
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              Invoke-WebRequest -Uri "https://ygocdb.com/api/v0/cards.zip" -OutFile $cardsZipDst -Headers @{ "User-Agent" = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } -TimeoutSec 60
+              if ((Test-Path $cardsZipDst) -and ((Get-Item $cardsZipDst).Length -gt 102400)) {
+                $downloaded = $true
+                break
+              }
+            } catch {
+              Write-Warning "Attempt $attempt/3 failed to download cards.zip: $_"
+              Start-Sleep -Seconds 2
+            }
+          }
+          if (-not $downloaded) {
+            Write-Warning "Failed to pre-download cards.zip for Windows bundle; runtime will retry online."
+            if (Test-Path $cardsZipDst) { Remove-Item $cardsZipDst -Force }
+          }
+
           $ver = "${{ inputs.release_version || '1.24' }}"
           $shortSha = $env:GITHUB_SHA.Substring(0, 8)
           $manifest = @{
@@ -587,6 +606,10 @@ jobs:
           cp -f htmod_textures/* launcher/src-tauri/bundled/assets/textures/
           cp -f installer/fonts/MiSans-Medium.ttf launcher/src-tauri/bundled/assets/fonts/
           cp -f installer/fonts/MiSans-Regular.ttf launcher/src-tauri/bundled/assets/fonts/
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 60 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "https://ygocdb.com/api/v0/cards.zip" -o "launcher/src-tauri/bundled/assets/cards.zip" || {
+            echo "WARN: Failed to pre-download cards.zip for macOS bundle"
+            rm -f "launcher/src-tauri/bundled/assets/cards.zip"
+          }
 
           VER="${{ inputs.release_version || '1.24' }}"
           SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
@@ -660,6 +683,10 @@ jobs:
           cp -f htmod_textures/* stage-assets/assets/textures/
           cp -f installer/fonts/MiSans-Medium.ttf stage-assets/assets/fonts/
           cp -f installer/fonts/MiSans-Regular.ttf stage-assets/assets/fonts/
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 60 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "https://ygocdb.com/api/v0/cards.zip" -o "stage-assets/assets/cards.zip" || {
+            echo "WARN: Failed to pre-download cards.zip for shared assets.zip"
+            rm -f "stage-assets/assets/cards.zip"
+          }
           (cd stage-assets && zip -r -q ../update-bundle/assets.zip assets)
 
           # 2. Windows core zip & NSIS installer

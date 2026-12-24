@@ -20,7 +20,7 @@ use decks_replays::{
 };
 use kernel::{
     bootstrap_bundled_kernel, launch_game_advanced, launch_game_process, load_current_kernel,
-    KernelVersionMeta, LaunchMode,
+    resolve_active_kernel_paths, KernelVersionMeta, LaunchMode,
 };
 use locks::ProcessTracker;
 use logger::{read_tail_lines, AppLogger, LogEntry};
@@ -55,7 +55,7 @@ use std::sync::{Arc, Mutex};
 use system_conf::{
     htmod_recommended_defaults, load_system_conf, save_system_conf_patch, SystemConfValues,
 };
-use tauri::{AppHandle, Emitter, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Notify;
 
@@ -273,10 +273,12 @@ async fn start_resource_sync(
                     } else {
                         None
                     };
+                    let fallbacks = collect_sc_fallback_zips(&cfg, Some(&app));
                     if let Err(err) = update_sc_overlay(
                         &official_dir,
                         pre_dir.as_deref(),
                         &cfg.overlays_dir(),
+                        &fallbacks,
                         Some(&app),
                         &logger,
                     )
@@ -316,6 +318,29 @@ fn set_sc_official_enabled(state: State<'_, AppState>, enabled: bool) -> Result<
     Ok(())
 }
 
+fn collect_sc_fallback_zips(cfg: &LauncherConfig, app: Option<&AppHandle>) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    let mut push_unique = |p: PathBuf| {
+        if !paths.contains(&p) {
+            paths.push(p);
+        }
+    };
+    if let Some((_ptr, _ver_dir, _exe, Some(assets_dir))) =
+        resolve_active_kernel_paths(&cfg.versions_dir())
+    {
+        push_unique(assets_dir.join("cards.zip"));
+    }
+    if let Some(handle) = app {
+        if let Ok(res_dir) = handle.path().resource_dir() {
+            push_unique(res_dir.join("bundled").join("assets").join("cards.zip"));
+        }
+    }
+    for dir in detect_mycard_dirs() {
+        push_unique(PathBuf::from(dir).join("expansions").join("cards.zip"));
+    }
+    paths
+}
+
 #[tauri::command]
 async fn update_sc_overlay_cmd(
     app: AppHandle,
@@ -324,7 +349,16 @@ async fn update_sc_overlay_cmd(
     let cfg = snapshot_config(&state)?;
     let (official, pre) = resolve_active_snapshots(&cfg)?;
     let logger = Arc::clone(&state.logger);
-    update_sc_overlay(&official, pre.as_deref(), &cfg.overlays_dir(), Some(&app), &logger).await
+    let fallbacks = collect_sc_fallback_zips(&cfg, Some(&app));
+    update_sc_overlay(
+        &official,
+        pre.as_deref(),
+        &cfg.overlays_dir(),
+        &fallbacks,
+        Some(&app),
+        &logger,
+    )
+    .await
 }
 
 #[tauri::command]
