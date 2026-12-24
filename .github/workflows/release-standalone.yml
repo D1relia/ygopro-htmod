@@ -14,6 +14,15 @@ on:
         description: 'HTmod release version label (e.g. 1.24)'
         required: false
         default: '1.24'
+      target_platform:
+        description: 'Target platform(s) to build'
+        required: false
+        type: choice
+        default: 'both'
+        options:
+          - 'both'
+          - 'windows'
+          - 'macos'
       macos_runner_os:
         description: 'macOS runner pool for Universal kernel & DMG'
         required: false
@@ -264,6 +273,7 @@ jobs:
 
   build-kernel-windows:
     needs: [prepare-sources, prepare-static-deps]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target_platform != 'macos' }}
     runs-on: windows-2022
     steps:
       - name: Checkout repository
@@ -376,6 +386,7 @@ jobs:
 
   build-kernel-macos:
     needs: [prepare-sources, prepare-static-deps]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target_platform != 'windows' }}
     runs-on: ${{ inputs.macos_runner_os || 'macos-15-intel' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -489,6 +500,7 @@ jobs:
 
   bundle-windows:
     needs: [build-kernel-windows]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target_platform != 'macos' }}
     runs-on: windows-2022
     steps:
       - name: Checkout repository
@@ -552,6 +564,7 @@ jobs:
 
   bundle-macos:
     needs: [build-kernel-macos]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target_platform != 'windows' }}
     runs-on: ${{ inputs.macos_runner_os || 'macos-15-intel' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"

@@ -23,7 +23,6 @@ const APPS_JSON_URLS: &[&str] = &[
     "https://cdn02.moecube.com:444/apps.json",
 ];
 const RELEASE_UPDATE_BASE: &str = "https://sapi.moecube.com:444/release/update";
-const UPDATE_REQUEST_CHUNK_SIZE: usize = 4000;
 
 const OFFICIAL_WHITELIST_FILES: &[&str] = &["cards.cdb", "lflist.conf", "strings.conf"];
 const OFFICIAL_WHITELIST_DIRS: &[&str] = &[
@@ -937,95 +936,99 @@ async fn sync_single_package(
         missing.len()
     ));
 
-    // Step C: request & download missing files in safe chunks
+    // Step C: request all missing files in a single POST so MyCard's set-cover packager
+    // avoids returning overlapping pre-packed .tar.zst archives across chunks.
     let cache_dir = resources_dir.join("cache").join("downloads");
     let mut downloaded_archives: Vec<PathBuf> = Vec::new();
     if !missing.is_empty() {
-        let chunks: Vec<&[(String, String, String)]> =
-            missing.chunks(UPDATE_REQUEST_CHUNK_SIZE).collect();
-        let chunk_total = chunks.len();
+        let remote_paths: Vec<&str> = missing.iter().map(|(r, _, _)| r.as_str()).collect();
+        let needed_map: HashMap<String, String> = missing
+            .iter()
+            .map(|(_, target, sha)| (target.clone(), sha.clone()))
+            .collect();
 
-        for (idx, chunk) in chunks.iter().enumerate() {
-            let chunk_no = idx + 1;
-            let remote_paths: Vec<&str> = chunk.iter().map(|(r, _, _)| r.as_str()).collect();
-            let needed_map: HashMap<String, String> = chunk
-                .iter()
-                .map(|(_, target, sha)| (target.clone(), sha.clone()))
-                .collect();
+        emit_progress(
+            app,
+            SyncProgressEvent {
+                stage: "requesting".to_string(),
+                message: format!(
+                    "正在向 MyCard 请求{label}增量包（共 {} 个文件）…",
+                    missing.len()
+                ),
+                current: 0,
+                total: 1,
+                bytes_downloaded: 0,
+                bytes_total: 0,
+                speed_bps: 0,
+                mirror: "sapi.moecube.com".to_string(),
+            },
+        );
+
+        let update_resp = client
+            .post(&update_url)
+            .json(&remote_paths)
+            .send()
+            .await
+            .map_err(|e| format!("请求{label}增量包失败: {e}"))?;
+        if !update_resp.status().is_success() {
+            return Err(format!("{label}增量包接口返回 HTTP {}", update_resp.status()));
+        }
+        let xml = update_resp
+            .text()
+            .await
+            .map_err(|e| format!("读取 Metalink 响应失败: {e}"))?;
+        let raw_metalink_files = parse_metalink_xml(&xml)?;
+        if raw_metalink_files.is_empty() {
+            return Err(format!("{label} Metalink 响应中不包含任何可下载文件。"));
+        }
+
+        let mut seen_archives: HashSet<(String, String)> = HashSet::new();
+        let mut metalink_files: Vec<MetalinkFile> = Vec::new();
+        for mfile in raw_metalink_files {
+            if seen_archives.insert((mfile.name.clone(), mfile.sha256.clone())) {
+                metalink_files.push(mfile);
+            }
+        }
+        let archive_total = metalink_files.len();
+
+        for (idx, mfile) in metalink_files.into_iter().enumerate() {
+            let archive_no = idx + 1;
+            let archive_path = download_with_resume(
+                client,
+                &mfile,
+                &cache_dir,
+                app,
+                "downloading",
+                label,
+                archive_no,
+                archive_total,
+            )
+            .await?;
 
             emit_progress(
                 app,
                 SyncProgressEvent {
-                    stage: "requesting".to_string(),
-                    message: format!(
-                        "正在向 MyCard 请求{label}增量包 ({chunk_no}/{chunk_total}，{} 个文件)…",
-                        chunk.len()
-                    ),
-                    current: chunk_no,
-                    total: chunk_total,
-                    bytes_downloaded: 0,
-                    bytes_total: 0,
+                    stage: "extracting".to_string(),
+                    message: format!("正在安全解压{label}资源 ({archive_no}/{archive_total})…"),
+                    current: archive_no,
+                    total: archive_total,
+                    bytes_downloaded: mfile.size,
+                    bytes_total: mfile.size,
                     speed_bps: 0,
-                    mirror: "sapi.moecube.com".to_string(),
+                    mirror: "local".to_string(),
                 },
             );
 
-            let update_resp = client
-                .post(&update_url)
-                .json(&remote_paths)
-                .send()
-                .await
-                .map_err(|e| format!("请求{label}增量包失败: {e}"))?;
-            if !update_resp.status().is_success() {
-                return Err(format!("{label}增量包接口返回 HTTP {}", update_resp.status()));
-            }
-            let xml = update_resp
-                .text()
-                .await
-                .map_err(|e| format!("读取 Metalink 响应失败: {e}"))?;
-            let metalink_files = parse_metalink_xml(&xml)?;
-            if metalink_files.is_empty() {
-                return Err(format!("{label} Metalink 响应中不包含任何可下载文件。"));
-            }
-
-            for mfile in metalink_files {
-                let archive_path = download_with_resume(
-                    client,
-                    &mfile,
-                    &cache_dir,
-                    app,
-                    "downloading",
-                    label,
-                    chunk_no,
-                    chunk_total,
-                )
-                .await?;
-
-                emit_progress(
-                    app,
-                    SyncProgressEvent {
-                        stage: "extracting".to_string(),
-                        message: format!("正在安全解压{label}资源 ({chunk_no}/{chunk_total})…"),
-                        current: chunk_no,
-                        total: chunk_total,
-                        bytes_downloaded: mfile.size,
-                        bytes_total: mfile.size,
-                        speed_bps: 0,
-                        mirror: "local".to_string(),
-                    },
-                );
-
-                let ap = archive_path.clone();
-                let sd = staging_dir.clone();
-                let nm = needed_map.clone();
-                let count = tokio::task::spawn_blocking(move || {
-                    extract_tar_zst_whitelisted(&ap, &sd, &nm, is_prerelease)
-                })
-                .await
-                .map_err(|e| format!("解压线程异常: {e}"))??;
-                logger.info(format!("已从 {} 安全提取 {count} 个{label}文件", mfile.name));
-                downloaded_archives.push(archive_path);
-            }
+            let ap = archive_path.clone();
+            let sd = staging_dir.clone();
+            let nm = needed_map.clone();
+            let count = tokio::task::spawn_blocking(move || {
+                extract_tar_zst_whitelisted(&ap, &sd, &nm, is_prerelease)
+            })
+            .await
+            .map_err(|e| format!("解压线程异常: {e}"))??;
+            logger.info(format!("已从 {} 安全提取 {count} 个{label}文件", mfile.name));
+            downloaded_archives.push(archive_path);
         }
     }
 
