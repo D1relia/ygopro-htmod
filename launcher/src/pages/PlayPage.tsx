@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Play,
   Swords,
@@ -8,6 +8,7 @@ import {
   LogOut,
   User,
   FolderSync,
+  RefreshCw,
 } from "lucide-react";
 import { api, formatBytes } from "../api/tauri";
 import { MyCardLoginModal } from "../components/MyCardLoginModal";
@@ -16,6 +17,7 @@ import { LobbyTab } from "../components/LobbyTab";
 import { DecksReplaysTab } from "../components/DecksReplaysTab";
 import type {
   AppOverview,
+  ArenaProfile,
   MyCardAccountInfo,
   NavPage,
   SyncProgressEvent,
@@ -44,12 +46,41 @@ export function PlayPage({
     username: null,
     saved_in_keyring: false,
   });
+  const [accountProfile, setAccountProfile] = useState<ArenaProfile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [launchingMain, setLaunchingMain] = useState(false);
 
   useEffect(() => {
     api.mycardRestoreSession().then(setAccount).catch(() => {});
   }, []);
+
+  const refreshAccountProfile = useCallback(async (username?: string | null) => {
+    const target = username?.trim();
+    if (!target) {
+      setAccountProfile(null);
+      return;
+    }
+    setLoadingProfile(true);
+    try {
+      const p = await api.mycardGetArenaProfile(target, 25);
+      setAccountProfile(p);
+    } catch {
+      // keep previous profile on transient network error
+    } finally {
+      setLoadingProfile(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+    if (account.logged_in && account.username) {
+      void refreshAccountProfile(account.username);
+    } else {
+      setAccountProfile(null);
+    }
+  }, [account.logged_in, account.username, refreshAccountProfile]);
 
   const canLaunch = overview.kernel_ready && overview.resources_ready;
 
@@ -68,7 +99,12 @@ export function PlayPage({
   const handleLogout = async () => {
     await api.mycardLogout();
     setAccount({ logged_in: false, username: null, saved_in_keyring: false });
+    setAccountProfile(null);
   };
+
+  const avatarUrl = account.username
+    ? `https://sapi.moecube.com:444/avatar/avatar/${encodeURIComponent(account.username)}/100/ygomobile.png`
+    : "";
 
   const progressPct = (() => {
     if (!syncProgress) return 0;
@@ -83,72 +119,177 @@ export function PlayPage({
   })();
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div className="row-gap">
-          <h1 className="page-title">决斗主页</h1>
-          <div className="row-gap" style={{ gap: 6 }}>
-            <span className={`badge ${overview.resources_ready ? "badge--emerald" : "badge--crimson"}`}>
-              正式 {overview.resources.official_version ?? "待同步"}
-            </span>
-            {overview.enable_prerelease && (
-              <span
-                className={`badge ${
-                  overview.resources.prerelease_snapshot ? "badge--emerald" : "badge--crimson"
-                }`}
-              >
-                先行 {overview.resources.prerelease_version ?? "待同步"}
-              </span>
-            )}
-            {overview.enable_sc_official && (
-              <span className={`badge ${overview.sc_overlay_ready ? "badge--cyan" : "badge--crimson"}`}>
-                简中官译
-              </span>
-            )}
-            {overview.pics_mode !== "default" && (
-              <span className="badge badge--cyan">
-                {overview.pics_mode === "jp" ? "OCG卡图" : "简中卡图"}
-              </span>
-            )}
+    <div className="page page--wide">
+      <div className="play-top-grid">
+        <div className="play-top-left">
+          <div className="play-title-row">
+            <h1 className="page-title">决斗主页</h1>
+            <button
+              className="btn btn--primary"
+              style={{ padding: "6px 13px", fontSize: 12.5 }}
+              disabled={!canLaunch || launchingMain}
+              onClick={handleLaunchMain}
+            >
+              <Play size={13} fill="currentColor" />
+              {launchingMain ? "启动中…" : "启动客户端"}
+            </button>
+          </div>
+
+          <div className="subtabs-bar">
+            <button
+              className={`subtab-btn ${subTab === "arena" ? "subtab-btn--active" : ""}`}
+              onClick={() => setSubTab("arena")}
+            >
+              <Swords size={14} />
+              竞技匹配
+            </button>
+            <button
+              className={`subtab-btn ${subTab === "lobby" ? "subtab-btn--active" : ""}`}
+              onClick={() => setSubTab("lobby")}
+            >
+              <Globe size={14} />
+              社区大厅
+            </button>
+            <button
+              className={`subtab-btn ${subTab === "decks" ? "subtab-btn--active" : ""}`}
+              onClick={() => setSubTab("decks")}
+            >
+              <Layers size={14} />
+              卡组与录像
+            </button>
           </div>
         </div>
 
-        <div className="row-gap">
-          {account.logged_in ? (
-            <div className="row-gap" style={{ gap: 6 }}>
-              <span className="badge badge--cyan" style={{ padding: "5px 10px" }}>
-                <User size={12} />
-                {account.username}
-              </span>
-              <button
-                className="btn"
-                style={{ padding: "5px 10px", fontSize: 12 }}
-                onClick={handleLogout}
-              >
-                <LogOut size={13} />
-                退出
-              </button>
-            </div>
+        <aside className="mc-profile-card">
+          {account.logged_in && account.username ? (
+            <>
+              <div className="mc-profile-head">
+                <div className="mc-profile-user">
+                  {!avatarFailed ? (
+                    <img
+                      className="mc-avatar"
+                      src={avatarUrl}
+                      alt={account.username}
+                      onError={() => setAvatarFailed(true)}
+                    />
+                  ) : (
+                    <div className="mc-avatar mc-avatar--fallback">
+                      {account.username.slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="mc-profile-name" title={account.username}>
+                    {account.username}
+                  </div>
+                </div>
+                <div className="mc-profile-actions">
+                  <button
+                    className="btn btn--xs"
+                    disabled={loadingProfile}
+                    onClick={() => void refreshAccountProfile(account.username)}
+                    title="刷新战绩"
+                  >
+                    <RefreshCw size={12} />
+                    刷新
+                  </button>
+                  <button
+                    className="btn btn--xs"
+                    onClick={handleLogout}
+                    title="退出登录"
+                  >
+                    <LogOut size={12} />
+                    退出
+                  </button>
+                </div>
+              </div>
+
+              <div className="mc-profile-metrics">
+                <div className="mc-metric">
+                  <div className="mc-metric__label">当前 PT</div>
+                  <div className="mc-metric__val mc-metric__val--cyan">
+                    {accountProfile
+                      ? accountProfile.stats.pt.toFixed(1)
+                      : loadingProfile
+                      ? "…"
+                      : "--"}
+                  </div>
+                </div>
+                <div className="mc-metric">
+                  <div className="mc-metric__label">排名</div>
+                  <div className="mc-metric__val">
+                    {accountProfile
+                      ? accountProfile.stats.arena_rank > 0
+                        ? `#${accountProfile.stats.arena_rank}`
+                        : "未上榜"
+                      : loadingProfile
+                      ? "…"
+                      : "--"}
+                  </div>
+                </div>
+                <div className="mc-metric">
+                  <div className="mc-metric__label">胜率</div>
+                  <div className="mc-metric__val mc-metric__val--emerald">
+                    {accountProfile
+                      ? `${accountProfile.stats.athletic_wl_ratio}%`
+                      : loadingProfile
+                      ? "…"
+                      : "--"}
+                  </div>
+                </div>
+                <div className="mc-metric">
+                  <div className="mc-metric__label">胜 / 负 / 平</div>
+                  <div className="mc-metric__val">
+                    {accountProfile
+                      ? `${accountProfile.stats.athletic_win}/${accountProfile.stats.athletic_lose}/${accountProfile.stats.athletic_draw}`
+                      : loadingProfile
+                      ? "…"
+                      : "--"}
+                  </div>
+                </div>
+              </div>
+            </>
           ) : (
-            <button
-              className="btn"
-              style={{ padding: "5px 11px", fontSize: 12 }}
-              onClick={() => setShowLogin(true)}
-            >
-              <LogIn size={13} />
-              登录 MyCard
-            </button>
+            <>
+              <div className="mc-profile-head">
+                <div className="mc-profile-user">
+                  <div className="mc-avatar mc-avatar--fallback">
+                    <User size={18} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="mc-profile-name">MyCard 账号</div>
+                    <div className="mc-profile-sub">未登录</div>
+                  </div>
+                </div>
+                <button
+                  className="btn btn--primary btn--xs"
+                  style={{ padding: "6px 11px", fontSize: 12 }}
+                  onClick={() => setShowLogin(true)}
+                >
+                  <LogIn size={13} />
+                  登录 MyCard
+                </button>
+              </div>
+
+              <div className="mc-profile-metrics">
+                <div className="mc-metric">
+                  <div className="mc-metric__label">当前 PT</div>
+                  <div className="mc-metric__val mc-metric__val--cyan">--</div>
+                </div>
+                <div className="mc-metric">
+                  <div className="mc-metric__label">排名</div>
+                  <div className="mc-metric__val">--</div>
+                </div>
+                <div className="mc-metric">
+                  <div className="mc-metric__label">胜率</div>
+                  <div className="mc-metric__val mc-metric__val--emerald">--</div>
+                </div>
+                <div className="mc-metric">
+                  <div className="mc-metric__label">胜 / 负 / 平</div>
+                  <div className="mc-metric__val">--</div>
+                </div>
+              </div>
+            </>
           )}
-          <button
-            className="btn btn--primary"
-            style={{ padding: "6px 13px", fontSize: 12.5 }}
-            disabled={!canLaunch || launchingMain}
-            onClick={handleLaunchMain}
-          >
-            <Play size={13} fill="currentColor" />
-            {launchingMain ? "启动中…" : "启动客户端"}
-          </button>
-        </div>
+        </aside>
       </div>
 
       {!canLaunch && (
@@ -181,34 +322,12 @@ export function PlayPage({
         </div>
       )}
 
-      <div className="subtabs-bar">
-        <button
-          className={`subtab-btn ${subTab === "arena" ? "subtab-btn--active" : ""}`}
-          onClick={() => setSubTab("arena")}
-        >
-          <Swords size={14} />
-          竞技匹配
-        </button>
-        <button
-          className={`subtab-btn ${subTab === "lobby" ? "subtab-btn--active" : ""}`}
-          onClick={() => setSubTab("lobby")}
-        >
-          <Globe size={14} />
-          社区大厅
-        </button>
-        <button
-          className={`subtab-btn ${subTab === "decks" ? "subtab-btn--active" : ""}`}
-          onClick={() => setSubTab("decks")}
-        >
-          <Layers size={14} />
-          卡组与录像
-        </button>
-      </div>
-
       {subTab === "arena" ? (
         <ArenaTab
           overview={overview}
           account={account}
+          accountProfile={accountProfile}
+          loadingAccountProfile={loadingProfile}
           onOpenLogin={() => setShowLogin(true)}
           onRefreshOverview={onRefresh}
         />
