@@ -204,7 +204,6 @@ export function App() {
                 await refresh();
               }}
               onNavigate={setPage}
-              onSelectArenaDeck={handleSelectArenaDeck}
             />
           ) : (
             <DiagnosticsPage />
