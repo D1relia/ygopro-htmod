@@ -1,0 +1,110 @@
+# YGOPro-HTmod 独立客户端技术蓝图与开发进度
+
+> 更新时间：2026-12-24  
+> 当前阶段：**Phase 0 已完成（双平台云编译与冒烟验收全绿）**，待进入 Phase 1。
+
+---
+
+## 一、总体架构与技术选型（Windows + macOS）
+
+核心策略：**保留现有原生 C++ / Irrlicht HTmod 决斗内核**（Modern UI、3D 攻击动作与导光双翼、高清贴图、双平台静态编译），在外层构建一套轻量化跨平台启动器，接管「游戏资源增量更新 + 本体签名热更 + HTmod 覆写层 + MyCard 竞技匹配与社区服大厅」。
+
+### 1. 分层架构
+- **Launcher 层（推荐 Tauri v2：Rust 后端 + Web/TS 前端）**
+  - 安装增量体积约 5–10 MB（复用系统 WebView2 / WKWebView），原生支持 Windows + macOS Universal。
+  - 前端延续 HTmod 视觉规范（冰青蓝 `#38BDF8`、亮绯赤 `#FB5A68`、深石板底 `#0F172A`）。
+  - Rust 核心 crates：`reqwest`（rustls）、`zstd` / `tar` / `zip`、`sha2`、`ed25519-dalek`、`rusqlite`、`keyring`（Win DPAPI / macOS Keychain）、`fs2`（目录会话锁）。
+  - 可顺手取代现有 PyInstaller Python 更新器，根治 macOS Apple Silicon 依赖 Rosetta 2 运行更新器的问题。
+- **Kernel 层（现有 C++ `ygopro`）**
+  - 通过 `--workdir` / `--userdata` / `--assets` / `--expansions` / `-j` 等参数由 Launcher 干净托管。
+  - 保留无新参数时 100% 向后兼容的 `./` 覆盖安装行为。
+
+### 2. 双平台目录隔离规范
+
+| 用途 | Windows | macOS | 更新策略 |
+| :--- | :--- | :--- | :--- |
+| **外层固定入口** | `%LOCALAPPDATA%\HTmod\HTmod.exe` | `/Applications/HTmod.app` | 极少更新（安装器替换） |
+| **内核版本池** | `%LOCALAPPDATA%\HTmod\versions\<build>\` | `~/Library/Application Support/HTmod/versions/<build>/` | 签名组件增量 + `current.json` 原子切换（保留当前版 + 上一可用版） |
+| **游戏资源快照** | `%LOCALAPPDATA%\HTmod\resources\snapshots\<hash>\` | `~/Library/Application Support/HTmod/resources/snapshots/<hash>/` | MyCard 官方协议增量更新 + `active.json` 原子切换 |
+| **HTmod 覆写层** | `%LOCALAPPDATA%\HTmod\overlays\` | `~/Library/Application Support/HTmod/overlays/` | `sc_official` + `jp_pics.ypk` / `sc_pics.ypk`（按需开关，无损挂载） |
+| **玩家私有数据** | `%LOCALAPPDATA%\HTmod\userdata\` | `~/Library/Application Support/HTmod/userdata/` | `deck/`、`replay/`、`system.conf`、`screenshots/`、`error.log` |
+
+> macOS 将动态更新的内核放在 `~/Library/Application Support/HTmod/` 下，避免修改 `/Applications/HTmod.app` 包体导致签名失效或 Gatekeeper 重复拦截。
+
+### 3. 三轨独立增量更新与联机模块（借鉴 `SideraYGO` 设计思路）
+- **轨道 A（游戏基础资源）**：对接 MyCard 官方资源协议（`*.moecube.com` `/apps.json`、`/checksums/ygopro/...` 与增量打包接口），支持 HTTP 206 断点续传与 Zstd 解包，严格拒绝路径穿越/符号链接/硬链接，仅安装白名单资源，绝不写入上游 EXE/DLL/`system.conf`。
+- **轨道 B（HTmod 本体热更）**：拆分为 `core-<os>.zip`、`assets.zip`、`launcher-<os>.zip`，开发者本机持有 **Ed25519 私钥**签署清单（公钥内置客户端，私钥永不上 GitHub）。下载解包至新 `versions/<build>/` 后执行 `ygopro --version-json` 隔离自检，通过才原子切换 `current.json`。
+- **轨道 C（HTmod 特色覆写层）**：将 [installer/sc_updater.py](../installer/sc_updater.py) 与 [installer/pics_updater.py](../installer/pics_updater.py) 能力移植到 Rust，继续直连 YGOCDB / 百鸽 CDN 做增量同步，通过 `--expansions` 顺序无损切换。
+- **MyCard 竞技与社区服模块**：对接 `https://sapi.moecube.com:444/`（`accounts/signin` → `accounts/authUser` → `Basic` 长轮询 `ygopro/match?arena=athletic&locale=zh-CN` → 公开接口 `ygopro/arena/history` 查分与战绩）；Token 经 `keyring` 加密存储，匹配成功后通过 `-j` 参数拉起 HTmod 内核进房（复用 v1.24 已修复的 `wHostPrepare` Resize 逻辑）。
+
+---
+
+## 二、Phase 0 已完成记录（内核启动解耦与元数据探针）
+
+- **提交记录**：`21869498` (`feat(core): add --workdir, --userdata, --assets and --version-json flags`)
+- **改动规模**：14 个文件，`+497 / -195`
+
+### 1. 新增跨平台 CLI 参数
+
+| 参数 | 作用 |
+| :--- | :--- |
+| `--version-json` | 无窗口/无 GPU 极速输出 JSON 元数据并以 `0` 退出，供启动器升级前隔离自检。Windows 下走 `WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), ...)` 稳定兼容 GUI 子系统。 |
+| `--workdir <path>` | 在 `Game::Initialize()` 前显式切换工作目录至纯净游戏资源快照根目录；macOS 下跳过 `FixMacOSBundleWorkingDirectory()` 并在 `irr::createDeviceEx()` 后重新切回 `custom_workdir`；`initUtils()` 不再向只读快照创建空目录。 |
+| `--userdata <path>` | 将 `system.conf`、`system_user.conf`、`load-once.conf`、`error.log`、`deck/`、`replay/`、`screenshots/` 全部路由至独立用户目录，相关路径缓冲区扩容至 `1024`。 |
+| `--assets <path>` | 可选的 HTmod 专属资源覆写目录，优先加载 `<assets>/textures/...` 与 `<assets>/fonts/...`，缺失自动回退 CWD，且不污染 `system.conf` 中的字体路径。 |
+
+#### 启动器调用示例
+```text
+ygopro --workdir <resources/active/official> \
+       --userdata <userdata> \
+       --assets <htmod_assets> \
+       --expansions <resources/active/official/expansions> \
+       --expansions <resources/active/prerelease> \
+       --expansions <overlays/enabled...> \
+       -n <username> -h <address> -p <port> -w <password> -d <deck> -j
+```
+
+### 2. 涉及文件清单
+- 核心配置与路径层：[gframe/config.h](../gframe/config.h)、[gframe/file_system.h](../gframe/file_system.h)、[gframe/file_system.cpp](../gframe/file_system.cpp)（兼容 C++14）
+- CLI 与启动探针：[gframe/gframe.cpp](../gframe/gframe.cpp)
+- 游戏配置、字体与目录路由：[gframe/game.h](../gframe/game.h)、[gframe/game.cpp](../gframe/game.cpp)、[gframe/image_manager.cpp](../gframe/image_manager.cpp)
+- 卡组与录像用户数据路由：[gframe/deck_manager.h](../gframe/deck_manager.h)、[gframe/deck_manager.cpp](../gframe/deck_manager.cpp)、[gframe/deck_con.cpp](../gframe/deck_con.cpp)、[gframe/replay.cpp](../gframe/replay.cpp)、[gframe/menu_handler.cpp](../gframe/menu_handler.cpp)
+- 双平台 CI 冒烟验收：[.github/workflows/build-win.yml](../.github/workflows/build-win.yml)、[.github/workflows/build-macos.yml](../.github/workflows/build-macos.yml)
+
+### 3. 双平台云编译与 `--version-json` 实机验收
+
+| 平台 | Workflow / Run ID | 结果 | 实机输出 |
+| :--- | :--- | :--- | :--- |
+| **Windows x64 (`sse2`)** | `Build Windows Only` / `51512918507` | **success**（4m53s） | `{"app":"YGOPro-HTmod","htmod_version":"1.24","pro_version":4962,"pro_version_hex":"0x1362","platform":"windows","arch":"x86_64","simd":"sse2","capabilities":["workdir","userdata","assets","expansions","version_json"]}` |
+| **macOS Universal** | `Build macOS Universal` / `51512937488` | **success**（17m18s） | `{"app":"YGOPro-HTmod","htmod_version":"1.24","pro_version":4962,"pro_version_hex":"0x1362","platform":"macos","arch":"x86_64","simd":"sse2","capabilities":["workdir","userdata","assets","expansions","version_json"]}` |
+
+> 注：macOS 发行包内 `ygopro` 为 Universal (`arm64 + x86_64`)，本次在 `macos-15-intel` Runner 上运行时输出 `arch: "x86_64", simd: "sse2"`；在 Apple Silicon Mac 上会运行 `arm64` 切片并输出 `arch: "arm64", simd: "neon"`。
+
+---
+
+## 三、后续分期计划
+
+### Phase 1：独立启动器 MVP + 游戏资源增量更新（下一步）
+- [ ] 在仓库根目录新建 `launcher/`（Tauri v2 工程骨架，打通 Windows + macOS 双平台 CI 构建）
+- [ ] 复刻 HTmod 暗色毛玻璃 UI 框架（首页、更新进度、设置页）
+- [ ] Rust 实现 MyCard 官方资源协议（首次下载 + 增量更新 + HTTP 206 断点续传 + Zstd/tar 安全解包 + `active.json` 原子切换 + `fs2` 会话锁）
+- [ ] 实现「老用户数据一键导入」（从本机 MyCard 安全复制 `deck/` 与 `replay/`，不改原文件）与可视化 `system.conf` 设置
+- [ ] 保留兼容入口：「将当前 HTmod 内核同步到本机已有 MyCard」
+
+### Phase 2：本体签名增量更新 + 原生 Rust 覆写层
+- [ ] 实现 `versions/<build>/` 版本池、Ed25519 签名清单校验、组件差异下载、`--version-json` 隔离自检与 `current.json` 原子切换/回滚
+- [ ] 将 `sc_updater.py` 与 `pics_updater.py` 移植为启动器内置 Rust 服务，支持界面内进度条与一键切换 OCG / 简中卡图及简中官译
+- [ ] 新增双平台签名发布脚本与国内镜像测速选线
+
+### Phase 3：MyCard 竞技模块 + 社区服大厅
+- [ ] 实现 MyCard 登录（`keyring` 加密会话）、合法卡组校验、竞技匹配长轮询与 `-j` 自动拉起 HTmod 进房
+- [ ] 接入 `ygopro/arena/history` 展示月度 PT 走势、胜率统计与近期战绩
+- [ ] 内置 233 / SRVPro 房间列表、一键建房/观战、本地卡组预览与录像一键回放
+- [ ] 完成 Windows 10/11 + macOS (Apple Silicon & Intel) 端到端回归测试
+
+---
+
+## 四、不可触碰的工程红线
+1. **Windows 指令集**：[.github/workflows/build-win.yml](../.github/workflows/build-win.yml) 必须锁定 `--use-simd=sse2`，严禁改回 `--use-simd=avx2`。
+2. **macOS 兼容性**：[.github/workflows/build-macos.yml](../.github/workflows/build-macos.yml) 必须保持 Universal (`arm64 + x86_64`)、`-mmacosx-version-min=11.0`、零非系统动态库依赖，且热更组件禁止修改 `.app` 内部签名。
+3. **经典模式向后兼容**：不传 `--workdir` / `--userdata` / `--assets` 时，必须保持原有 `./` 行为 100% 不变；严禁改动非 `modern_ui` 经典界面分支与已锁死的攻击动作规范（详见 [HTMOD_CONTEXT.md](../HTMOD_CONTEXT.md)）。
