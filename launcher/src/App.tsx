@@ -149,7 +149,7 @@ export function App() {
     <div className="app-shell">
       <TitleBar
         platform={overview?.platform ?? "windows"}
-        launcherVersion={overview?.launcher_version ?? "0.2.0"}
+        launcherVersion={overview?.launcher_version ?? "0.2.1"}
         htmodVersion={overview?.kernel_meta?.htmod_version}
       />
 

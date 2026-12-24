@@ -11,7 +11,9 @@
 #include "single_mode.h"
 #include "game.h"
 #include "deck_manager.h"
+#include "file_system.h"
 #include "replay.h"
+#include "match_telemetry.h"
 #include "mysocket.h"
 #include <event2/event.h>
 #include <event2/bufferevent.h>
@@ -44,6 +46,7 @@ namespace {
 
 	bool is_refreshing{};
 	int match_kill{};
+	MatchTelemetry match_telemetry{};
 	std::set<std::pair<unsigned int, unsigned short>> remotes{};
 	event* resp_event{};
 	const std::set<int> select_effectyn_id{ 95, 96, 97, 218, 219, 220 };
@@ -599,6 +602,7 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		STOC_JoinGame packet;
 		std::memcpy(&packet, pdata, sizeof packet);
 		const auto* pkt = &packet;
+		match_telemetry.OnJoinGame(pkt->info.mode == 1, pkt->info.mode == 2, temp_ip, temp_port);
 		std::wstring str;
 		wchar_t msgbuf[256];
 		myswprintf(msgbuf, L"%ls%ls\n", dataManager.GetSysString(1226), deckManager.GetLFListName(pkt->info.lflist));
@@ -945,17 +949,25 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 			mainGame->gMutex.unlock();
 			mainGame->WaitFrameSignal(30);
 		}
+		std::wstring saved_replay_file;
 		if(mainGame->actionParam || !is_host) {
 			std::memcpy(new_replay.comp_data, prep, data_size);
 			new_replay.comp_size = data_size;
 			if (mainGame->actionParam) {
 				bool save_result = new_replay.SaveReplay(mainGame->ebRSName->getText());
-				if (!save_result)
+				if (save_result) {
+					wchar_t safe_name[256]{};
+					BufferIO::CopyWideString(mainGame->ebRSName->getText(), safe_name);
+					FileSystem::SafeFileName(safe_name);
+					saved_replay_file = std::wstring(safe_name) + L".yrp";
+				} else {
 					new_replay.SaveReplay(L"_LastReplay");
+				}
 			}
 			else
 				new_replay.SaveReplay(L"_LastReplay");
 		}
+		match_telemetry.OnReplayPacket(new_replay.pheader, prep, data_size, saved_replay_file.c_str());
 		break;
 	}
 	case STOC_TIME_LIMIT: {
@@ -1453,6 +1465,10 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		}
 		int player = BufferIO::Read<uint8_t>(pbuf);
 		int type = BufferIO::Read<uint8_t>(pbuf);
+		if (!mainGame->dInfo.isReplay && mainGame->dInfo.player_type < 7) {
+			int res_code = (player == 2) ? 2 : (mainGame->LocalPlayer(player) == 0 ? 1 : 0);
+			match_telemetry.OnDuelWin(res_code, type);
+		}
 		mainGame->showcarddif = 110;
 		mainGame->showcardp = 0;
 		mainGame->dInfo.vic_string = L"";
@@ -1509,6 +1525,13 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->dInfo.isFirst =  (playertype & 0xf) ? false : true;
 		if(playertype & 0xf0)
 			mainGame->dInfo.player_type = 7;
+		if (!mainGame->dInfo.isReplay) {
+			match_telemetry.OnDuelStart(
+				mainGame->dInfo.player_type < 7,
+				mainGame->dInfo.isFirst,
+				mainGame->LocalName(0),
+				mainGame->LocalName(1));
+		}
 		if(mainGame->dInfo.isTag) {
 			if(mainGame->dInfo.isFirst)
 				mainGame->dInfo.tag_player[1] = true;
@@ -3483,11 +3506,21 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		int player = mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
 		int count = BufferIO::Read<uint8_t>(pbuf);
 		ClientCard* pcard;
+		std::vector<uint32_t> drawn_codes;
+		if (!mainGame->dInfo.isReplay && mainGame->dInfo.player_type < 7 && mainGame->dInfo.turn == 0 && player == 0 && count > 0) {
+			drawn_codes.reserve(static_cast<size_t>(count));
+		}
 		for (int i = 0; i < count; ++i) {
 			unsigned int code = BufferIO::Read<int32_t>(pbuf);
+			if (!mainGame->dInfo.isReplay && mainGame->dInfo.player_type < 7 && mainGame->dInfo.turn == 0 && player == 0 && (code & 0x7fffffffu)) {
+				drawn_codes.push_back(static_cast<uint32_t>(code & 0x7fffffffu));
+			}
 			pcard = mainGame->dField.GetCard(player, LOCATION_DECK, mainGame->dField.deck[player].size() - 1 - i);
 			if(!mainGame->dField.deck_reversed || code)
 				pcard->SetCode(code & 0x7fffffff);
+		}
+		if (!drawn_codes.empty()) {
+			match_telemetry.OnInitialDraw(drawn_codes);
 		}
 		if(mainGame->dInfo.isReplaySkiping) {
 			for (int i = 0; i < count; ++i) {

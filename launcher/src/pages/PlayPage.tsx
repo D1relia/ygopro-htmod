@@ -17,7 +17,7 @@ import { LobbyTab } from "../components/LobbyTab";
 import { DecksReplaysTab } from "../components/DecksReplaysTab";
 import type {
   AppOverview,
-  ArenaProfile,
+  EnrichedArenaProfile,
   MyCardAccountInfo,
   NavPage,
   SyncProgressEvent,
@@ -46,7 +46,7 @@ export function PlayPage({
     username: null,
     saved_in_keyring: false,
   });
-  const [accountProfile, setAccountProfile] = useState<ArenaProfile | null>(null);
+  const [accountProfile, setAccountProfile] = useState<EnrichedArenaProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
@@ -64,7 +64,7 @@ export function PlayPage({
     }
     setLoadingProfile(true);
     try {
-      const p = await api.mycardGetArenaProfile(target, 25);
+      const p = await api.getEnrichedMatchHistory(target, 25);
       setAccountProfile(p);
     } catch {
       // keep previous profile on transient network error
@@ -328,6 +328,7 @@ export function PlayPage({
           account={account}
           accountProfile={accountProfile}
           loadingAccountProfile={loadingProfile}
+          onRefreshProfile={() => refreshAccountProfile(account.username)}
           onOpenLogin={() => setShowLogin(true)}
           onRefreshOverview={onRefresh}
         />

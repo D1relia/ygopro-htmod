@@ -1,6 +1,6 @@
 [package]
 name = "ygopro-htmod-launcher"
-version = "0.2.0"
+version = "0.2.1"
 description = "YGOPro-HTmod Standalone Cross-Platform Launcher"
 edition = "2021"
 
@@ -38,3 +38,4 @@ regex = "1"
 md5 = "0.7"
 base64 = "0.22"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
+lzma-rs = "0.3"

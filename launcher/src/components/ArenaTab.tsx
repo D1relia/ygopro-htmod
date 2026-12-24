@@ -6,13 +6,19 @@ import {
   AlertCircle,
   Layers,
   History,
+  Pencil,
+  EyeOff,
+  Hand,
 } from "lucide-react";
 import { api } from "../api/tauri";
+import { MatchDetailModal } from "./MatchDetailModal";
+import { MatchEditModal } from "./MatchEditModal";
 import type {
   AppOverview,
-  ArenaProfile,
   DeckSummary,
   DeckValidationResult,
+  EnrichedArenaProfile,
+  EnrichedMatchRecord,
   MatchStatusEvent,
   MyCardAccountInfo,
   PtTrendPoint,
@@ -21,14 +27,28 @@ import type {
 interface ArenaTabProps {
   overview: AppOverview;
   account: MyCardAccountInfo;
-  accountProfile: ArenaProfile | null;
+  accountProfile: EnrichedArenaProfile | null;
   loadingAccountProfile: boolean;
+  onRefreshProfile: () => Promise<void>;
   onOpenLogin: () => void;
   onRefreshOverview: () => Promise<void>;
 }
 
 function formatCompactTime(raw: string): string {
   return raw.replace(/^\d{4}-/, "");
+}
+
+function gameResultShort(res: string): { text: string; cls: string } {
+  if (res === "win") return { text: "胜", cls: "match-game-tile__res--win" };
+  if (res === "lose") return { text: "负", cls: "match-game-tile__res--lose" };
+  if (res === "draw") return { text: "平", cls: "" };
+  return { text: "—", cls: "" };
+}
+
+function sourceTagLabel(source: string): string {
+  if (source === "telemetry") return "HT自动";
+  if (source === "replay") return "录像解析";
+  return "MC战绩";
 }
 
 function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
@@ -130,6 +150,7 @@ export function ArenaTab({
   account,
   accountProfile,
   loadingAccountProfile,
+  onRefreshProfile,
   onOpenLogin,
   onRefreshOverview,
 }: ArenaTabProps) {
@@ -142,8 +163,14 @@ export function ArenaTab({
   const [matchElapsed, setMatchElapsed] = useState(0);
   const [matchStatus, setMatchStatus] = useState<MatchStatusEvent | null>(null);
 
+  const [detailTarget, setDetailTarget] = useState<{
+    record: EnrichedMatchRecord;
+    gameIdx: number;
+  } | null>(null);
+  const [editTarget, setEditTarget] = useState<EnrichedMatchRecord | null>(null);
+
   const canPlay = overview.kernel_ready && overview.resources_ready;
-  const recentMatches = (accountProfile?.history ?? []).slice(0, 20);
+  const recentMatches = (accountProfile?.matches ?? []).slice(0, 20);
 
   useEffect(() => {
     api.listLocalDecks().then((list) => {
@@ -208,6 +235,20 @@ export function ArenaTab({
   const handleCancelMatch = async () => {
     await api.mycardCancelMatch();
     setMatching(false);
+  };
+
+  const handleHideMatch = async (rec: EnrichedMatchRecord) => {
+    try {
+      await api.saveMatchOverride(rec.match_key, {
+        my_deck_name: rec.my_deck_name || null,
+        opp_deck_name: rec.opp_deck_name || null,
+        note: rec.note,
+        hidden: true,
+      });
+      await onRefreshProfile();
+    } catch {
+      // ignore
+    }
   };
 
   const formatTimer = (sec: number) => {
@@ -376,7 +417,7 @@ export function ArenaTab({
       </div>
 
       <section className="glass-card history-panel">
-        <div className="row-between" style={{ marginBottom: 6 }}>
+        <div className="row-between" style={{ marginBottom: 8 }}>
           <h2 className="card-title" style={{ margin: 0 }}>
             <History size={16} color="#38BDF8" />
             近期战绩
@@ -398,84 +439,146 @@ export function ArenaTab({
           </div>
         ) : (
           <div className="history-scroll">
-            <table className="compact-table compact-table--sticky compact-table--fixed">
-              <colgroup>
-                <col />
-                <col style={{ width: 58 }} />
-                <col style={{ width: 56 }} />
-                <col style={{ width: 84 }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>对手</th>
-                  <th>结果</th>
-                  <th>PT</th>
-                  <th>时间</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentMatches.map((row, idx) => (
-                  <tr key={`${row.timestamp_ms}-${row.opponent}-${idx}`}>
-                    <td
-                      style={{
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={row.opponent}
-                    >
-                      {row.opponent}
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <span
-                        className={`badge ${
-                          row.result === "胜利"
-                            ? "badge--emerald"
-                            : row.result === "败北"
-                            ? "badge--crimson"
-                            : "badge--cyan"
-                        }`}
-                        style={{ padding: "1px 7px", fontSize: 11 }}
-                      >
-                        {row.result}
+            <div className="match-list">
+              {recentMatches.map((rec) => {
+                const isWin = rec.result === "胜利";
+                const isLose = rec.result === "败北";
+                const cardCls = isWin
+                  ? "match-card match-card--win"
+                  : isLose
+                  ? "match-card match-card--lose"
+                  : "match-card match-card--draw";
+                const hasDecks = Boolean(rec.my_deck_name || rec.opp_deck_name);
+                const dpText = rec.has_delta
+                  ? `D.P. ${rec.delta >= 0 ? `+${rec.delta.toFixed(1)}` : rec.delta.toFixed(1)}`
+                  : null;
+                const scoreText =
+                  rec.my_score !== null && rec.opp_score !== null
+                    ? `${rec.my_score}-${rec.opp_score}`
+                    : null;
+
+                return (
+                  <article key={rec.match_key} className={cardCls}>
+                    <div className="match-card__head">
+                      <div className="match-card__title">
+                        {hasDecks ? (
+                          <>
+                            <span className="match-deck--me" title={rec.my_deck_name || "我方卡组"}>
+                              {rec.my_deck_name || "我方卡组"}
+                            </span>
+                            <span className="match-vs">VS</span>
+                            <span className="match-deck--opp" title={rec.opp_deck_name || "未知卡组"}>
+                              {rec.opp_deck_name || "未知卡组"}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="match-card__opp-plain" title={rec.opponent}>
+                            {rec.opponent}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="match-card__actions">
+                        <span
+                          className={`match-card__outcome ${
+                            isWin
+                              ? "match-card__outcome--win"
+                              : isLose
+                              ? "match-card__outcome--lose"
+                              : "match-card__outcome--draw"
+                          }`}
+                        >
+                          {isWin ? "WIN" : isLose ? "LOSE" : "DRAW"}
+                        </span>
+                        {rec.games.length > 0 && (
+                          <button
+                            className="btn btn--xs"
+                            style={{ padding: "2px 7px" }}
+                            onClick={() => setDetailTarget({ record: rec, gameIdx: 0 })}
+                            title="查看双方起手与完整卡组"
+                          >
+                            <Hand size={11} />
+                            起手
+                          </button>
+                        )}
+                        <button
+                          className="btn btn--xs"
+                          style={{ padding: "2px 6px" }}
+                          onClick={() => setEditTarget(rec)}
+                          title="编辑卡组标签或修正小局"
+                        >
+                          <Pencil size={11} />
+                        </button>
+                        <button
+                          className="btn btn--xs"
+                          style={{ padding: "2px 6px" }}
+                          onClick={() => void handleHideMatch(rec)}
+                          title="隐藏此条战绩"
+                        >
+                          <EyeOff size={11} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="match-card__meta">
+                      <span className="match-meta-pill">
+                        {sourceTagLabel(rec.source)}
+                        {hasDecks ? ` · ${rec.opponent}` : ""}
+                        {scoreText ? ` · ${scoreText}` : ""}
+                        {dpText ? ` · ${dpText}` : ""}
                       </span>
-                    </td>
-                    <td
-                      style={{
-                        color: !row.has_delta
-                          ? "var(--text-muted)"
-                          : row.delta >= 0
-                          ? "var(--emerald)"
-                          : "var(--crimson)",
-                        fontVariantNumeric: "tabular-nums",
-                        whiteSpace: "nowrap",
-                        fontSize: 12,
-                      }}
-                    >
-                      {row.has_delta
-                        ? row.delta >= 0
-                          ? `+${row.delta.toFixed(1)}`
-                          : row.delta.toFixed(1)
-                        : "-"}
-                    </td>
-                    <td
-                      style={{
-                        color: "var(--text-muted)",
-                        fontVariantNumeric: "tabular-nums",
-                        whiteSpace: "nowrap",
-                        fontSize: 11.5,
-                      }}
-                      title={row.time}
-                    >
-                      {formatCompactTime(row.time)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <span className="match-card__time" title={rec.time}>
+                        {formatCompactTime(rec.time)}
+                      </span>
+                    </div>
+
+                    {rec.note && <div className="match-card__note">{rec.note}</div>}
+
+                    {rec.games.length > 0 && (
+                      <div className="match-games-grid">
+                        {rec.games.map((g, idx) => {
+                          const r = gameResultShort(g.result);
+                          return (
+                            <button
+                              key={`${rec.match_key}-g${g.game_index}-${idx}`}
+                              type="button"
+                              className="match-game-tile"
+                              onClick={() => setDetailTarget({ record: rec, gameIdx: idx })}
+                              title="点击查看本小局双方起手与录像"
+                            >
+                              <span className="match-game-tile__top">
+                                G{g.game_index} · {g.went_first ? "先攻" : "后攻"}
+                              </span>
+                              <span className={`match-game-tile__res ${r.cls}`}>{r.text}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
+
+      {detailTarget && (
+        <MatchDetailModal
+          matchRecord={detailTarget.record}
+          initialGameIdx={detailTarget.gameIdx}
+          canPlay={canPlay}
+          onClose={() => setDetailTarget(null)}
+        />
+      )}
+
+      {editTarget && (
+        <MatchEditModal
+          matchRecord={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={onRefreshProfile}
+        />
+      )}
     </div>
   );
 }

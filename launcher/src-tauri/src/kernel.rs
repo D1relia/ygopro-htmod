@@ -521,12 +521,23 @@ pub fn launch_game_advanced(
         args.join(" ")
     ));
 
-    let child = Command::new(&exe_path)
-        .current_dir(&official_snapshot)
+    let mut cmd = Command::new(&exe_path);
+    cmd.current_dir(&official_snapshot)
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+
+    if let LaunchMode::JoinServer { host, deck, .. } = mode {
+        if !host.trim().is_empty() {
+            cmd.env("HTMOD_LAUNCH_HOST", host.trim());
+        }
+        if let Some(d) = deck.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            cmd.env("HTMOD_LAUNCH_DECK_NAME", d);
+        }
+    }
+
+    let child = cmd
         .spawn()
         .map_err(|e| format!("启动游戏进程失败: {e}"))?;
 

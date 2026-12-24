@@ -256,10 +256,14 @@ export interface ArenaStats {
 }
 
 export interface ArenaMatchRecord {
+  match_key: string;
   time: string;
   timestamp_ms: number;
+  end_timestamp_ms: number;
   opponent: string;
   result: string;
+  my_score: number | null;
+  opp_score: number | null;
   has_delta: boolean;
   delta: number;
   pt_after: number | null;
@@ -275,6 +279,61 @@ export interface ArenaProfile {
   stats: ArenaStats;
   history: ArenaMatchRecord[];
   trend: PtTrendPoint[];
+}
+
+export interface MatchGameDetail {
+  game_index: number;
+  went_first: boolean;
+  result: "win" | "lose" | "draw" | "unknown" | string;
+  win_reason: number;
+  start_time: number;
+  my_hand: number[];
+  opp_hand: number[];
+  my_main: number[];
+  my_extra: number[];
+  opp_main: number[];
+  opp_extra: number[];
+  replay_file: string | null;
+}
+
+export interface EnrichedMatchRecord {
+  match_key: string;
+  time: string;
+  timestamp_ms: number;
+  end_timestamp_ms: number;
+  opponent: string;
+  result: string;
+  my_score: number | null;
+  opp_score: number | null;
+  has_delta: boolean;
+  delta: number;
+  pt_after: number | null;
+  source: "telemetry" | "replay" | "mycard_only" | string;
+  my_deck_name: string;
+  opp_deck_name: string;
+  note: string | null;
+  games: MatchGameDetail[];
+}
+
+export interface EnrichedArenaProfile {
+  stats: ArenaStats;
+  matches: EnrichedMatchRecord[];
+  trend: PtTrendPoint[];
+}
+
+export interface MatchOverridePatch {
+  my_deck_name?: string | null;
+  opp_deck_name?: string | null;
+  game_results?: string[] | null;
+  note?: string | null;
+  hidden?: boolean;
+}
+
+export interface CardPreviewInfo {
+  id: number;
+  name: string;
+  type_label: string;
+  image_data_url: string | null;
 }
 
 export interface DeckSummary {

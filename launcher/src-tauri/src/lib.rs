@@ -3,6 +3,7 @@ pub mod decks_replays;
 pub mod kernel;
 pub mod locks;
 pub mod logger;
+pub mod match_tracker;
 pub mod migration;
 pub mod mycard_arena;
 pub mod mycard_compat;
@@ -23,6 +24,10 @@ use kernel::{
 };
 use locks::ProcessTracker;
 use logger::{read_tail_lines, AppLogger, LogEntry};
+use match_tracker::{
+    build_enriched_arena_profile, export_match_deck_to_ydk, resolve_card_previews,
+    save_match_override, CardPreviewInfo, EnrichedArenaProfile, MatchOverride,
+};
 use migration::{cleanup_old_data_directories, migrate_data_directories};
 use mycard_arena::{
     clear_session_keyring, fetch_arena_profile, login as arena_login,
@@ -712,6 +717,86 @@ async fn mycard_get_arena_profile_cmd(
 }
 
 #[tauri::command]
+async fn get_enriched_match_history_cmd(
+    state: State<'_, AppState>,
+    username: String,
+    limit: Option<usize>,
+) -> Result<EnrichedArenaProfile, String> {
+    let cfg = snapshot_config(&state)?;
+    let arena = fetch_arena_profile(&username, limit.unwrap_or(25)).await?;
+    let (official, pre) = resolve_active_snapshots(&cfg)
+        .map(|(o, p)| (Some(o), p))
+        .unwrap_or((None, None));
+    let userdata = cfg.userdata_dir();
+    let overlays = cfg.overlays_dir();
+    let enable_sc = cfg.enable_sc_official;
+
+    tokio::task::spawn_blocking(move || {
+        build_enriched_arena_profile(
+            arena,
+            &userdata,
+            official.as_deref(),
+            pre.as_deref(),
+            &overlays,
+            enable_sc,
+        )
+    })
+    .await
+    .map_err(|e| format!("合并战绩线程异常: {e}"))
+}
+
+#[tauri::command]
+fn save_match_override_cmd(
+    state: State<'_, AppState>,
+    match_key: String,
+    patch: MatchOverride,
+) -> Result<(), String> {
+    let cfg = snapshot_config(&state)?;
+    save_match_override(&cfg.userdata_dir(), &match_key, patch)
+}
+
+#[tauri::command]
+async fn get_cards_preview_cmd(
+    state: State<'_, AppState>,
+    card_ids: Vec<u32>,
+    include_images: Option<bool>,
+) -> Result<Vec<CardPreviewInfo>, String> {
+    let cfg = snapshot_config(&state)?;
+    let (official, pre) = resolve_active_snapshots(&cfg)?;
+    let overlays = cfg.overlays_dir();
+    let pics_mode = cfg.pics_mode.clone();
+    let enable_sc = cfg.enable_sc_official;
+    let want_img = include_images.unwrap_or(true);
+
+    tokio::task::spawn_blocking(move || {
+        resolve_card_previews(
+            &card_ids,
+            &official,
+            pre.as_deref(),
+            &overlays,
+            &pics_mode,
+            enable_sc,
+            want_img,
+        )
+    })
+    .await
+    .map_err(|e| format!("读取卡图预览线程异常: {e}"))
+}
+
+#[tauri::command]
+fn export_match_deck_cmd(
+    state: State<'_, AppState>,
+    name: String,
+    main: Vec<u32>,
+    extra: Vec<u32>,
+) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let file = export_match_deck_to_ydk(&cfg.userdata_dir(), &name, &main, &extra)?;
+    state.logger.info(format!("已导出对局卡组至 userdata/deck/{file}"));
+    Ok(file)
+}
+
+#[tauri::command]
 async fn mycard_start_match_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1099,6 +1184,10 @@ pub fn run() {
             mycard_login_cmd,
             mycard_logout_cmd,
             mycard_get_arena_profile_cmd,
+            get_enriched_match_history_cmd,
+            save_match_override_cmd,
+            get_cards_preview_cmd,
+            export_match_deck_cmd,
             mycard_start_match_cmd,
             mycard_cancel_match_cmd,
             list_local_decks_cmd,

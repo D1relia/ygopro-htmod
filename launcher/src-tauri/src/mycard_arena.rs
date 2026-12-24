@@ -51,10 +51,14 @@ pub struct ArenaStats {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ArenaMatchRecord {
+    pub match_key: String,
     pub time: String,
     pub timestamp_ms: i64,
+    pub end_timestamp_ms: i64,
     pub opponent: String,
     pub result: String, // "胜利" | "败北" | "平局" | "未知"
+    pub my_score: Option<i64>,
+    pub opp_score: Option<i64>,
     pub has_delta: bool,
     pub delta: f64,
     pub pt_after: Option<f64>,
@@ -364,6 +368,9 @@ pub fn parse_arena_history(
                 (dt.timestamp_millis(), local.format("%Y-%m-%d %H:%M").to_string())
             })
             .unwrap_or((0, start_str.to_string()));
+        let end_timestamp_ms = DateTime::parse_from_rfc3339(end_str)
+            .map(|dt| dt.timestamp_millis())
+            .unwrap_or(timestamp_ms);
 
         let after_key = format!("pt{side}");
         let before_key = format!("pt{side}_ex");
@@ -374,27 +381,32 @@ pub fn parse_arena_history(
             _ => (false, 0.0),
         };
 
+        let sa = row.get("userscorea").and_then(|v| v.as_i64());
+        let sb = row.get("userscoreb").and_then(|v| v.as_i64());
+        let (my_score, opp_score) = if side == "a" { (sa, sb) } else { (sb, sa) };
+
         let winner = row.get("winner").and_then(|v| v.as_str()).unwrap_or("");
         let result = if winner == username {
             "胜利"
         } else if winner == opponent {
             "败北"
+        } else if sa.is_some() && sa == sb {
+            "平局"
         } else {
-            let sa = row.get("userscorea").and_then(|v| v.as_i64());
-            let sb = row.get("userscoreb").and_then(|v| v.as_i64());
-            if sa.is_some() && sa == sb {
-                "平局"
-            } else {
-                "未知"
-            }
+            "未知"
         }
         .to_string();
 
+        let match_key = format!("mc:{timestamp_ms}:{opponent}");
         records.push(ArenaMatchRecord {
+            match_key,
             time: time_fmt,
             timestamp_ms,
+            end_timestamp_ms,
             opponent,
             result,
+            my_score,
+            opp_score,
             has_delta,
             delta,
             pt_after: after,

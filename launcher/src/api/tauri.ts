@@ -4,12 +4,15 @@ import type {
   ActiveResourcesPointer,
   AppOverview,
   ArenaProfile,
+  CardPreviewInfo,
   CompatSyncReport,
   CustomServerEntry,
   DeckSummary,
   DeckValidationResult,
   DiagnosticsInfo,
+  EnrichedArenaProfile,
   ImportReport,
+  MatchOverridePatch,
   MatchStatusEvent,
   MigrationProgressEvent,
   MirrorLatency,
@@ -77,6 +80,14 @@ export const api = {
   mycardLogout: () => invoke<void>("mycard_logout_cmd"),
   mycardGetArenaProfile: (username: string, limit = 20) =>
     invoke<ArenaProfile>("mycard_get_arena_profile_cmd", { username, limit }),
+  getEnrichedMatchHistory: (username: string, limit = 25) =>
+    invoke<EnrichedArenaProfile>("get_enriched_match_history_cmd", { username, limit }),
+  saveMatchOverride: (matchKey: string, patch: MatchOverridePatch) =>
+    invoke<void>("save_match_override_cmd", { matchKey, patch }),
+  getCardsPreview: (cardIds: number[], includeImages = true) =>
+    invoke<CardPreviewInfo[]>("get_cards_preview_cmd", { cardIds, includeImages }),
+  exportMatchDeck: (name: string, main: number[], extra: number[]) =>
+    invoke<string>("export_match_deck_cmd", { name, main, extra }),
   mycardStartMatch: (arena: "athletic" | "entertain", deckRelPath: string) =>
     invoke<number>("mycard_start_match_cmd", { arena, deckRelPath }),
   mycardCancelMatch: () => invoke<void>("mycard_cancel_match_cmd"),

@@ -89,6 +89,7 @@ public:
 		}
 	}
 	bool OpenReplay(const wchar_t* name);
+	bool LoadFromMemory(const ExtendedReplayHeader& header, const unsigned char* comp, size_t size);
 	bool ReadNextResponse(unsigned char resp[]);
 	bool ReadName(wchar_t* data);
 	void ReadHeader(ExtendedReplayHeader& header);

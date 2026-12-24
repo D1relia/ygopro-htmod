@@ -205,6 +205,62 @@ bool Replay::OpenReplay(const wchar_t* name) {
 	data_position = 0;
 	return true;
 }
+bool Replay::LoadFromMemory(const ExtendedReplayHeader& header, const unsigned char* comp, size_t size) {
+	if (!comp || size == 0)
+		return false;
+	Reset();
+	pheader = header;
+	if (pheader.base.id != REPLAY_ID_YRP1 && pheader.base.id != REPLAY_ID_YRP2)
+		return false;
+	if (pheader.base.version < 0x12d0u)
+		return false;
+	if (pheader.base.version >= 0x1353u && !(pheader.base.flag & REPLAY_UNIFORM))
+		return false;
+	if (pheader.base.flag & REPLAY_COMPRESSED) {
+		if (size > MAX_COMP_SIZE || pheader.base.datasize > MAX_REPLAY_SIZE)
+			return false;
+		comp_size = size;
+		std::memcpy(comp_data, comp, comp_size);
+		replay_size = pheader.base.datasize;
+#ifdef LZMA_FILTER_LZMA1EXT
+		lzma_filter filter;
+		filter.id = LZMA_FILTER_LZMA1;
+		filter.options = nullptr;
+		if (lzma_properties_decode(&filter, nullptr, pheader.base.props, SIZE_LZMA1_PROPS) != LZMA_OK)
+			return false;
+		lzma_options_lzma *lzma_opt = static_cast<lzma_options_lzma *>(filter.options);
+		lzma_set_ext_size(*lzma_opt, replay_size);
+		lzma_opt->ext_flags = LZMA_LZMA1EXT_ALLOW_EOPM;
+		filter.id = LZMA_FILTER_LZMA1EXT;
+		lzma_filter filters[2] = { filter, { LZMA_VLI_UNKNOWN, nullptr } };
+		size_t in_pos = 0, out_pos = 0;
+		lzma_ret lret = lzma_raw_buffer_decode(filters, nullptr, comp_data, &in_pos, comp_size, replay_data, &out_pos, replay_size);
+		lzma_filters_free(filters, nullptr);
+#else
+		size_t out_pos = 0;
+		lzma_ret lret = DecodeLegacyReplayLzmaLegacy(pheader.base.props, comp_data, comp_size, replay_data, replay_size, out_pos);
+#endif
+		if (lret != LZMA_OK || out_pos != replay_size) {
+			replay_size = 0;
+			return false;
+		}
+	} else {
+		if (size > MAX_REPLAY_SIZE)
+			return false;
+		replay_size = size;
+		std::memcpy(replay_data, comp, replay_size);
+		comp_size = 0;
+	}
+	is_replaying = true;
+	can_read = true;
+	if (!ReadInfo()) {
+		Reset();
+		return false;
+	}
+	info_offset = data_position;
+	data_position = 0;
+	return true;
+}
 bool Replay::DeleteReplay(const wchar_t* name) {
 	if (std::wcschr(name, L'/') || std::wcschr(name, L'\\'))
 		return false;
