@@ -217,9 +217,8 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					auto selected = mainGame->lstReplayList->getSelected();
 					if(selected == -1)
 						break;
-					wchar_t replay_path[256]{};
-					myswprintf(replay_path, L"./replay/%ls", mainGame->lstReplayList->getListItem(selected));
-					if (!ReplayMode::cur_replay.OpenReplay(replay_path))
+					std::wstring replay_path = FileSystem::UserDataPathW((std::wstring(L"replay/") + mainGame->lstReplayList->getListItem(selected)).c_str());
+					if (!ReplayMode::cur_replay.OpenReplay(replay_path.c_str()))
 						break;
 					start_turn = std::wcstol(mainGame->ebRepStartTurn->getText(), nullptr, 10);
 				}
@@ -280,11 +279,9 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				Replay replay;
 				wchar_t replay_filename[256]{};
 				wchar_t namebuf[4][20]{};
-				wchar_t filename[256]{};
-				wchar_t replay_path[256]{};
 				BufferIO::CopyWideString(mainGame->lstReplayList->getListItem(selected), replay_filename);
-				myswprintf(replay_path, L"./replay/%ls", replay_filename);
-				if (!replay.OpenReplay(replay_path))
+				std::wstring replay_path = FileSystem::UserDataPathW((std::wstring(L"replay/") + replay_filename).c_str());
+				if (!replay.OpenReplay(replay_path.c_str()))
 					break;
 				if (replay.pheader.base.flag & REPLAY_SINGLE_MODE)
 					break;
@@ -293,8 +290,10 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					FileSystem::SafeFileName(namebuf[i]);
 				}
 				for (size_t i = 0; i < replay.decks.size(); ++i) {
-					myswprintf(filename, L"./deck/%ls-%d %ls.ydk", replay_filename, i + 1, namebuf[i]);
-					replay.SaveDeck(i, filename);
+					wchar_t relbuf[512];
+					myswprintf(relbuf, L"deck/%ls-%d %ls.ydk", replay_filename, i + 1, namebuf[i]);
+					std::wstring filename = FileSystem::UserDataPathW(relbuf);
+					replay.SaveDeck(i, filename.c_str());
 				}
 				mainGame->stACMessage->setText(dataManager.GetSysString(1335));
 				mainGame->PopupElement(mainGame->wACMessage, 20);
@@ -321,8 +320,8 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				std::vector<std::wstring> processArgs;
 				wchar_t arg1[512];
 				if(mainGame->botInfo[sel].select_deckfile) {
-					wchar_t botdeck[256];
-					DeckManager::GetDeckFile(botdeck, mainGame->cbBotDeckCategory->getSelected(), mainGame->cbBotDeckCategory->getText(), mainGame->cbBotDeck->getText());
+					wchar_t botdeck[1024];
+					DeckManager::GetDeckFile(botdeck, mainGame->cbBotDeckCategory->getSelected(), mainGame->cbBotDeckCategory->getText(), mainGame->cbBotDeck->getText(), 1024);
 					myswprintf(arg1, L"%ls DeckFile='%ls'", mainGame->botInfo[sel].command, botdeck);
 				}
 				else
@@ -484,9 +483,8 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				auto filename = mainGame->lstReplayList->getListItem(sel);
 				if (!filename)
 					break;
-				wchar_t replay_path[256]{};
-				myswprintf(replay_path, L"./replay/%ls", filename);
-				if (!temp_replay.OpenReplay(replay_path)) {
+				std::wstring replay_path = FileSystem::UserDataPathW((std::wstring(L"replay/") + filename).c_str());
+				if (!temp_replay.OpenReplay(replay_path.c_str())) {
 					mainGame->stReplayInfo->setText(L"Error");
 					break;
 				}

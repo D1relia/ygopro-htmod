@@ -54,6 +54,11 @@ namespace ygo {
 
 Game* mainGame;
 
+static irr::gui::CGUITTFont* CreateResolvedTTFont(irr::gui::IGUIEnvironment* env, const char* path, irr::u32 size) {
+	std::string resolved = FileSystem::ResolveAssetPath(path);
+	return irr::gui::CGUITTFont::createTTFont(env, resolved.c_str(), size);
+}
+
 void DuelInfo::Clear() {
 	isStarted = false;
 	isInDuel = false;
@@ -129,7 +134,10 @@ bool Game::Initialize() {
 	params.WindowSize = irr::core::dimension2d<irr::u32>(gameConf.window_width, gameConf.window_height);
 	device = irr::createDeviceEx(params);
 #ifdef __APPLE__
-	FixMacOSBundleWorkingDirectory();
+	if(!custom_workdir.empty())
+		FileSystem::SetCurrentDir(custom_workdir.c_str());
+	else
+		FixMacOSBundleWorkingDirectory();
 #endif
 	if(!device) {
 		ErrorLog("Failed to create Irrlicht Engine device!");
@@ -189,7 +197,7 @@ bool Game::Initialize() {
 	dataManager.LoadServerList("servers.conf");
 	dataManager.LoadDB("specials/special.cdb");
 	env = device->getGUIEnvironment();
-	numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 16);
+	numFont = CreateResolvedTTFont(env, gameConf.numfont, 16);
 	if(!numFont) {
 		const char* numFontPaths[] = {
 			"./fonts/numFont.ttf",
@@ -205,7 +213,7 @@ bool Game::Initialize() {
 		};
 		for(auto path : numFontPaths) {
 			BufferIO::CopyString(path, gameConf.numfont);
-			numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 16);
+			numFont = CreateResolvedTTFont(env, gameConf.numfont, 16);
 			if(numFont)
 				break;
 		}
@@ -214,18 +222,18 @@ bool Game::Initialize() {
 	regularFontPath[0] = 0;
 	mediumFontPath[0] = 0;
 	if(gameConf.modern_ui) {
-		textFont = irr::gui::CGUITTFont::createTTFont(env, "./fonts/MiSans-Medium.ttf", gameConf.textfontsize);
+		textFont = CreateResolvedTTFont(env, "./fonts/MiSans-Medium.ttf", gameConf.textfontsize);
 		if(textFont) {
 			BufferIO::CopyString("./fonts/MiSans-Medium.ttf", mediumFontPath);
 			BufferIO::CopyString("./fonts/MiSans-Medium.ttf", gameConf.textfont);
 			BufferIO::CopyString("./fonts/MiSans-Medium.ttf", gameConf.numfont);
 			if(numFont)
 				numFont->drop();
-			numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 16);
+			numFont = CreateResolvedTTFont(env, gameConf.numfont, 16);
 		}
 	}
 	if(!textFont)
-		textFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, gameConf.textfontsize);
+		textFont = CreateResolvedTTFont(env, gameConf.textfont, gameConf.textfontsize);
 	if(!textFont) {
 		const char* textFontPaths[] = {
 			"./fonts/textFont.ttf",
@@ -246,7 +254,7 @@ bool Game::Initialize() {
 		};
 		for(auto path : textFontPaths) {
 			BufferIO::CopyString(path, gameConf.textfont);
-			textFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, gameConf.textfontsize);
+			textFont = CreateResolvedTTFont(env, gameConf.textfont, gameConf.textfontsize);
 			if(textFont)
 				break;
 		}
@@ -264,11 +272,11 @@ bool Game::Initialize() {
 		}
 		if(!numFont) {
 			BufferIO::EncodeUTF8(fpath, gameConf.numfont);
-			numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 16);
+			numFont = CreateResolvedTTFont(env, gameConf.numfont, 16);
 		}
 		if(!textFont) {
 			BufferIO::EncodeUTF8(fpath, gameConf.textfont);
-			textFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.textfont, gameConf.textfontsize);
+			textFont = CreateResolvedTTFont(env, gameConf.textfont, gameConf.textfontsize);
 		}
 	}
 	if(!numFont || !textFont) {
@@ -277,21 +285,21 @@ bool Game::Initialize() {
 	}
 	if(mediumFontPath[0] == 0)
 		BufferIO::CopyString(gameConf.textfont, mediumFontPath);
-	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, 12);
-	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, gameConf.modern_ui ? 26 : 48);
+	adFont = CreateResolvedTTFont(env, gameConf.numfont, 12);
+	lpcFont = CreateResolvedTTFont(env, gameConf.numfont, gameConf.modern_ui ? 26 : 48);
 	float initScale = gameConf.window_height / 640.0f;
 	irr::u32 initTitleSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.92f + 0.5f));
 	irr::u32 initGuiSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * initScale * 0.82f + 0.5f));
 	if(gameConf.modern_ui) {
-		guiFont = irr::gui::CGUITTFont::createTTFont(env, "./fonts/MiSans-Regular.ttf", initGuiSize);
+		guiFont = CreateResolvedTTFont(env, "./fonts/MiSans-Regular.ttf", initGuiSize);
 		if(guiFont)
 			BufferIO::CopyString("./fonts/MiSans-Regular.ttf", regularFontPath);
 	}
 	if(!guiFont) {
 		BufferIO::CopyString(mediumFontPath, regularFontPath);
-		guiFont = irr::gui::CGUITTFont::createTTFont(env, regularFontPath, initGuiSize);
+		guiFont = CreateResolvedTTFont(env, regularFontPath, initGuiSize);
 	}
-	titleFont = irr::gui::CGUITTFont::createTTFont(env, mediumFontPath, initTitleSize);
+	titleFont = CreateResolvedTTFont(env, mediumFontPath, initTitleSize);
 	smgr = device->getSceneManager();
 	device->setWindowCaption(L"YGOPro-HTmod");
 	device->setResizable(false);
@@ -2020,7 +2028,7 @@ void Game::RefreshCategoryDeck(irr::gui::IGUIComboBox* cbCategory, irr::gui::IGU
 	cbCategory->addItem(dataManager.GetSysString(1451));
 	cbCategory->addItem(dataManager.GetSysString(1452));
 	cbCategory->addItem(dataManager.GetSysString(1453));
-	FileSystem::TraversalDir(L"./deck", [cbCategory](const wchar_t* name, bool isdir) {
+	FileSystem::TraversalDir(FileSystem::UserDataPathW(L"deck").c_str(), [cbCategory](const wchar_t* name, bool isdir) {
 		if(isdir) {
 			cbCategory->addItem(name);
 		}
@@ -2050,8 +2058,8 @@ void Game::RefreshDeck(irr::gui::IGUIComboBox* cbCategory, irr::gui::IGUIComboBo
 		cbDeck->clear();
 		return;
 	}
-	wchar_t catepath[256];
-	DeckManager::GetCategoryPath(catepath, cbCategory->getSelected(), cbCategory->getText());
+	wchar_t catepath[1024];
+	DeckManager::GetCategoryPath(catepath, cbCategory->getSelected(), cbCategory->getText(), 1024);
 	cbDeck->clear();
 	RefreshDeck(catepath, [cbDeck](const wchar_t* item) { cbDeck->addItem(item); });
 }
@@ -2080,7 +2088,7 @@ void Game::RefreshDeck(const wchar_t* deckpath, const std::function<void(const w
 }
 void Game::RefreshReplay() {
 	lstReplayList->clear();
-	FileSystem::TraversalDir(L"./replay", [this](const wchar_t* name, bool isdir) {
+	FileSystem::TraversalDir(FileSystem::UserDataPathW(L"replay").c_str(), [this](const wchar_t* name, bool isdir) {
 		if (!isdir && IsExtension(name, L".yrp"))
 			lstReplayList->addItem(name);
 	});
@@ -2409,11 +2417,13 @@ bool Game::LoadConfigFromFile(const char* file) {
 	return true;
 }
 void Game::LoadConfig() {
-	LoadConfigFromFile("system.conf"); //default config
+	if(!LoadConfigFromFile(FileSystem::UserDataPath("system.conf").c_str()) && !custom_userdata_dir.empty()) {
+		LoadConfigFromFile("system.conf"); // fallback default config from workdir
+	}
 #ifdef YGOPRO_COMPAT_MYCARD
 	if(!gameConf.locale || wcslen(gameConf.locale) <= 0)
 #else // YGOPRO_COMPAT_MYCARD
-	if(!LoadConfigFromFile("system_user.conf"))
+	if(!LoadConfigFromFile(FileSystem::UserDataPath("system_user.conf").c_str()))
 #endif
 	{
 		unsigned int lcid = 0;
@@ -2470,7 +2480,7 @@ void Game::LoadConfig() {
 		*/
 #endif
 	}
-	LoadConfigFromFile("load-once.conf");
+	LoadConfigFromFile(FileSystem::UserDataPath("load-once.conf").c_str());
 	if(!gameConf.htmod_aa_init) {
 		if(gameConf.antialias < 4)
 			gameConf.antialias = 4;
@@ -2515,12 +2525,16 @@ void Game::LoadConfig() {
 	gameConf.window_maximized = false;
 }
 void Game::SaveConfig() {
-	FileSystem::RemoveFile("load-once.conf");
+	FileSystem::RemoveFile(FileSystem::UserDataPath("load-once.conf").c_str());
+	if(!custom_userdata_dir.empty())
+		FileSystem::MakeDirRecursive(custom_userdata_dir.c_str());
 #ifdef YGOPRO_COMPAT_MYCARD
-	FILE* fp = myfopen("system.conf", "w");
+	FILE* fp = myfopen(FileSystem::UserDataPath("system.conf").c_str(), "w");
 #else
-	FILE* fp = myfopen("system_user.conf", "w");
+	FILE* fp = myfopen(FileSystem::UserDataPath("system_user.conf").c_str(), "w");
 #endif //YGOPRO_COMPAT_MYCARD
+	if(!fp)
+		return;
 	std::fprintf(fp, "#config file\n#nickname & gamename should be less than 20 characters\n");
 	char linebuf[CONFIG_LINE_SIZE];
 	std::fprintf(fp, "use_d3d = %d\n", gameConf.use_d3d ? 1 : 0);
@@ -3071,7 +3085,7 @@ void Game::ErrorLog(const char* msg) {
 #else
 	std::fprintf(stderr, "%s\n", msg);
 #endif
-	FILE* fp = myfopen("error.log", "a");
+	FILE* fp = myfopen(FileSystem::UserDataPath("error.log").c_str(), "a");
 	if(!fp)
 		return;
 	time_t nowtime = std::time(nullptr);
@@ -3082,12 +3096,14 @@ void Game::ErrorLog(const char* msg) {
 }
 void Game::initUtils() {
 	//user files
-	FileSystem::MakeDir("replay");
-	FileSystem::MakeDir("screenshots");
+	FileSystem::MakeDirRecursive(FileSystem::UserDataPath("replay").c_str());
+	FileSystem::MakeDirRecursive(FileSystem::UserDataPath("screenshots").c_str());
+	//files in ygopro-starter-pack
+	FileSystem::MakeDirRecursive(FileSystem::UserDataPath("deck").c_str());
+	if(!custom_workdir.empty())
+		return;
 	//cards from extra pack
 	FileSystem::MakeDir("expansions");
-	//files in ygopro-starter-pack
-	FileSystem::MakeDir("deck");
 	FileSystem::MakeDir("single");
 	//original files
 	FileSystem::MakeDir("script");
@@ -3404,10 +3420,10 @@ void Game::OnResize() {
 	irr::gui::CGUITTFont* old_adFont = adFont;
 	irr::gui::CGUITTFont* old_lpcFont = lpcFont;
 	irr::gui::CGUITTFont* old_textFont = textFont;
-	numFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.5 ? 16 * yScale : 8));
-	adFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (yScale > 0.75 ? 12 * yScale : 9));
-	lpcFont = irr::gui::CGUITTFont::createTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 26 : 48) * yScale);
-	textFont = irr::gui::CGUITTFont::createTTFont(env, medPath, (yScale > 0.642 ? static_cast<irr::u32>(gameConf.textfontsize * yScale * 0.92f + 0.5f) : 9));
+	numFont = CreateResolvedTTFont(env, gameConf.numfont, (yScale > 0.5 ? 16 * yScale : 8));
+	adFont = CreateResolvedTTFont(env, gameConf.numfont, (yScale > 0.75 ? 12 * yScale : 9));
+	lpcFont = CreateResolvedTTFont(env, gameConf.numfont, (gameConf.modern_ui ? 26 : 48) * yScale);
+	textFont = CreateResolvedTTFont(env, medPath, (yScale > 0.642 ? static_cast<irr::u32>(gameConf.textfontsize * yScale * 0.92f + 0.5f) : 9));
 	old_numFont->drop();
 	old_adFont->drop();
 	old_lpcFont->drop();
@@ -3417,8 +3433,8 @@ void Game::OnResize() {
 	irr::u32 scaledGuiSize = std::max<irr::u32>(12, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.82f + 0.5f));
 	irr::gui::CGUITTFont* old_titleFont = titleFont;
 	irr::gui::CGUITTFont* old_guiFont = guiFont;
-	irr::gui::CGUITTFont* new_titleFont = irr::gui::CGUITTFont::createTTFont(env, medPath, scaledTitleSize);
-	irr::gui::CGUITTFont* new_guiFont = irr::gui::CGUITTFont::createTTFont(env, regPath, scaledGuiSize);
+	irr::gui::CGUITTFont* new_titleFont = CreateResolvedTTFont(env, medPath, scaledTitleSize);
+	irr::gui::CGUITTFont* new_guiFont = CreateResolvedTTFont(env, regPath, scaledGuiSize);
 	if(new_titleFont)
 		titleFont = new_titleFont;
 	if(new_guiFont)
@@ -3703,7 +3719,7 @@ void Game::OnResize() {
 
 	irr::u32 miniFontSize = std::max<irr::u32>(10, static_cast<irr::u32>(gameConf.textfontsize * uiScale * 0.73f + 0.5f));
 	irr::gui::CGUITTFont* oldZoneMini = zoneMiniFont;
-	if(auto* f = irr::gui::CGUITTFont::createTTFont(env, regPath, miniFontSize))
+	if(auto* f = CreateResolvedTTFont(env, regPath, miniFontSize))
 		zoneMiniFont = f;
 	if(btnSetcodeDrawer)
 		btnSetcodeDrawer->setOverrideFont(nullptr);
@@ -4043,12 +4059,14 @@ void Game::FlashWindow() {
 #endif
 }
 void Game::takeScreenshot() {
-	if(!FileSystem::IsDirExists(L"./screenshots") && !FileSystem::MakeDir(L"./screenshots"))
+	std::wstring screenshotDir = FileSystem::UserDataPathW(L"screenshots");
+	if(!FileSystem::IsDirExists(screenshotDir.c_str()) && !FileSystem::MakeDirRecursive(screenshotDir.c_str()))
 		return;
 	irr::video::IImage* const image = driver->createScreenShot();
 	if(image) {
-		irr::c8 filename[64];
-		std::snprintf(filename, 64, "screenshots/ygopro_%u.png", device->getTimer()->getRealTime());
+		irr::c8 filename[1024];
+		std::string dirUtf8 = FileSystem::UserDataPath("screenshots");
+		std::snprintf(filename, sizeof(filename), "%s/ygopro_%u.png", dirUtf8.c_str(), device->getTimer()->getRealTime());
 		if (!driver->writeImageToFile(image, filename))
 			device->getLogger()->log(L"Failed to take screenshot.", irr::ELL_WARNING);
 		image->drop();

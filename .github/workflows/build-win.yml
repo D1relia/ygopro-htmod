@@ -365,6 +365,29 @@ jobs:
         shell: pwsh
         run: |
           MSBuild.exe build\YGOPro.sln /m /p:Configuration=Release /p:Platform=x64
+
+      - name: Smoke test --version-json
+        shell: pwsh
+        run: |
+          $raw = (& .\bin\release\x64\YGOPro.exe --version-json | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) {
+            throw "YGOPro.exe --version-json exited with code $LASTEXITCODE"
+          }
+          Write-Host "version-json output: $raw"
+          if ([string]::IsNullOrWhiteSpace($raw)) {
+            throw "YGOPro.exe --version-json produced empty output"
+          }
+          $meta = $raw | ConvertFrom-Json
+          if ($meta.app -ne "YGOPro-HTmod") { throw "Unexpected app: $($meta.app)" }
+          if ($meta.platform -ne "windows") { throw "Unexpected platform: $($meta.platform)" }
+          if ($meta.arch -ne "x86_64") { throw "Unexpected arch: $($meta.arch)" }
+          if ($meta.simd -ne "sse2") { throw "Unexpected simd: $($meta.simd)" }
+          foreach ($cap in @("workdir", "userdata", "assets", "expansions", "version_json")) {
+            if ($meta.capabilities -notcontains $cap) {
+              throw "Missing capability: $cap"
+            }
+          }
+          Write-Host "Windows --version-json smoke test passed!"
       
       - name: Build Python Updaters (PyInstaller)
         shell: pwsh

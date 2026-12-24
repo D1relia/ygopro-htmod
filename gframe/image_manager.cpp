@@ -26,44 +26,44 @@ bool ImageManager::Initial() {
 	tAct = GetRandomImage(TEXTURE_ACTIVATE);
 	tAttack = GetRandomImage(TEXTURE_ATTACK);
 	if(!tAct)
-		tAct = driver->getTexture("textures/act.png");
+		tAct = driver->getTexture(FileSystem::ResolveAssetPath("textures/act.png").c_str());
 	if(!tAttack)
-		tAttack = driver->getTexture("textures/attack.png");
-	tAtkSlash = driver->getTexture("textures/atk_slash.png");
-	tAtkFlash = driver->getTexture("textures/atk_flash.png");
-	tChain = driver->getTexture("textures/chain.png");
-	tNegated = driver->getTexture("textures/negated.png");
-	tNumber = driver->getTexture("textures/number.png");
-	tLPBar = driver->getTexture("textures/lp.png");
-	tLPFrame = driver->getTexture("textures/lpf.png");
-	tMask = driver->getTexture("textures/mask.png");
-	tEquip = driver->getTexture("textures/equip.png");
-	tTarget = driver->getTexture("textures/target.png");
-	tChainTarget = driver->getTexture("textures/chaintarget.png");
-	tLim = driver->getTexture("textures/lim.png");
-	tLimCredit = driver->getTexture("textures/lim_credit.png");
-	tOT = driver->getTexture("textures/ot.png");
-	tHand[0] = driver->getTexture("textures/f1.jpg");
-	tHand[1] = driver->getTexture("textures/f2.jpg");
-	tHand[2] = driver->getTexture("textures/f3.jpg");
+		tAttack = driver->getTexture(FileSystem::ResolveAssetPath("textures/attack.png").c_str());
+	tAtkSlash = driver->getTexture(FileSystem::ResolveAssetPath("textures/atk_slash.png").c_str());
+	tAtkFlash = driver->getTexture(FileSystem::ResolveAssetPath("textures/atk_flash.png").c_str());
+	tChain = driver->getTexture(FileSystem::ResolveAssetPath("textures/chain.png").c_str());
+	tNegated = driver->getTexture(FileSystem::ResolveAssetPath("textures/negated.png").c_str());
+	tNumber = driver->getTexture(FileSystem::ResolveAssetPath("textures/number.png").c_str());
+	tLPBar = driver->getTexture(FileSystem::ResolveAssetPath("textures/lp.png").c_str());
+	tLPFrame = driver->getTexture(FileSystem::ResolveAssetPath("textures/lpf.png").c_str());
+	tMask = driver->getTexture(FileSystem::ResolveAssetPath("textures/mask.png").c_str());
+	tEquip = driver->getTexture(FileSystem::ResolveAssetPath("textures/equip.png").c_str());
+	tTarget = driver->getTexture(FileSystem::ResolveAssetPath("textures/target.png").c_str());
+	tChainTarget = driver->getTexture(FileSystem::ResolveAssetPath("textures/chaintarget.png").c_str());
+	tLim = driver->getTexture(FileSystem::ResolveAssetPath("textures/lim.png").c_str());
+	tLimCredit = driver->getTexture(FileSystem::ResolveAssetPath("textures/lim_credit.png").c_str());
+	tOT = driver->getTexture(FileSystem::ResolveAssetPath("textures/ot.png").c_str());
+	tHand[0] = driver->getTexture(FileSystem::ResolveAssetPath("textures/f1.jpg").c_str());
+	tHand[1] = driver->getTexture(FileSystem::ResolveAssetPath("textures/f2.jpg").c_str());
+	tHand[2] = driver->getTexture(FileSystem::ResolveAssetPath("textures/f3.jpg").c_str());
 	tBackGround = nullptr;
 	tBackGround_menu = nullptr;
 	tBackGround_deck = nullptr;
-	tCardType = driver->getTexture("textures/cardtype.png");
-	tField[0] = driver->getTexture("textures/field2.png");
-	tFieldTransparent[0] = driver->getTexture("textures/field-transparent2.png");
-	tField[1] = driver->getTexture("textures/field3.png");
-	tFieldTransparent[1] = driver->getTexture("textures/field-transparent3.png");
+	tCardType = driver->getTexture(FileSystem::ResolveAssetPath("textures/cardtype.png").c_str());
+	tField[0] = driver->getTexture(FileSystem::ResolveAssetPath("textures/field2.png").c_str());
+	tFieldTransparent[0] = driver->getTexture(FileSystem::ResolveAssetPath("textures/field-transparent2.png").c_str());
+	tField[1] = driver->getTexture(FileSystem::ResolveAssetPath("textures/field3.png").c_str());
+	tFieldTransparent[1] = driver->getTexture(FileSystem::ResolveAssetPath("textures/field-transparent3.png").c_str());
 	char buff[100];
 	for (int i = 0; i < 14; i++) {
 		std::snprintf(buff, 100, "textures/pscale/rscale_%d.png", i);
-		tRScale[i] = driver->getTexture(buff);
+		tRScale[i] = driver->getTexture(FileSystem::ResolveAssetPath(buff).c_str());
 	}
 	for (int i = 0; i < 14; i++) {
 		std::snprintf(buff, 100, "textures/pscale/lscale_%d.png", i);
-		tLScale[i] = driver->getTexture(buff);
+		tLScale[i] = driver->getTexture(FileSystem::ResolveAssetPath(buff).c_str());
 	}
-	tClock = driver->getTexture("textures/clock.png");
+	tClock = driver->getTexture(FileSystem::ResolveAssetPath("textures/clock.png").c_str());
 	// ResizeTexture will be called by Game::OnResize() during initialization,
 	// it will initialize the other textures with the correct size.
 	return true;
@@ -175,13 +175,16 @@ void ImageManager::ResizeTexture() {
 	float btnScale = 0.5f * (mainGame->gameConf.resize_select_window ? mainGame->yScale : 1.2f);
 	irr::s32 btnImgWidth = CARD_IMG_WIDTH * btnScale;
 	irr::s32 btnImgHeight = CARD_IMG_HEIGHT * btnScale;
-	const char* coverFiles[2] = { "textures/cover.jpg", "textures/cover.jpg" };
+	std::string resolvedCoverJpg = FileSystem::ResolveAssetPath("textures/cover.jpg");
+	std::string resolvedCoverPng = FileSystem::ResolveAssetPath("textures/cover.png");
+	std::string resolvedUnknownJpg = FileSystem::ResolveAssetPath("textures/unknown.jpg");
+	const char* coverFiles[2] = { resolvedCoverJpg.c_str(), resolvedCoverJpg.c_str() };
 	driver->removeTexture(tCover[0]);
 	if(tCover[1] != tCover[0])
 		driver->removeTexture(tCover[1]);
-	tCover[0] = GetTextureFromFile("textures/cover.jpg", imgWidth, imgHeight);
+	tCover[0] = GetTextureFromFile(resolvedCoverJpg.c_str(), imgWidth, imgHeight);
 	if(!tCover[0])
-		tCover[0] = GetTextureFromFile("textures/cover.png", imgWidth, imgHeight);
+		tCover[0] = GetTextureFromFile(resolvedCoverPng.c_str(), imgWidth, imgHeight);
 	tCover[1] = tCover[0];
 	driver->removeTexture(tUnknown);
 	driver->removeTexture(tUnknownFit);
@@ -196,9 +199,9 @@ void ImageManager::ResizeTexture() {
 		tLoading = driver->addTexture("textures/loading", blankImg);
 		blankImg->drop();
 	}
-	tUnknown = GetTextureFromFile("textures/unknown.jpg", CARD_IMG_WIDTH, CARD_IMG_HEIGHT);
-	tUnknownFit = GetTextureFromFile("textures/unknown.jpg", imgWidthFit, imgHeightFit);
-	tUnknownThumb = GetTextureFromFile("textures/unknown.jpg", imgWidthThumb, imgHeightThumb);
+	tUnknown = GetTextureFromFile(resolvedUnknownJpg.c_str(), CARD_IMG_WIDTH, CARD_IMG_HEIGHT);
+	tUnknownFit = GetTextureFromFile(resolvedUnknownJpg.c_str(), imgWidthFit, imgHeightFit);
+	tUnknownThumb = GetTextureFromFile(resolvedUnknownJpg.c_str(), imgWidthThumb, imgHeightThumb);
 	driver->removeTexture(tBackGround);
 	if(tBackGround_menu != tBackGround)
 		driver->removeTexture(tBackGround_menu);
@@ -291,7 +294,7 @@ irr::video::ITexture* ImageManager::GetTextureFromFile(const char* file, irr::s3
 	if(img == nullptr) {
 		return nullptr;
 	}
-	char name[256];
+	char name[1024];
 	mysnprintf(name, "%s/%d_%d", file, width, height);
 	bool enableMipMap = file && (strstr(file, "cover") != nullptr || strstr(file, "field") != nullptr || strstr(file, "unknown") != nullptr);
 	if(!enableMipMap) {

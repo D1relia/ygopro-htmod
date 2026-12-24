@@ -943,6 +943,20 @@ jobs:
           codesign -vv --strict "$PKG_DIR/files/tools/x86_64/SC_Updater"
           codesign -vv --strict "$PKG_DIR/files/tools/x86_64/Pics_Updater"
 
+          echo "=== 2b. Core Binary --version-json Smoke Test ==="
+          VER_JSON="$("$PKG_DIR/files/ygopro" --version-json)"
+          echo "version-json output: $VER_JSON"
+          python3 -c '
+          import json, sys
+          meta = json.loads(sys.argv[1])
+          assert meta["app"] == "YGOPro-HTmod", meta
+          assert meta["platform"] == "macos", meta
+          required = {"workdir", "userdata", "assets", "expansions", "version_json"}
+          missing = required - set(meta.get("capabilities", []))
+          assert not missing, f"Missing capabilities: {missing}"
+          print("macOS --version-json smoke test passed!")
+          ' "$VER_JSON"
+
           echo "=== 3. Script Syntax & Line-Ending Check ==="
           for script in "$PKG_DIR/点我安装HTmod.command" "$PKG_DIR/点我卸载还原.command"; do
             bash -n "$script"

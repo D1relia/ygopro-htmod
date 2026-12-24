@@ -49,8 +49,9 @@ static inline bool havePopupWindow() {
 	return mainGame->wQuery->isVisible() || mainGame->wCategories->isVisible() || mainGame->wLinkMarks->isVisible() || mainGame->wDeckManage->isVisible() || mainGame->wDMQuery->isVisible();
 }
 
-static inline void get_deck_file(wchar_t* ret) {
-	DeckManager::GetDeckFile(ret, mainGame->cbDBCategory->getSelected(), mainGame->cbDBCategory->getText(), mainGame->cbDBDecks->getText());
+template<size_t N>
+static inline void get_deck_file(wchar_t (&ret)[N]) {
+	DeckManager::GetDeckFile(ret, mainGame->cbDBCategory->getSelected(), mainGame->cbDBCategory->getText(), mainGame->cbDBDecks->getText(), N);
 }
 
 static inline void load_current_deck(irr::gui::IGUIComboBox* cbCategory, irr::gui::IGUIComboBox* cbDeck) {
@@ -199,7 +200,7 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				int sel = mainGame->cbDBDecks->getSelected();
 				if(sel == -1)
 					break;
-				wchar_t filepath[256];
+				wchar_t filepath[1024];
 				get_deck_file(filepath);
 				if(DeckManager::SaveDeck(deckManager.current_deck, filepath)) {
 					mainGame->stACMessage->setText(dataManager.GetSysString(1335));
@@ -227,9 +228,9 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				}
 				prev_deck = mainGame->cbDBDecks->getSelected();
 				int catesel = mainGame->cbDBCategory->getSelected();
-				wchar_t catepath[256];
-				DeckManager::GetCategoryPath(catepath, catesel, mainGame->cbDBCategory->getText());
-				wchar_t filepath[256];
+				wchar_t catepath[1024];
+				DeckManager::GetCategoryPath(catepath, catesel, mainGame->cbDBCategory->getText(), 1024);
+				wchar_t filepath[1024];
 				myswprintf(filepath, L"%ls/%ls.ydk", catepath, dname);
 				if(DeckManager::SaveDeck(deckManager.current_deck, filepath)) {
 					mainGame->stACMessage->setText(dataManager.GetSysString(1335));
@@ -553,9 +554,9 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				case BUTTON_NEW_DECK:
 				case BUTTON_IMPORT_DECK_CODE: {
 					const wchar_t* deckname = mainGame->ebDMName->getText();
-					wchar_t catepath[256];
-					DeckManager::GetCategoryPath(catepath, mainGame->cbDBCategory->getSelected(), mainGame->cbDBCategory->getText());
-					wchar_t filepath[256];
+					wchar_t catepath[1024];
+					DeckManager::GetCategoryPath(catepath, mainGame->cbDBCategory->getSelected(), mainGame->cbDBCategory->getText(), 1024);
+					wchar_t filepath[1024];
 					myswprintf(filepath, L"%ls/%ls.ydk", catepath, deckname);
 					bool res = false;
 					if(!FileSystem::IsFileExists(filepath)) {
@@ -592,24 +593,24 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				case BUTTON_RENAME_DECK: {
 					int catesel = mainGame->lstCategories->getSelected();
 					const wchar_t* catename = mainGame->lstCategories->getListItem(catesel);
-					wchar_t oldfilepath[256];
+					wchar_t oldfilepath[1024];
 					get_deck_file(oldfilepath);
 					const wchar_t* newdeckname = mainGame->ebDMName->getText();
-					wchar_t newfilepath[256];
+					std::wstring newfilepath;
 					if(catesel == 2) {
-						myswprintf(newfilepath, L"./deck/%ls.ydk", newdeckname);
+						newfilepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + newdeckname + L".ydk").c_str());
 					} else {
-						myswprintf(newfilepath, L"./deck/%ls/%ls.ydk", catename, newdeckname);
+						newfilepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + catename + L"/" + newdeckname + L".ydk").c_str());
 					}
 					bool res = false;
-					if(!FileSystem::IsFileExists(newfilepath)) {
-						res = FileSystem::Rename(oldfilepath, newfilepath);
+					if(!FileSystem::IsFileExists(newfilepath.c_str())) {
+						res = FileSystem::Rename(oldfilepath, newfilepath.c_str());
 					}
 					RefreshDeckList();
 					ChangeCategory(catesel);
 					for(int i = 0; i < (int)mainGame->lstDecks->getItemCount(); i++) {
 						if(!mywcsncasecmp(mainGame->lstDecks->getListItem(i), newdeckname, 256)) {
-							deckManager.LoadCurrentDeck(newfilepath);
+							deckManager.LoadCurrentDeck(newfilepath.c_str());
 							prev_deck = i;
 							mainGame->cbDBDecks->setSelected(prev_deck);
 							mainGame->lstDecks->setSelected(prev_deck);
@@ -624,7 +625,7 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				}
 				case BUTTON_DELETE_DECK_DM: {
 					int decksel = mainGame->lstDecks->getSelected();
-					wchar_t filepath[256];
+					wchar_t filepath[1024];
 					get_deck_file(filepath);
 					if(DeckManager::DeleteDeck(filepath)) {
 						mainGame->lstDecks->removeItem(decksel);
@@ -654,17 +655,17 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 					const wchar_t* olddeckname = mainGame->lstDecks->getListItem(decksel);
 					wchar_t deckname[256];
 					BufferIO::CopyWideString(olddeckname, deckname);
-					wchar_t oldfilepath[256];
+					wchar_t oldfilepath[1024];
 					get_deck_file(oldfilepath);
-					wchar_t newfilepath[256];
+					std::wstring newfilepath;
 					if(oldcatesel != 2 && newcatesel == 0) {
-						myswprintf(newfilepath, L"./deck/%ls.ydk", deckname);
+						newfilepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + deckname + L".ydk").c_str());
 					} else {
-						myswprintf(newfilepath, L"./deck/%ls/%ls.ydk", newcatename, deckname);
+						newfilepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + newcatename + L"/" + deckname + L".ydk").c_str());
 					}
 					bool res = false;
-					if(!FileSystem::IsFileExists(newfilepath)) {
-						res = FileSystem::Rename(oldfilepath, newfilepath);
+					if(!FileSystem::IsFileExists(newfilepath.c_str())) {
+						res = FileSystem::Rename(oldfilepath, newfilepath.c_str());
 					}
 					mainGame->lstCategories->setSelected(newcatename);
 					int catesel = mainGame->lstCategories->getSelected();
@@ -673,7 +674,7 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 					ChangeCategory(catesel);
 					for(int i = 0; i < (int)mainGame->lstDecks->getItemCount(); i++) {
 						if(!mywcsncasecmp(mainGame->lstDecks->getListItem(i), deckname, 256)) {
-							deckManager.LoadCurrentDeck(newfilepath);
+							deckManager.LoadCurrentDeck(newfilepath.c_str());
 							prev_deck = i;
 							mainGame->cbDBDecks->setSelected(prev_deck);
 							mainGame->lstDecks->setSelected(prev_deck);
@@ -694,15 +695,15 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 					const wchar_t* olddeckname = mainGame->lstDecks->getListItem(decksel);
 					wchar_t deckname[256];
 					BufferIO::CopyWideString(olddeckname, deckname);
-					wchar_t newfilepath[256];
+					std::wstring newfilepath;
 					if(oldcatesel != 2 && newcatesel == 0) {
-						myswprintf(newfilepath, L"./deck/%ls.ydk", deckname);
+						newfilepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + deckname + L".ydk").c_str());
 					} else {
-						myswprintf(newfilepath, L"./deck/%ls/%ls.ydk", newcatename, deckname);
+						newfilepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + newcatename + L"/" + deckname + L".ydk").c_str());
 					}
 					bool res = false;
-					if(!FileSystem::IsFileExists(newfilepath)) {
-						res = DeckManager::SaveDeck(deckManager.current_deck, newfilepath);
+					if(!FileSystem::IsFileExists(newfilepath.c_str())) {
+						res = DeckManager::SaveDeck(deckManager.current_deck, newfilepath.c_str());
 					}
 					mainGame->lstCategories->setSelected(newcatename);
 					int catesel = mainGame->lstCategories->getSelected();
@@ -711,7 +712,7 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 					ChangeCategory(catesel);
 					for(int i = 0; i < (int)mainGame->lstDecks->getItemCount(); i++) {
 						if(!mywcsncasecmp(mainGame->lstDecks->getListItem(i), deckname, 256)) {
-							deckManager.LoadCurrentDeck(newfilepath);
+							deckManager.LoadCurrentDeck(newfilepath.c_str());
 							prev_deck = i;
 							mainGame->cbDBDecks->setSelected(prev_deck);
 							mainGame->lstDecks->setSelected(prev_deck);
@@ -792,7 +793,7 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				} else if(prev_operation == BUTTON_DELETE_DECK) {
 					int sel = prev_sel;
 					mainGame->cbDBDecks->setSelected(sel);
-					wchar_t filepath[256];
+					wchar_t filepath[1024];
 					get_deck_file(filepath);
 					if(DeckManager::DeleteDeck(filepath)) {
 						mainGame->cbDBDecks->removeItem(sel);
@@ -1088,9 +1089,9 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 				mainGame->cbDBDecks->setSelected(decksel);
 				if(decksel == -1)
 					break;
-				wchar_t filepath[256];
-				wchar_t catepath[256];
-				DeckManager::GetCategoryPath(catepath, mainGame->lstCategories->getSelected(), mainGame->lstCategories->getListItem(mainGame->lstCategories->getSelected()));
+				wchar_t filepath[1024];
+				wchar_t catepath[1024];
+				DeckManager::GetCategoryPath(catepath, mainGame->lstCategories->getSelected(), mainGame->lstCategories->getListItem(mainGame->lstCategories->getSelected()), 1024);
 				myswprintf(filepath, L"%ls/%ls.ydk", catepath, mainGame->lstDecks->getListItem(decksel));
 				deckManager.LoadCurrentDeck(filepath, showing_pack);
 				RefreshPackListScroll();
@@ -1784,8 +1785,8 @@ void DeckBuilder::SortList() {
 void DeckBuilder::RefreshDeckList() {
 	irr::gui::IGUIListBox* lstCategories = mainGame->lstCategories;
 	irr::gui::IGUIListBox* lstDecks = mainGame->lstDecks;
-	wchar_t catepath[256];
-	DeckManager::GetCategoryPath(catepath, lstCategories->getSelected(), lstCategories->getListItem(lstCategories->getSelected()));
+	wchar_t catepath[1024];
+	DeckManager::GetCategoryPath(catepath, lstCategories->getSelected(), lstCategories->getListItem(lstCategories->getSelected()), 1024);
 	lstDecks->clear();
 	mainGame->RefreshDeck(catepath, [lstDecks](const wchar_t* item) { lstDecks->addItem(item); });
 }
@@ -1871,7 +1872,7 @@ void DeckBuilder::ShowDeckManage() {
 	lstCategories->addItem(dataManager.GetSysString(1451));
 	lstCategories->addItem(dataManager.GetSysString(1452));
 	lstCategories->addItem(dataManager.GetSysString(1453));
-	FileSystem::TraversalDir(L"./deck", [lstCategories](const wchar_t* name, bool isdir) {
+	FileSystem::TraversalDir(FileSystem::UserDataPathW(L"deck").c_str(), [lstCategories](const wchar_t* name, bool isdir) {
 		if(isdir) {
 			lstCategories->addItem(name);
 		}

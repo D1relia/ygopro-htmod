@@ -57,4 +57,9 @@ extern bool bot_mode;
 extern std::vector<std::wstring> expansions_list;
 extern std::vector<std::wstring> extra_script_list;
 
+constexpr const char* HTMOD_VERSION = "1.24";
+extern std::wstring custom_workdir;
+extern std::wstring custom_userdata_dir;
+extern std::wstring custom_assets_dir;
+
 #endif // YGOPRO_CONFIG_H

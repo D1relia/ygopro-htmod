@@ -354,36 +354,36 @@ bool DeckManager::LoadSide(Deck& deck, uint32_t dbuf[], uint32_t mainc, uint32_t
 	deck = ndeck;
 	return true;
 }
-void DeckManager::GetCategoryPath(wchar_t* ret, int index, const wchar_t* text) {
-	wchar_t catepath[256];
+void DeckManager::GetCategoryPath(wchar_t* ret, int index, const wchar_t* text, size_t ret_size) {
+	std::wstring catepath;
 	switch(index) {
 	case DECK_CATEGORY_PACK:
-		myswprintf(catepath, L"pack");
+		catepath = L"pack";
 		break;
 	case DECK_CATEGORY_BOT:
-		BufferIO::CopyWideString(mainGame->gameConf.bot_deck_path, catepath);
+		catepath = mainGame->gameConf.bot_deck_path;
 		break;
 	case -1:
 	case DECK_CATEGORY_NONE:
 	case DECK_CATEGORY_SEPARATOR:
 		// Add "./" otherwise IrrFileSystem may open file in expansion archives instead of the local deck directory.
-		myswprintf(catepath, L"./deck");
+		catepath = FileSystem::UserDataPathW(L"deck");
 		break;
 	default:
-		myswprintf(catepath, L"./deck/%ls", text);
+		catepath = FileSystem::UserDataPathW((std::wstring(L"deck/") + (text ? text : L"")).c_str());
+		break;
 	}
-	BufferIO::CopyWStr(catepath, ret, 256);
+	BufferIO::CopyWStr(catepath.c_str(), ret, ret_size);
 }
-void DeckManager::GetDeckFile(wchar_t* ret, int category_index, const wchar_t* category_name, const wchar_t* deckname) {
-	wchar_t filepath[256];
-	wchar_t catepath[256];
+void DeckManager::GetDeckFile(wchar_t* ret, int category_index, const wchar_t* category_name, const wchar_t* deckname, size_t ret_size) {
 	if(deckname != nullptr) {
-		GetCategoryPath(catepath, category_index, category_name);
-		myswprintf(filepath, L"%ls/%ls.ydk", catepath, deckname);
-		BufferIO::CopyWStr(filepath, ret, 256);
+		wchar_t catepath[1024];
+		GetCategoryPath(catepath, category_index, category_name, 1024);
+		std::wstring filepath = std::wstring(catepath) + L"/" + deckname + L".ydk";
+		BufferIO::CopyWStr(filepath.c_str(), ret, ret_size);
 	}
 	else {
-		BufferIO::CopyWStr(L"", ret, 256);
+		BufferIO::CopyWStr(L"", ret, ret_size);
 	}
 }
 FILE* DeckManager::OpenDeckFile(const wchar_t* file, const char* mode) {
@@ -391,7 +391,7 @@ FILE* DeckManager::OpenDeckFile(const wchar_t* file, const char* mode) {
 	return fp;
 }
 irr::io::IReadFile* DeckManager::OpenDeckReader(const wchar_t* file) {
-	char file2[256];
+	char file2[1024];
 	BufferIO::EncodeUTF8(file, file2);
 	auto reader = dataManager.IrrFileSystem->createAndOpenFile(file2);
 	return reader;
@@ -407,9 +407,8 @@ bool DeckManager::LoadCurrentDeck(const wchar_t* file, bool is_packlist) {
 	char deckBuffer[MAX_YDK_SIZE]{};
 	auto reader = OpenDeckReader(file);
 	if(!reader) {
-		wchar_t localfile[256];
-		myswprintf(localfile, L"./deck/%ls.ydk", file);
-		reader = OpenDeckReader(localfile);
+		std::wstring localfile = FileSystem::UserDataPathW((std::wstring(L"deck/") + file + L".ydk").c_str());
+		reader = OpenDeckReader(localfile.c_str());
 	}
 	if(!reader)
 		return false;
@@ -423,8 +422,8 @@ bool DeckManager::LoadCurrentDeck(const wchar_t* file, bool is_packlist) {
 	return true;  // the above function has return value but we ignore it here for now
 }
 bool DeckManager::LoadCurrentDeck(int category_index, const wchar_t* category_name, const wchar_t* deckname) {
-	wchar_t filepath[256];
-	GetDeckFile(filepath, category_index, category_name, deckname);
+	wchar_t filepath[1024];
+	GetDeckFile(filepath, category_index, category_name, deckname, 1024);
 	bool is_packlist = (category_index == DECK_CATEGORY_PACK);
 	if(!LoadCurrentDeck(filepath, is_packlist))
 		return false;
@@ -445,7 +444,8 @@ void DeckManager::SaveDeck(const Deck& deck, std::stringstream& deckStream) {
 		deckStream << deck.side[i]->code << std::endl;
 }
 bool DeckManager::SaveDeck(const Deck& deck, const wchar_t* file) {
-	if(!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+	std::wstring deckDir = FileSystem::UserDataPathW(L"deck");
+	if(!FileSystem::IsDirExists(deckDir.c_str()) && !FileSystem::MakeDirRecursive(deckDir.c_str()))
 		return false;
 	FILE* fp = OpenDeckFile(file, "w");
 	if(!fp)
@@ -494,34 +494,33 @@ int DeckManager::SaveDeckToCode(Deck& deck, unsigned char* code) {
 	return encoded_len;
 }
 bool DeckManager::CreateCategory(const wchar_t* name) {
-	if(!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+	std::wstring deckDir = FileSystem::UserDataPathW(L"deck");
+	if(!FileSystem::IsDirExists(deckDir.c_str()) && !FileSystem::MakeDirRecursive(deckDir.c_str()))
 		return false;
 	if(name[0] == 0)
 		return false;
-	wchar_t localname[256];
-	myswprintf(localname, L"./deck/%ls", name);
-	return FileSystem::MakeDir(localname);
+	std::wstring localname = FileSystem::UserDataPathW((std::wstring(L"deck/") + name).c_str());
+	return FileSystem::MakeDir(localname.c_str());
 }
 bool DeckManager::RenameCategory(const wchar_t* oldname, const wchar_t* newname) {
-	if(!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+	std::wstring deckDir = FileSystem::UserDataPathW(L"deck");
+	if(!FileSystem::IsDirExists(deckDir.c_str()) && !FileSystem::MakeDirRecursive(deckDir.c_str()))
 		return false;
 	if(newname[0] == 0)
 		return false;
-	wchar_t oldlocalname[256];
-	wchar_t newlocalname[256];
-	myswprintf(oldlocalname, L"./deck/%ls", oldname);
-	myswprintf(newlocalname, L"./deck/%ls", newname);
-	return FileSystem::Rename(oldlocalname, newlocalname);
+	std::wstring oldlocalname = FileSystem::UserDataPathW((std::wstring(L"deck/") + oldname).c_str());
+	std::wstring newlocalname = FileSystem::UserDataPathW((std::wstring(L"deck/") + newname).c_str());
+	return FileSystem::Rename(oldlocalname.c_str(), newlocalname.c_str());
 }
 bool DeckManager::DeleteCategory(const wchar_t* name) {
-	wchar_t localname[256];
-	myswprintf(localname, L"./deck/%ls", name);
-	if(!FileSystem::IsDirExists(localname))
+	std::wstring localname = FileSystem::UserDataPathW((std::wstring(L"deck/") + name).c_str());
+	if(!FileSystem::IsDirExists(localname.c_str()))
 		return false;
-	return FileSystem::DeleteDir(localname);
+	return FileSystem::DeleteDir(localname.c_str());
 }
 bool DeckManager::SaveDeckArray(const DeckArray& deck, const wchar_t* name) {
-	if (!FileSystem::IsDirExists(L"./deck") && !FileSystem::MakeDir(L"./deck"))
+	std::wstring deckDir = FileSystem::UserDataPathW(L"deck");
+	if (!FileSystem::IsDirExists(deckDir.c_str()) && !FileSystem::MakeDirRecursive(deckDir.c_str()))
 		return false;
 	FILE* fp = OpenDeckFile(name, "w");
 	if (!fp)

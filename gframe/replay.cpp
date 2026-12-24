@@ -22,11 +22,12 @@ Replay::~Replay() {
 	delete[] comp_data;
 }
 void Replay::BeginRecord() {
-	if(!FileSystem::IsDirExists(L"./replay") && !FileSystem::MakeDir(L"./replay"))
+	std::wstring replayDir = FileSystem::UserDataPathW(L"replay");
+	if(!FileSystem::IsDirExists(replayDir.c_str()) && !FileSystem::MakeDirRecursive(replayDir.c_str()))
 		return;
 	if(is_recording)
 		std::fclose(fp);
-	fp = myfopen("./replay/_LastReplay.yrp", "wb");
+	fp = myfopen(FileSystem::UserDataPath("replay/_LastReplay.yrp").c_str(), "wb");
 	if(!fp)
 		return;
 	Reset();
@@ -119,15 +120,14 @@ void Replay::EndRecord() {
 	is_recording = false;
 }
 bool Replay::SaveReplay(const wchar_t* base_name) {
-	if(!FileSystem::IsDirExists(L"./replay") && !FileSystem::MakeDir(L"./replay"))
+	std::wstring replayDir = FileSystem::UserDataPathW(L"replay");
+	if(!FileSystem::IsDirExists(replayDir.c_str()) && !FileSystem::MakeDirRecursive(replayDir.c_str()))
 		return false;
 	wchar_t filename[256]{};
-	wchar_t path[256]{};
 	BufferIO::CopyWideString(base_name, filename);
 	FileSystem::SafeFileName(filename);
-	if (myswprintf(path, L"./replay/%ls.yrp", filename) <= 0)
-		return false;
-	FILE* rfp = mywfopen(path, "wb");
+	std::wstring path = FileSystem::UserDataPathW((std::wstring(L"replay/") + filename + L".yrp").c_str());
+	FILE* rfp = mywfopen(path.c_str(), "wb");
 	if(!rfp)
 		return false;
 	std::fwrite(&pheader, sizeof pheader, 1, rfp);
@@ -138,10 +138,8 @@ bool Replay::SaveReplay(const wchar_t* base_name) {
 bool Replay::OpenReplay(const wchar_t* name) {
 	FILE* rfp = mywfopen(name, "rb");
 	if(!rfp) {
-		wchar_t fname[256];
-		if (myswprintf(fname, L"./replay/%ls", name) <= 0)
-			return false;
-		rfp = mywfopen(fname, "rb");
+		std::wstring fname = FileSystem::UserDataPathW((std::wstring(L"replay/") + name).c_str());
+		rfp = mywfopen(fname.c_str(), "rb");
 	}
 	if(!rfp)
 		return false;
@@ -210,23 +208,17 @@ bool Replay::OpenReplay(const wchar_t* name) {
 bool Replay::DeleteReplay(const wchar_t* name) {
 	if (std::wcschr(name, L'/') || std::wcschr(name, L'\\'))
 		return false;
-	wchar_t fname[256];
-	if(myswprintf(fname, L"./replay/%ls", name) <= 0)
-		return false;
-	return FileSystem::RemoveFile(fname);
+	std::wstring fname = FileSystem::UserDataPathW((std::wstring(L"replay/") + name).c_str());
+	return FileSystem::RemoveFile(fname.c_str());
 }
 bool Replay::RenameReplay(const wchar_t* oldname, const wchar_t* newname) {
-	wchar_t old_path[256];
-	wchar_t new_path[256];
 	if (std::wcschr(oldname, L'/') || std::wcschr(oldname, L'\\'))
 		return false;
 	if (std::wcschr(newname, L'/') || std::wcschr(newname, L'\\'))
 		return false;
-	if (myswprintf(old_path, L"./replay/%ls", oldname) <= 0)
-		return false;
-	if (myswprintf(new_path, L"./replay/%ls", newname) <= 0)
-		return false;
-	return FileSystem::Rename(old_path, new_path);
+	std::wstring old_path = FileSystem::UserDataPathW((std::wstring(L"replay/") + oldname).c_str());
+	std::wstring new_path = FileSystem::UserDataPathW((std::wstring(L"replay/") + newname).c_str());
+	return FileSystem::Rename(old_path.c_str(), new_path.c_str());
 }
 bool Replay::ReadNextResponse(unsigned char resp[]) {
 	uint8_t len{};

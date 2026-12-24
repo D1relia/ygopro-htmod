@@ -1,6 +1,7 @@
 #include "config.h"
 #include "game.h"
 #include "data_manager.h"
+#include "file_system.h"
 #include <event2/thread.h>
 #include <clocale>
 #include <cstdlib>
@@ -25,6 +26,61 @@ wchar_t open_file_name[256] = L"";
 bool bot_mode = false;
 std::vector<std::wstring> expansions_list;
 std::vector<std::wstring> extra_script_list;
+std::wstring custom_workdir;
+std::wstring custom_userdata_dir;
+std::wstring custom_assets_dir;
+
+static void PrintVersionJson() {
+#if defined(_WIN32)
+	const char* platform = "windows";
+#elif defined(__APPLE__)
+	const char* platform = "macos";
+#else
+	const char* platform = "linux";
+#endif
+#if defined(_M_ARM64) || defined(__aarch64__)
+	const char* arch = "arm64";
+#elif defined(_M_X64) || defined(__x86_64__) || defined(_M_AMD64)
+	const char* arch = "x86_64";
+#elif defined(_M_IX86) || defined(__i386__)
+	const char* arch = "x86";
+#else
+	const char* arch = "unknown";
+#endif
+#if defined(__AVX2__)
+	const char* simd = "avx2";
+#elif defined(__SSE2__) || defined(_M_X64) || defined(__x86_64__) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+	const char* simd = "sse2";
+#elif defined(__ARM_NEON) || defined(_M_ARM64)
+	const char* simd = "neon";
+#else
+	const char* simd = "generic";
+#endif
+	char buf[512];
+	int len = std::snprintf(
+		buf, sizeof(buf),
+		"{\"app\":\"YGOPro-HTmod\",\"htmod_version\":\"%s\",\"pro_version\":%u,\"pro_version_hex\":\"0x%X\",\"platform\":\"%s\",\"arch\":\"%s\",\"simd\":\"%s\",\"capabilities\":[\"workdir\",\"userdata\",\"assets\",\"expansions\",\"version_json\"]}\n",
+		HTMOD_VERSION,
+		static_cast<unsigned int>(PRO_VERSION),
+		static_cast<unsigned int>(PRO_VERSION),
+		platform,
+		arch,
+		simd);
+	if(len <= 0)
+		return;
+	if(len >= static_cast<int>(sizeof(buf)))
+		len = static_cast<int>(sizeof(buf)) - 1;
+#ifdef _WIN32
+	HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+	if(hOut && hOut != INVALID_HANDLE_VALUE) {
+		DWORD written = 0;
+		WriteFile(hOut, buf, static_cast<DWORD>(len), &written, nullptr);
+	}
+#else
+	std::fwrite(buf, 1, static_cast<size_t>(len), stdout);
+	std::fflush(stdout);
+#endif
+}
 
 void ClickButton(irr::gui::IGUIElement* btn) {
 	irr::SEvent event;
@@ -35,20 +91,43 @@ void ClickButton(irr::gui::IGUIElement* btn) {
 }
 
 static int mymain(int wargc, const wchar_t* const wargv[]) {
-#ifdef __APPLE__
-	ygo::Game::FixMacOSBundleWorkingDirectory();
-#endif //__APPLE__
-#ifdef _WIN32
-	if (wargc == 2 && (ygo::IsExtension(wargv[1], L".ydk") || ygo::IsExtension(wargv[1], L".yrp"))) { // open file from explorer
-		wchar_t exepath[MAX_PATH];
-		GetModuleFileNameW(nullptr, exepath, MAX_PATH);
-		wchar_t* p = std::wcsrchr(exepath, L'\\');
-		if (p) {
-			*p = 0;
-			SetCurrentDirectoryW(exepath);
+	for(int i = 1; i < wargc; ++i) {
+		if(!std::wcscmp(wargv[i], L"--version-json")) {
+			PrintVersionJson();
+			return EXIT_SUCCESS;
+		}
+		if(!std::wcscmp(wargv[i], L"--workdir") && i + 1 < wargc) {
+			custom_workdir = FileSystem::NormalizeDir(wargv[++i]);
+		} else if(!std::wcscmp(wargv[i], L"--userdata") && i + 1 < wargc) {
+			custom_userdata_dir = FileSystem::NormalizeDir(wargv[++i]);
+		} else if(!std::wcscmp(wargv[i], L"--assets") && i + 1 < wargc) {
+			custom_assets_dir = FileSystem::NormalizeDir(wargv[++i]);
 		}
 	}
+	if(!custom_workdir.empty()) {
+		if(!FileSystem::SetCurrentDir(custom_workdir.c_str())) {
+			std::fprintf(stderr, "Failed to change working directory to --workdir path.\n");
+			return EXIT_FAILURE;
+		}
+	} else {
+#ifdef __APPLE__
+		ygo::Game::FixMacOSBundleWorkingDirectory();
+#endif //__APPLE__
+#ifdef _WIN32
+		if (wargc == 2 && (ygo::IsExtension(wargv[1], L".ydk") || ygo::IsExtension(wargv[1], L".yrp"))) { // open file from explorer
+			wchar_t exepath[MAX_PATH];
+			GetModuleFileNameW(nullptr, exepath, MAX_PATH);
+			wchar_t* p = std::wcsrchr(exepath, L'\\');
+			if (p) {
+				*p = 0;
+				SetCurrentDirectoryW(exepath);
+			}
+		}
 #endif //_WIN32
+	}
+	if(!custom_userdata_dir.empty()) {
+		FileSystem::MakeDirRecursive(custom_userdata_dir.c_str());
+	}
 #ifdef _WIN32
 	WORD wVersionRequested;
 	WSADATA wsaData;
@@ -212,6 +291,9 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 			if(i < wargc) {
 				extra_script_list.push_back(wargv[i]);
 			}
+			continue;
+		} else if(!std::wcscmp(wargv[i], L"--workdir") || !std::wcscmp(wargv[i], L"--userdata") || !std::wcscmp(wargv[i], L"--assets")) {
+			++i;
 			continue;
 		}
 	}

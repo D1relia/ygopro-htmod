@@ -1,5 +1,7 @@
+#include "config.h"
 #include "file_system.h"
 #include "bufferio.h"
+#include <cerrno>
 
 FILE* mywfopen(const wchar_t* filename, const char* mode) {
 	FILE* fp{};
@@ -277,3 +279,159 @@ void FileSystem::TraversalDir(const wchar_t* wpath, const std::function<void(con
 }
 
 #endif // _WIN32
+
+namespace {
+inline bool IsPathSepW(wchar_t c) {
+	return c == L'/' || c == L'\\';
+}
+inline bool IsPathSepA(char c) {
+	return c == '/' || c == '\\';
+}
+inline bool IsAbsolutePathW(const wchar_t* path) {
+	if(!path || !path[0])
+		return false;
+	if(IsPathSepW(path[0]))
+		return true;
+	return ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) && path[1] == L':';
+}
+inline bool IsAbsolutePathA(const char* path) {
+	if(!path || !path[0])
+		return false;
+	if(IsPathSepA(path[0]))
+		return true;
+	return ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':';
+}
+inline std::wstring StripDotSlashW(const wchar_t* rel) {
+	if(!rel)
+		return {};
+	while(rel[0] == L'.' && IsPathSepW(rel[1]))
+		rel += 2;
+	return rel;
+}
+inline std::string StripDotSlashA(const char* rel) {
+	if(!rel)
+		return {};
+	while(rel[0] == '.' && IsPathSepA(rel[1]))
+		rel += 2;
+	return rel;
+}
+inline std::string EncodeUTF8Dynamic(const std::wstring& wstr) {
+	return BufferIO::EncodeUTF8String(wstr);
+}
+}
+
+std::wstring FileSystem::NormalizeDir(const wchar_t* wdir) {
+	if(!wdir || !wdir[0])
+		return {};
+	std::wstring result(wdir);
+	while(result.size() > 1 && IsPathSepW(result.back())) {
+		// Preserve Windows drive root like "C:\" or "C:/"
+		if(result.size() == 3 && result[1] == L':')
+			break;
+		result.pop_back();
+	}
+	return result;
+}
+
+bool FileSystem::SetCurrentDir(const wchar_t* wdir) {
+	if(!wdir || !wdir[0])
+		return false;
+#ifdef _WIN32
+	return SetCurrentDirectoryW(wdir) != 0;
+#else
+	std::string path = EncodeUTF8Dynamic(wdir);
+	return !path.empty() && chdir(path.c_str()) == 0;
+#endif
+}
+
+bool FileSystem::MakeDirRecursive(const wchar_t* wdir) {
+	if(!wdir || !wdir[0])
+		return false;
+	if(IsDirExists(wdir))
+		return true;
+	std::wstring path = NormalizeDir(wdir);
+	if(path.empty())
+		return false;
+	size_t start = 0;
+	// Skip leading root / drive prefix
+	if(path.size() >= 2 && path[1] == L':') {
+		start = (path.size() >= 3 && IsPathSepW(path[2])) ? 3 : 2;
+	} else if(IsPathSepW(path[0])) {
+		start = 1;
+	}
+	for(size_t i = start; i <= path.size(); ++i) {
+		if(i == path.size() || IsPathSepW(path[i])) {
+			if(i == start)
+				continue;
+			std::wstring part = path.substr(0, i);
+			if(!IsDirExists(part.c_str())) {
+				if(!MakeDir(part.c_str()) && !IsDirExists(part.c_str()))
+					return false;
+			}
+		}
+	}
+	return IsDirExists(path.c_str());
+}
+
+bool FileSystem::MakeDirRecursive(const char* dir) {
+	if(!dir || !dir[0])
+		return false;
+	if(IsDirExists(dir))
+		return true;
+	std::wstring wdir = BufferIO::DecodeUTF8String(dir);
+	return MakeDirRecursive(wdir.c_str());
+}
+
+std::wstring FileSystem::UserDataPathW(const wchar_t* rel) {
+	std::wstring clean = StripDotSlashW(rel);
+	if(custom_userdata_dir.empty()) {
+		if(clean.empty())
+			return L".";
+		return L"./" + clean;
+	}
+	if(clean.empty())
+		return custom_userdata_dir;
+	if(IsPathSepW(custom_userdata_dir.back()))
+		return custom_userdata_dir + clean;
+	return custom_userdata_dir + L"/" + clean;
+}
+
+std::string FileSystem::UserDataPath(const char* rel) {
+	std::string clean = StripDotSlashA(rel);
+	if(custom_userdata_dir.empty()) {
+		if(clean.empty())
+			return ".";
+		return std::string("./") + clean;
+	}
+	std::string base = EncodeUTF8Dynamic(custom_userdata_dir);
+	if(clean.empty())
+		return base;
+	if(!base.empty() && IsPathSepA(base.back()))
+		return base + clean;
+	return base + "/" + clean;
+}
+
+std::wstring FileSystem::ResolveAssetPathW(const wchar_t* rel) {
+	if(!rel || !rel[0] || custom_assets_dir.empty() || IsAbsolutePathW(rel))
+		return rel ? rel : L"";
+	std::wstring clean = StripDotSlashW(rel);
+	std::wstring candidate = IsPathSepW(custom_assets_dir.back())
+		? (custom_assets_dir + clean)
+		: (custom_assets_dir + L"/" + clean);
+	if(IsFileExists(candidate.c_str()))
+		return candidate;
+	return rel;
+}
+
+std::string FileSystem::ResolveAssetPath(const char* rel) {
+	if(!rel || !rel[0] || custom_assets_dir.empty() || IsAbsolutePathA(rel))
+		return rel ? rel : "";
+	std::string clean = StripDotSlashA(rel);
+	std::string base = EncodeUTF8Dynamic(custom_assets_dir);
+	std::string candidate = (!base.empty() && IsPathSepA(base.back()))
+		? (base + clean)
+		: (base + "/" + clean);
+	if(IsFileExists(candidate.c_str()))
+		return candidate;
+	return rel;
+}
