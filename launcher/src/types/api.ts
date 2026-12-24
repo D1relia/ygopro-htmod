@@ -21,6 +21,13 @@ export interface ActiveResourcesPointer {
   updated_at: string | null;
 }
 
+export interface CustomServerEntry {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+}
+
 export interface AppOverview {
   platform: string;
   launcher_version: string;
@@ -29,6 +36,8 @@ export interface AppOverview {
   enable_sc_official: boolean;
   pics_mode: "default" | "jp" | "sc" | string;
   custom_mirror_prefix: string | null;
+  custom_servers: CustomServerEntry[];
+  last_arena_deck: string | null;
   last_mycard_dir: string | null;
   onboarding_dismissed: boolean;
   kernel_ready: boolean;
@@ -215,4 +224,105 @@ export interface SelfUpdateProgressEvent {
   bytes_downloaded: number;
   bytes_total: number;
   mirror: string;
+}
+
+// Phase 3 Types
+export interface MyCardAccountInfo {
+  logged_in: boolean;
+  username: string | null;
+  saved_in_keyring: boolean;
+}
+
+export interface MatchStatusEvent {
+  status: "matching" | "matched" | "cancelled" | "error" | string;
+  message: string;
+  room: string | null;
+}
+
+export interface ArenaStats {
+  username: string;
+  pt: number;
+  arena_rank: number;
+  athletic_win: number;
+  athletic_lose: number;
+  athletic_draw: number;
+  athletic_all: number;
+  athletic_wl_ratio: string;
+  entertain_win: number;
+  entertain_lose: number;
+  entertain_draw: number;
+  exp: number;
+  exp_rank: number;
+}
+
+export interface ArenaMatchRecord {
+  time: string;
+  timestamp_ms: number;
+  opponent: string;
+  result: string;
+  has_delta: boolean;
+  delta: number;
+  pt_after: number | null;
+}
+
+export interface PtTrendPoint {
+  time: string;
+  pt: number;
+  delta: number;
+}
+
+export interface ArenaProfile {
+  stats: ArenaStats;
+  history: ArenaMatchRecord[];
+  trend: PtTrendPoint[];
+}
+
+export interface DeckSummary {
+  name: string;
+  category: string;
+  rel_path: string;
+  main_count: number;
+  extra_count: number;
+  side_count: number;
+  modified_at: string;
+}
+
+export interface DeckValidationIssue {
+  card_id: number | null;
+  card_name: string | null;
+  count: number | null;
+  limit: number | null;
+  message: string;
+}
+
+export interface DeckValidationResult {
+  valid: boolean;
+  lflist_title: string;
+  available_lflists: string[];
+  main_count: number;
+  extra_count: number;
+  side_count: number;
+  issues: DeckValidationIssue[];
+}
+
+export interface ReplaySummary {
+  name: string;
+  file_name: string;
+  size_bytes: number;
+  modified_ms: number;
+  modified_at: string;
+}
+
+export interface SrvproRoomOptions {
+  mode: "M" | "S" | "T";
+  rule_ot?: string;
+  start_lp?: number;
+  start_hand?: number;
+  draw_count?: number;
+  time_limit?: number;
+  no_check_deck: boolean;
+  no_shuffle_deck: boolean;
+  no_watch: boolean;
+  room_name: string;
+  ai_bot?: string;
 }

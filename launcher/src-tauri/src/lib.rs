@@ -1,8 +1,10 @@
 pub mod config;
+pub mod decks_replays;
 pub mod kernel;
 pub mod locks;
 pub mod logger;
 pub mod migration;
+pub mod mycard_arena;
 pub mod mycard_compat;
 pub mod mycard_sync;
 pub mod pics_overlay;
@@ -10,11 +12,23 @@ pub mod sc_overlay;
 pub mod self_update;
 pub mod system_conf;
 
-use config::LauncherConfig;
-use kernel::{bootstrap_bundled_kernel, launch_game_process, load_current_kernel, KernelVersionMeta};
+use config::{CustomServerEntry, LauncherConfig};
+use decks_replays::{
+    build_srvpro_password, list_local_decks, list_local_replays, validate_deck_legality,
+    DeckSummary, DeckValidationResult, ReplaySummary, SrvproRoomOptions,
+};
+use kernel::{
+    bootstrap_bundled_kernel, launch_game_advanced, launch_game_process, load_current_kernel,
+    KernelVersionMeta, LaunchMode,
+};
 use locks::ProcessTracker;
 use logger::{read_tail_lines, AppLogger, LogEntry};
 use migration::{cleanup_old_data_directories, migrate_data_directories};
+use mycard_arena::{
+    clear_session_keyring, fetch_arena_profile, login as arena_login,
+    restore_session as arena_restore_session, start_match as arena_start_match, ArenaProfile,
+    MyCardAccountInfo, MyCardSession,
+};
 use mycard_compat::{
     detect_mycard_dirs, import_mycard_userdata, sync_htmod_to_mycard, CompatSyncReport,
     ImportReport,
@@ -36,14 +50,25 @@ use std::sync::{Arc, Mutex};
 use system_conf::{
     htmod_recommended_defaults, load_system_conf, save_system_conf_patch, SystemConfValues,
 };
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
+use tokio::sync::Notify;
 
 pub struct AppState {
     pub config: Mutex<LauncherConfig>,
     pub logger: Arc<AppLogger>,
     pub tracker: Arc<ProcessTracker>,
     pub pics_cancel: Arc<AtomicBool>,
+    pub mycard_session: Mutex<Option<MyCardSession>>,
+    pub match_cancel: Arc<Notify>,
+    pub matching_active: Arc<AtomicBool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MatchStatusEvent {
+    pub status: String, // "matching" | "matched" | "cancelled" | "error"
+    pub message: String,
+    pub room: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -55,6 +80,8 @@ pub struct AppOverview {
     pub enable_sc_official: bool,
     pub pics_mode: String,
     pub custom_mirror_prefix: Option<String>,
+    pub custom_servers: Vec<CustomServerEntry>,
+    pub last_arena_deck: Option<String>,
     pub last_mycard_dir: Option<String>,
     pub onboarding_dismissed: bool,
     pub kernel_ready: bool,
@@ -153,6 +180,8 @@ fn get_app_overview(state: State<'_, AppState>) -> Result<AppOverview, String> {
         enable_sc_official: cfg.enable_sc_official,
         pics_mode: cfg.pics_mode.clone(),
         custom_mirror_prefix: cfg.custom_mirror_prefix.clone(),
+        custom_servers: cfg.custom_servers.clone(),
+        last_arena_deck: cfg.last_arena_deck.clone(),
         last_mycard_dir: cfg.last_mycard_dir.clone(),
         onboarding_dismissed: cfg.onboarding_dismissed,
         kernel_ready: kernel.is_some(),
@@ -571,6 +600,383 @@ fn get_diagnostics_cmd(state: State<'_, AppState>) -> Result<DiagnosticsInfo, St
     })
 }
 
+fn split_deck_rel(rel_path: &str) -> (Option<String>, Option<String>) {
+    let norm = rel_path.replace('\\', "/");
+    if norm.trim().is_empty() {
+        return (None, None);
+    }
+    match norm.rsplit_once('/') {
+        Some((cat, fname)) => {
+            let deck = fname
+                .strip_suffix(".ydk")
+                .or_else(|| fname.strip_suffix(".YDK"))
+                .unwrap_or(fname);
+            (Some(cat.to_string()), Some(deck.to_string()))
+        }
+        None => {
+            let deck = norm
+                .strip_suffix(".ydk")
+                .or_else(|| norm.strip_suffix(".YDK"))
+                .unwrap_or(&norm);
+            (None, Some(deck.to_string()))
+        }
+    }
+}
+
+#[tauri::command]
+async fn mycard_restore_session_cmd(
+    state: State<'_, AppState>,
+) -> Result<MyCardAccountInfo, String> {
+    if let Some(session) = arena_restore_session().await {
+        let username = session.username.clone();
+        if let Ok(mut guard) = state.mycard_session.lock() {
+            *guard = Some(session);
+        }
+        state.logger.info(format!("已从系统钥匙串恢复 MyCard 登录: {username}"));
+        return Ok(MyCardAccountInfo {
+            logged_in: true,
+            username: Some(username),
+            saved_in_keyring: true,
+        });
+    }
+    Ok(MyCardAccountInfo {
+        logged_in: false,
+        username: None,
+        saved_in_keyring: false,
+    })
+}
+
+#[tauri::command]
+async fn mycard_login_cmd(
+    state: State<'_, AppState>,
+    account: String,
+    password: String,
+) -> Result<MyCardAccountInfo, String> {
+    let (session, saved) = arena_login(&account, &password).await?;
+    let username = session.username.clone();
+    if let Ok(mut guard) = state.mycard_session.lock() {
+        *guard = Some(session);
+    }
+    state
+        .logger
+        .info(format!("MyCard 登录成功: {username} (keyring={saved})"));
+    Ok(MyCardAccountInfo {
+        logged_in: true,
+        username: Some(username),
+        saved_in_keyring: saved,
+    })
+}
+
+#[tauri::command]
+fn mycard_logout_cmd(state: State<'_, AppState>) {
+    state.match_cancel.notify_waiters();
+    state.matching_active.store(false, Ordering::SeqCst);
+    if let Ok(mut guard) = state.mycard_session.lock() {
+        *guard = None;
+    }
+    clear_session_keyring();
+    state.logger.info("已退出 MyCard 登录并清除钥匙串会话");
+}
+
+#[tauri::command]
+async fn mycard_get_arena_profile_cmd(
+    username: String,
+    limit: Option<usize>,
+) -> Result<ArenaProfile, String> {
+    fetch_arena_profile(&username, limit.unwrap_or(20)).await
+}
+
+#[tauri::command]
+async fn mycard_start_match_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    arena: String,
+    deck_rel_path: String,
+) -> Result<u32, String> {
+    let session = state
+        .mycard_session
+        .lock()
+        .map_err(|_| "会话锁异常".to_string())?
+        .clone()
+        .ok_or_else(|| "请先登录 MyCard 账号后再开始匹配。".to_string())?;
+
+    if state
+        .matching_active
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("当前已经在匹配队列中。".to_string());
+    }
+
+    let cfg = snapshot_config(&state)?;
+    let (official, pre) = match resolve_active_snapshots(&cfg) {
+        Ok(pair) => pair,
+        Err(e) => {
+            state.matching_active.store(false, Ordering::SeqCst);
+            return Err(e);
+        }
+    };
+
+    if arena != "entertain" {
+        let check = validate_deck_legality(
+            &cfg.userdata_dir(),
+            &official,
+            pre.as_deref(),
+            &cfg.overlays_dir(),
+            cfg.enable_sc_official,
+            &deck_rel_path,
+            None,
+        );
+        match check {
+            Ok(v) if !v.valid => {
+                state.matching_active.store(false, Ordering::SeqCst);
+                let first = v
+                    .issues
+                    .first()
+                    .map(|i| i.message.clone())
+                    .unwrap_or_else(|| "卡组不符合禁卡表规则".to_string());
+                return Err(format!("竞技匹配卡组未通过校验：{first}"));
+            }
+            Err(e) => {
+                state.matching_active.store(false, Ordering::SeqCst);
+                return Err(e);
+            }
+            _ => {}
+        }
+    }
+
+    if let Ok(mut guard) = state.config.lock() {
+        guard.last_arena_deck = Some(deck_rel_path.clone());
+        let _ = guard.save();
+    }
+
+    let _ = app.emit(
+        "match-status",
+        MatchStatusEvent {
+            status: "matching".to_string(),
+            message: if arena == "entertain" {
+                "正在娱乐匹配队列中等待对手…".to_string()
+            } else {
+                "正在竞技匹配队列中等待对手…".to_string()
+            },
+            room: None,
+        },
+    );
+
+    let cancel = Arc::clone(&state.match_cancel);
+    let res = arena_start_match(&session, &arena, cancel).await;
+    state.matching_active.store(false, Ordering::SeqCst);
+
+    let room = match res {
+        Ok(r) => r,
+        Err(err) if err == "CANCELLED" => {
+            let _ = app.emit(
+                "match-status",
+                MatchStatusEvent {
+                    status: "cancelled".to_string(),
+                    message: "已取消匹配。".to_string(),
+                    room: None,
+                },
+            );
+            return Err("已取消匹配。".to_string());
+        }
+        Err(err) => {
+            let _ = app.emit(
+                "match-status",
+                MatchStatusEvent {
+                    status: "error".to_string(),
+                    message: err.clone(),
+                    room: None,
+                },
+            );
+            return Err(err);
+        }
+    };
+
+    let (deck_category, deck) = split_deck_rel(&deck_rel_path);
+    let _ = app.emit(
+        "match-status",
+        MatchStatusEvent {
+            status: "matched".to_string(),
+            message: format!("匹配成功！正在拉起决斗客户端进入 {}:{}…", room.address, room.port),
+            room: Some(format!("{}:{}", room.address, room.port)),
+        },
+    );
+
+    let pid = launch_game_advanced(
+        &cfg.versions_dir(),
+        &cfg.resources_dir(),
+        &cfg.overlays_dir(),
+        &cfg.userdata_dir(),
+        cfg.enable_prerelease,
+        &cfg.pics_mode,
+        cfg.enable_sc_official,
+        &LaunchMode::JoinServer {
+            host: room.address,
+            port: room.port,
+            password: room.password,
+            username: session.username,
+            deck_category,
+            deck,
+            auto_watch: false,
+        },
+        &state.tracker,
+        &state.logger,
+    )?;
+    Ok(pid)
+}
+
+#[tauri::command]
+fn mycard_cancel_match_cmd(state: State<'_, AppState>) {
+    state.match_cancel.notify_waiters();
+    state.matching_active.store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn list_local_decks_cmd(state: State<'_, AppState>) -> Result<Vec<DeckSummary>, String> {
+    let cfg = snapshot_config(&state)?;
+    Ok(list_local_decks(&cfg.userdata_dir()))
+}
+
+#[tauri::command]
+fn validate_deck_cmd(
+    state: State<'_, AppState>,
+    rel_path: String,
+    lflist_title: Option<String>,
+) -> Result<DeckValidationResult, String> {
+    let cfg = snapshot_config(&state)?;
+    let (official, pre) = resolve_active_snapshots(&cfg)?;
+    validate_deck_legality(
+        &cfg.userdata_dir(),
+        &official,
+        pre.as_deref(),
+        &cfg.overlays_dir(),
+        cfg.enable_sc_official,
+        &rel_path,
+        lflist_title.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn list_local_replays_cmd(state: State<'_, AppState>) -> Result<Vec<ReplaySummary>, String> {
+    let cfg = snapshot_config(&state)?;
+    Ok(list_local_replays(&cfg.userdata_dir()))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn launch_server_room_cmd(
+    state: State<'_, AppState>,
+    host: String,
+    port: u16,
+    password: Option<String>,
+    room_options: Option<SrvproRoomOptions>,
+    nickname: Option<String>,
+    deck_rel_path: Option<String>,
+    auto_watch: Option<bool>,
+) -> Result<u32, String> {
+    let cfg = snapshot_config(&state)?;
+    let session_name = state
+        .mycard_session
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|s| s.username.clone()));
+    let sys_name = load_system_conf(&cfg.userdata_dir()).nickname;
+    let username = nickname
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or(session_name)
+        .unwrap_or(sys_name);
+
+    let final_password = if let Some(opts) = room_options {
+        build_srvpro_password(&opts)
+    } else {
+        password.unwrap_or_default()
+    };
+
+    let (deck_category, deck) = deck_rel_path
+        .as_deref()
+        .map(split_deck_rel)
+        .unwrap_or((None, None));
+
+    launch_game_advanced(
+        &cfg.versions_dir(),
+        &cfg.resources_dir(),
+        &cfg.overlays_dir(),
+        &cfg.userdata_dir(),
+        cfg.enable_prerelease,
+        &cfg.pics_mode,
+        cfg.enable_sc_official,
+        &LaunchMode::JoinServer {
+            host,
+            port,
+            password: final_password,
+            username,
+            deck_category,
+            deck,
+            auto_watch: auto_watch.unwrap_or(false),
+        },
+        &state.tracker,
+        &state.logger,
+    )
+}
+
+#[tauri::command]
+fn launch_deck_file_cmd(
+    state: State<'_, AppState>,
+    rel_path: Option<String>,
+) -> Result<u32, String> {
+    let cfg = snapshot_config(&state)?;
+    let (category, deck) = rel_path
+        .as_deref()
+        .map(split_deck_rel)
+        .unwrap_or((None, None));
+    launch_game_advanced(
+        &cfg.versions_dir(),
+        &cfg.resources_dir(),
+        &cfg.overlays_dir(),
+        &cfg.userdata_dir(),
+        cfg.enable_prerelease,
+        &cfg.pics_mode,
+        cfg.enable_sc_official,
+        &LaunchMode::Deck { category, deck },
+        &state.tracker,
+        &state.logger,
+    )
+}
+
+#[tauri::command]
+fn launch_replay_file_cmd(
+    state: State<'_, AppState>,
+    file_name: Option<String>,
+) -> Result<u32, String> {
+    let cfg = snapshot_config(&state)?;
+    launch_game_advanced(
+        &cfg.versions_dir(),
+        &cfg.resources_dir(),
+        &cfg.overlays_dir(),
+        &cfg.userdata_dir(),
+        cfg.enable_prerelease,
+        &cfg.pics_mode,
+        cfg.enable_sc_official,
+        &LaunchMode::Replay { file: file_name },
+        &state.tracker,
+        &state.logger,
+    )
+}
+
+#[tauri::command]
+fn save_custom_servers_cmd(
+    state: State<'_, AppState>,
+    servers: Vec<CustomServerEntry>,
+) -> Result<(), String> {
+    let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
+    cfg.custom_servers = servers;
+    cfg.save()
+}
+
 #[tauri::command]
 fn open_path_in_os(app: AppHandle, path: String) -> Result<(), String> {
     app.opener()
@@ -590,6 +996,8 @@ pub fn run() {
     ));
     let tracker = Arc::new(ProcessTracker::default());
     let pics_cancel = Arc::new(AtomicBool::new(false));
+    let match_cancel = Arc::new(Notify::new());
+    let matching_active = Arc::new(AtomicBool::new(false));
     let initial_versions_dir = cfg.versions_dir();
     let setup_logger = Arc::clone(&logger);
 
@@ -601,6 +1009,9 @@ pub fn run() {
             logger,
             tracker,
             pics_cancel,
+            mycard_session: Mutex::new(None),
+            match_cancel,
+            matching_active,
         })
         .setup(move |app| {
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -659,6 +1070,19 @@ pub fn run() {
             apply_htmod_kernel_update_cmd,
             rollback_htmod_kernel_cmd,
             download_and_open_launcher_installer_cmd,
+            mycard_restore_session_cmd,
+            mycard_login_cmd,
+            mycard_logout_cmd,
+            mycard_get_arena_profile_cmd,
+            mycard_start_match_cmd,
+            mycard_cancel_match_cmd,
+            list_local_decks_cmd,
+            validate_deck_cmd,
+            list_local_replays_cmd,
+            launch_server_room_cmd,
+            launch_deck_file_cmd,
+            launch_replay_file_cmd,
+            save_custom_servers_cmd,
             dismiss_onboarding,
             launch_game,
             detect_mycard_paths,

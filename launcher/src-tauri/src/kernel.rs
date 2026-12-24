@@ -280,8 +280,29 @@ pub fn bootstrap_bundled_kernel(app: &AppHandle, versions_dir: &Path, logger: &A
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum LaunchMode {
+    Main,
+    Deck {
+        category: Option<String>,
+        deck: Option<String>,
+    },
+    Replay {
+        file: Option<String>,
+    },
+    JoinServer {
+        host: String,
+        port: u16,
+        password: String,
+        username: String,
+        deck_category: Option<String>,
+        deck: Option<String>,
+        auto_watch: bool,
+    },
+}
+
 #[allow(clippy::too_many_arguments)]
-pub fn build_launch_args(
+pub fn build_launch_args_v2(
     official_snapshot: &Path,
     userdata_dir: &Path,
     assets_dir: Option<&Path>,
@@ -290,7 +311,7 @@ pub fn build_launch_args(
     enable_prerelease: bool,
     pics_mode: &str,
     enable_sc_official: bool,
-    mode: &str,
+    mode: &LaunchMode,
 ) -> Result<Vec<String>, String> {
     let mut args = vec![
         "--workdir".to_string(),
@@ -349,25 +370,103 @@ pub fn build_launch_args(
         }
     }
 
-    // IMPORTANT: mode tail flags MUST come last because gframe.cpp breaks/consumes after -d / -r.
+    // IMPORTANT: mode tail flags MUST come last because gframe.cpp breaks/consumes after -d / -r / -j.
     match mode {
-        "main" => {}
-        "deck" => {
+        LaunchMode::Main => {}
+        LaunchMode::Deck { category, deck } => {
+            if let Some(cat) = category.as_deref().filter(|s| !s.is_empty()) {
+                args.push("--deck-category".to_string());
+                args.push(cat.to_string());
+            }
             args.push("-k".to_string());
             args.push("-d".to_string());
+            if let Some(d) = deck.as_deref().filter(|s| !s.is_empty()) {
+                args.push(d.to_string());
+            }
         }
-        "replay" => {
+        LaunchMode::Replay { file } => {
             args.push("-k".to_string());
             args.push("-r".to_string());
+            if let Some(f) = file.as_deref().filter(|s| !s.is_empty()) {
+                args.push(f.to_string());
+            }
         }
-        other => return Err(format!("不支持的启动模式: {other}")),
+        LaunchMode::JoinServer {
+            host,
+            port,
+            password,
+            username,
+            deck_category,
+            deck,
+            auto_watch,
+        } => {
+            if !username.trim().is_empty() {
+                args.push("-n".to_string());
+                args.push(username.trim().to_string());
+            }
+            args.push("-h".to_string());
+            args.push(host.trim().to_string());
+            args.push("-p".to_string());
+            args.push(port.to_string());
+            if !password.is_empty() {
+                args.push("-w".to_string());
+                args.push(password.clone());
+            }
+            if *auto_watch {
+                args.push("--auto-watch".to_string());
+            }
+            if let Some(cat) = deck_category.as_deref().filter(|s| !s.is_empty()) {
+                args.push("--deck-category".to_string());
+                args.push(cat.to_string());
+            }
+            // Note: in gframe.cpp, `-d <deck>` only sets lastdeck without breaking when followed by `-j`!
+            if let Some(d) = deck.as_deref().filter(|s| !s.is_empty()) {
+                args.push("-d".to_string());
+                args.push(d.to_string());
+            }
+            args.push("-j".to_string());
+        }
     }
 
     Ok(args)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn launch_game_process(
+pub fn build_launch_args(
+    official_snapshot: &Path,
+    userdata_dir: &Path,
+    assets_dir: Option<&Path>,
+    prerelease_snapshot: Option<&Path>,
+    overlays_dir: Option<&Path>,
+    enable_prerelease: bool,
+    pics_mode: &str,
+    enable_sc_official: bool,
+    mode: &str,
+) -> Result<Vec<String>, String> {
+    let lm = match mode {
+        "main" => LaunchMode::Main,
+        "deck" => LaunchMode::Deck {
+            category: None,
+            deck: None,
+        },
+        "replay" => LaunchMode::Replay { file: None },
+        other => return Err(format!("不支持的启动模式: {other}")),
+    };
+    build_launch_args_v2(
+        official_snapshot,
+        userdata_dir,
+        assets_dir,
+        prerelease_snapshot,
+        overlays_dir,
+        enable_prerelease,
+        pics_mode,
+        enable_sc_official,
+        &lm,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn launch_game_advanced(
     versions_dir: &Path,
     resources_dir: &Path,
     overlays_dir: &Path,
@@ -375,7 +474,7 @@ pub fn launch_game_process(
     enable_prerelease: bool,
     pics_mode: &str,
     enable_sc_official: bool,
-    mode: &str,
+    mode: &LaunchMode,
     tracker: &ProcessTracker,
     logger: &AppLogger,
 ) -> Result<u32, String> {
@@ -404,7 +503,7 @@ pub fn launch_game_process(
     fs::create_dir_all(userdata_dir)
         .map_err(|e| format!("创建用户数据目录失败: {e}"))?;
 
-    let args = build_launch_args(
+    let args = build_launch_args_v2(
         &official_snapshot,
         userdata_dir,
         assets_dir.as_deref(),
@@ -417,8 +516,7 @@ pub fn launch_game_process(
     )?;
 
     logger.info(format!(
-        "启动游戏 ({}): {} {}",
-        mode,
+        "启动游戏: {} {}",
         exe_path.display(),
         args.join(" ")
     ));
@@ -435,6 +533,42 @@ pub fn launch_game_process(
     let pid = child.id();
     tracker.register(child);
     Ok(pid)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn launch_game_process(
+    versions_dir: &Path,
+    resources_dir: &Path,
+    overlays_dir: &Path,
+    userdata_dir: &Path,
+    enable_prerelease: bool,
+    pics_mode: &str,
+    enable_sc_official: bool,
+    mode: &str,
+    tracker: &ProcessTracker,
+    logger: &AppLogger,
+) -> Result<u32, String> {
+    let lm = match mode {
+        "main" => LaunchMode::Main,
+        "deck" => LaunchMode::Deck {
+            category: None,
+            deck: None,
+        },
+        "replay" => LaunchMode::Replay { file: None },
+        other => return Err(format!("不支持的启动模式: {other}")),
+    };
+    launch_game_advanced(
+        versions_dir,
+        resources_dir,
+        overlays_dir,
+        userdata_dir,
+        enable_prerelease,
+        pics_mode,
+        enable_sc_official,
+        &lm,
+        tracker,
+        logger,
+    )
 }
 
 #[cfg(test)]
@@ -500,6 +634,31 @@ mod tests {
 
         let main_args = build_launch_args(&official, &userdata, None, None, None, false, "default", false, "main").unwrap();
         assert!(!main_args.contains(&"-k".to_string()));
+
+        let join_args = build_launch_args_v2(
+            &official,
+            &userdata,
+            Some(&assets),
+            Some(&pre),
+            Some(&overlays),
+            true,
+            "jp",
+            true,
+            &LaunchMode::JoinServer {
+                host: "tiramisu.moenext.com".to_string(),
+                port: 8911,
+                password: "secret".to_string(),
+                username: "Duelist".to_string(),
+                deck_category: Some("meta".to_string()),
+                deck: Some("BlueEyes".to_string()),
+                auto_watch: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(join_args.last().map(String::as_str), Some("-j"));
+        assert!(join_args.windows(2).any(|w| w == ["-h", "tiramisu.moenext.com"]));
+        assert!(join_args.windows(2).any(|w| w == ["-p", "8911"]));
+        assert!(join_args.windows(2).any(|w| w == ["-d", "BlueEyes"]));
 
         let _ = fs::remove_dir_all(&dir);
     }

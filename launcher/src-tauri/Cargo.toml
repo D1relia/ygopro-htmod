@@ -37,3 +37,4 @@ image = { version = "0.25", default-features = false, features = ["webp", "jpeg"
 regex = "1"
 md5 = "0.7"
 base64 = "0.22"
+keyring = { version = "3", features = ["windows-native", "apple-native"] }

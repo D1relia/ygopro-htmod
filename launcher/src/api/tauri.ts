@@ -3,16 +3,24 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   ActiveResourcesPointer,
   AppOverview,
+  ArenaProfile,
   CompatSyncReport,
+  CustomServerEntry,
+  DeckSummary,
+  DeckValidationResult,
   DiagnosticsInfo,
   ImportReport,
+  MatchStatusEvent,
   MigrationProgressEvent,
   MirrorLatency,
+  MyCardAccountInfo,
   OverlayProgressEvent,
   PicsSyncReport,
+  ReplaySummary,
   ScOverlayReport,
   SelfUpdateCheckResult,
   SelfUpdateProgressEvent,
+  SrvproRoomOptions,
   SyncProgressEvent,
   SystemConfValues,
   UpdateCheckResult,
@@ -62,6 +70,48 @@ export const api = {
   getDiagnostics: () => invoke<DiagnosticsInfo>("get_diagnostics_cmd"),
   openPath: (path: string) => invoke<void>("open_path_in_os", { path }),
 
+  // Phase 3: MyCard Arena, Lobby, Decks & Replays
+  mycardRestoreSession: () => invoke<MyCardAccountInfo>("mycard_restore_session_cmd"),
+  mycardLogin: (account: string, password: string) =>
+    invoke<MyCardAccountInfo>("mycard_login_cmd", { account, password }),
+  mycardLogout: () => invoke<void>("mycard_logout_cmd"),
+  mycardGetArenaProfile: (username: string, limit = 20) =>
+    invoke<ArenaProfile>("mycard_get_arena_profile_cmd", { username, limit }),
+  mycardStartMatch: (arena: "athletic" | "entertain", deckRelPath: string) =>
+    invoke<number>("mycard_start_match_cmd", { arena, deckRelPath }),
+  mycardCancelMatch: () => invoke<void>("mycard_cancel_match_cmd"),
+  listLocalDecks: () => invoke<DeckSummary[]>("list_local_decks_cmd"),
+  validateDeck: (relPath: string, lflistTitle?: string) =>
+    invoke<DeckValidationResult>("validate_deck_cmd", {
+      relPath,
+      lflistTitle: lflistTitle || null,
+    }),
+  listLocalReplays: () => invoke<ReplaySummary[]>("list_local_replays_cmd"),
+  launchServerRoom: (params: {
+    host: string;
+    port: number;
+    password?: string;
+    roomOptions?: SrvproRoomOptions;
+    nickname?: string;
+    deckRelPath?: string;
+    autoWatch?: boolean;
+  }) =>
+    invoke<number>("launch_server_room_cmd", {
+      host: params.host,
+      port: params.port,
+      password: params.password ?? null,
+      roomOptions: params.roomOptions ?? null,
+      nickname: params.nickname ?? null,
+      deckRelPath: params.deckRelPath ?? null,
+      autoWatch: params.autoWatch ?? false,
+    }),
+  launchDeckFile: (relPath?: string) =>
+    invoke<number>("launch_deck_file_cmd", { relPath: relPath || null }),
+  launchReplayFile: (fileName?: string) =>
+    invoke<number>("launch_replay_file_cmd", { fileName: fileName || null }),
+  saveCustomServers: (servers: CustomServerEntry[]) =>
+    invoke<void>("save_custom_servers_cmd", { servers }),
+
   onSyncProgress: (handler: (evt: SyncProgressEvent) => void): Promise<UnlistenFn> =>
     listen<SyncProgressEvent>("sync-progress", (e) => handler(e.payload)),
   onMigrationProgress: (
@@ -76,6 +126,8 @@ export const api = {
     handler: (evt: SelfUpdateProgressEvent) => void
   ): Promise<UnlistenFn> =>
     listen<SelfUpdateProgressEvent>("self-update-progress", (e) => handler(e.payload)),
+  onMatchStatus: (handler: (evt: MatchStatusEvent) => void): Promise<UnlistenFn> =>
+    listen<MatchStatusEvent>("match-status", (e) => handler(e.payload)),
 };
 
 export function formatBytes(bytes: number): string {

@@ -1,14 +1,25 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Play,
+  Swords,
+  Globe,
   Layers,
-  Film,
+  LogIn,
+  LogOut,
+  User,
   FolderSync,
-  CheckCircle2,
-  AlertCircle,
 } from "lucide-react";
 import { api, formatBytes } from "../api/tauri";
-import type { AppOverview, NavPage, SyncProgressEvent } from "../types/api";
+import { MyCardLoginModal } from "../components/MyCardLoginModal";
+import { ArenaTab } from "../components/ArenaTab";
+import { LobbyTab } from "../components/LobbyTab";
+import { DecksReplaysTab } from "../components/DecksReplaysTab";
+import type {
+  AppOverview,
+  MyCardAccountInfo,
+  NavPage,
+  SyncProgressEvent,
+} from "../types/api";
 
 interface PlayPageProps {
   overview: AppOverview;
@@ -18,6 +29,8 @@ interface PlayPageProps {
   onNavigate: (page: NavPage) => void;
 }
 
+type PlaySubTab = "arena" | "lobby" | "decks";
+
 export function PlayPage({
   overview,
   syncProgress,
@@ -25,26 +38,36 @@ export function PlayPage({
   onRefresh,
   onNavigate,
 }: PlayPageProps) {
-  const [launching, setLaunching] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [subTab, setSubTab] = useState<PlaySubTab>("arena");
+  const [account, setAccount] = useState<MyCardAccountInfo>({
+    logged_in: false,
+    username: null,
+    saved_in_keyring: false,
+  });
+  const [showLogin, setShowLogin] = useState(false);
+  const [launchingMain, setLaunchingMain] = useState(false);
+
+  useEffect(() => {
+    api.mycardRestoreSession().then(setAccount).catch(() => {});
+  }, []);
 
   const canLaunch = overview.kernel_ready && overview.resources_ready;
-  const preReady = Boolean(overview.resources.prerelease_snapshot);
 
-  const handleLaunch = async (mode: "main" | "deck" | "replay") => {
-    setLaunching(mode);
-    setNotice(null);
+  const handleLaunchMain = async () => {
+    setLaunchingMain(true);
     try {
-      const pid = await api.launchGame(mode);
-      const label =
-        mode === "main" ? "决斗客户端" : mode === "deck" ? "卡组编辑" : "录像回放";
-      setNotice({ kind: "ok", text: `已启动${label}（PID: ${pid}）。` });
+      await api.launchGame("main");
       await onRefresh();
-    } catch (e) {
-      setNotice({ kind: "error", text: String(e) });
+    } catch {
+      // ignore error
     } finally {
-      setLaunching(null);
+      setLaunchingMain(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await api.mycardLogout();
+    setAccount({ logged_in: false, username: null, saved_in_keyring: false });
   };
 
   const progressPct = (() => {
@@ -62,189 +85,148 @@ export function PlayPage({
   return (
     <div className="page">
       <div className="page-header">
-        <div>
+        <div className="row-gap">
           <h1 className="page-title">决斗主页</h1>
-        </div>
-        {overview.kernel_meta && (
-          <span className="badge badge--cyan">
-            {overview.kernel_meta.arch} · {overview.kernel_meta.simd.toUpperCase()} ·{" "}
-            {overview.kernel_meta.pro_version_hex}
-          </span>
-        )}
-      </div>
-
-      <section className="glass-card glass-card--hero">
-        <div className="hero-layout">
-          <div>
-            <h2 className="card-title" style={{ fontSize: 17 }}>
-              YGOPro-HTmod 独立客户端
-            </h2>
-            <p className="card-desc" style={{ marginBottom: 0 }}>
-              {canLaunch
-                ? "内核与资源已就绪，支持多开窗口；如需同步资源或迁移数据请前往「控制台」。"
-                : !overview.kernel_ready
-                ? "当前尚未检测到可用内核，请前往「控制台」或「日志诊断」检查状态。"
-                : "尚未完成游戏资源同步，请先前往「控制台」一键初始化。"}
-            </p>
-          </div>
-          <div className="hero-actions">
-            <button
-              className="btn btn--primary btn--lg"
-              disabled={!canLaunch || launching !== null}
-              onClick={() => handleLaunch("main")}
-            >
-              <Play size={16} fill="currentColor" />
-              {launching === "main" ? "启动中…" : "启动决斗客户端"}
-            </button>
-            <button
-              className="btn"
-              disabled={!canLaunch || launching !== null}
-              onClick={() => handleLaunch("deck")}
-            >
-              <Layers size={14} />
-              编辑卡组
-            </button>
-            <button
-              className="btn"
-              disabled={!canLaunch || launching !== null}
-              onClick={() => handleLaunch("replay")}
-            >
-              <Film size={14} />
-              观看录像
-            </button>
+          <div className="row-gap" style={{ gap: 6 }}>
+            <span className={`badge ${overview.resources_ready ? "badge--emerald" : "badge--crimson"}`}>
+              正式 {overview.resources.official_version ?? "待同步"}
+            </span>
+            {overview.enable_prerelease && (
+              <span
+                className={`badge ${
+                  overview.resources.prerelease_snapshot ? "badge--emerald" : "badge--crimson"
+                }`}
+              >
+                先行 {overview.resources.prerelease_version ?? "待同步"}
+              </span>
+            )}
+            {overview.enable_sc_official && (
+              <span className={`badge ${overview.sc_overlay_ready ? "badge--cyan" : "badge--crimson"}`}>
+                简中官译
+              </span>
+            )}
+            {overview.pics_mode !== "default" && (
+              <span className="badge badge--cyan">
+                {overview.pics_mode === "jp" ? "OCG卡图" : "简中卡图"}
+              </span>
+            )}
           </div>
         </div>
-      </section>
 
-      <section className="glass-card">
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <h2 className="card-title" style={{ marginBottom: 0 }}>
-            当前资源状态
-          </h2>
-          <button className="btn" onClick={() => onNavigate("console")}>
-            <FolderSync size={14} />
-            打开控制台
+        <div className="row-gap">
+          {account.logged_in ? (
+            <div className="row-gap" style={{ gap: 6 }}>
+              <span className="badge badge--cyan" style={{ padding: "5px 10px" }}>
+                <User size={12} />
+                {account.username}
+              </span>
+              <button
+                className="btn"
+                style={{ padding: "5px 10px", fontSize: 12 }}
+                onClick={handleLogout}
+              >
+                <LogOut size={13} />
+                退出
+              </button>
+            </div>
+          ) : (
+            <button
+              className="btn"
+              style={{ padding: "5px 11px", fontSize: 12 }}
+              onClick={() => setShowLogin(true)}
+            >
+              <LogIn size={13} />
+              登录 MyCard
+            </button>
+          )}
+          <button
+            className="btn btn--primary"
+            style={{ padding: "6px 13px", fontSize: 12.5 }}
+            disabled={!canLaunch || launchingMain}
+            onClick={handleLaunchMain}
+          >
+            <Play size={13} fill="currentColor" />
+            {launchingMain ? "启动中…" : "启动客户端"}
           </button>
         </div>
+      </div>
 
-        <div className="grid-2">
-          <div className="switch-row">
-            <div>
-              <div className="switch-row__title">官方正式资源包</div>
-              <div className="switch-row__hint">
-                版本：{overview.resources.official_version ?? "未安装"}
-              </div>
-            </div>
-            {overview.resources_ready ? (
-              <span className="badge badge--emerald">
-                <CheckCircle2 size={12} /> 已就绪
-              </span>
-            ) : (
-              <span className="badge badge--crimson">
-                <AlertCircle size={12} /> 待同步
-              </span>
-            )}
-          </div>
+      {!canLaunch && (
+        <div className="banner banner--info row-between">
+          <span>内核或 MyCard 游戏资源尚未就绪，请先前往控制台完成初始化。</span>
+          <button className="btn btn--primary" onClick={() => onNavigate("console")}>
+            <FolderSync size={13} />
+            前往控制台
+          </button>
+        </div>
+      )}
 
-          <div className="switch-row">
-            <div>
-              <div className="switch-row__title">超先行卡 (Super Pre-release)</div>
-              <div className="switch-row__hint">
-                {overview.enable_prerelease
-                  ? `版本：${overview.resources.prerelease_version ?? "未安装"}`
-                  : "已手动关闭"}
-              </div>
-            </div>
-            {!overview.enable_prerelease ? (
-              <span className="badge badge--cyan">已关闭</span>
-            ) : preReady ? (
-              <span className="badge badge--emerald">
-                <CheckCircle2 size={12} /> 自动更新
-              </span>
-            ) : (
-              <span className="badge badge--crimson">
-                <AlertCircle size={12} /> 待同步
-              </span>
-            )}
-          </div>
-
-          <div className="switch-row">
-            <div>
-              <div className="switch-row__title">简中官方译名覆写</div>
-              <div className="switch-row__hint">
-                {overview.enable_sc_official
-                  ? overview.sc_overlay_ready
-                    ? "已挂载"
-                    : "待生成"
-                  : "未开启"}
-              </div>
-            </div>
-            <span
-              className={`badge ${
-                overview.enable_sc_official && overview.sc_overlay_ready
-                  ? "badge--emerald"
-                  : "badge--cyan"
-              }`}
-            >
-              {overview.enable_sc_official
-                ? overview.sc_overlay_ready
-                  ? "已启用"
-                  : "待更新"
-                : "默认"}
+      {(syncing || (syncProgress && syncProgress.stage !== "done")) && syncProgress && (
+        <div className="progress-box" style={{ marginTop: 0 }}>
+          <div className="row-between" style={{ fontSize: 12 }}>
+            <span>{syncProgress.message}</span>
+            <span style={{ color: "var(--cyan-soft)" }}>
+              {syncProgress.bytes_total > 0
+                ? `${formatBytes(syncProgress.bytes_downloaded)} / ${formatBytes(
+                    syncProgress.bytes_total
+                  )}`
+                : syncProgress.total > 0
+                ? `${syncProgress.current} / ${syncProgress.total}`
+                : ""}
             </span>
           </div>
-
-          <div className="switch-row">
-            <div>
-              <div className="switch-row__title">高清卡图覆写</div>
-              <div className="switch-row__hint">
-                {overview.pics_mode === "jp"
-                  ? `日文 OCG（${overview.pics_jp_count} 张）`
-                  : overview.pics_mode === "sc"
-                  ? `简体中文（${overview.pics_sc_count} 张）`
-                  : "官方默认"}
-              </div>
-            </div>
-            <span
-              className={`badge ${
-                overview.pics_mode !== "default" ? "badge--emerald" : "badge--cyan"
-              }`}
-            >
-              {overview.pics_mode === "jp"
-                ? "OCG"
-                : overview.pics_mode === "sc"
-                ? "简中"
-                : "默认"}
-            </span>
+          <div className="progress-track">
+            <div className="progress-bar" style={{ width: `${progressPct}%` }} />
           </div>
         </div>
+      )}
 
-        {(syncing || (syncProgress && syncProgress.stage !== "done")) && syncProgress && (
-          <div className="progress-box">
-            <div className="row-between" style={{ fontSize: 12 }}>
-              <span>{syncProgress.message}</span>
-              <span style={{ color: "var(--cyan-soft)" }}>
-                {syncProgress.bytes_total > 0
-                  ? `${formatBytes(syncProgress.bytes_downloaded)} / ${formatBytes(
-                      syncProgress.bytes_total
-                    )}${
-                      syncProgress.speed_bps > 0
-                        ? ` · ${formatBytes(syncProgress.speed_bps)}/s`
-                        : ""
-                    }`
-                  : syncProgress.total > 0
-                  ? `${syncProgress.current} / ${syncProgress.total}`
-                  : ""}
-              </span>
-            </div>
-            <div className="progress-track">
-              <div className="progress-bar" style={{ width: `${progressPct}%` }} />
-            </div>
-          </div>
-        )}
-      </section>
+      <div className="subtabs-bar">
+        <button
+          className={`subtab-btn ${subTab === "arena" ? "subtab-btn--active" : ""}`}
+          onClick={() => setSubTab("arena")}
+        >
+          <Swords size={14} />
+          竞技匹配
+        </button>
+        <button
+          className={`subtab-btn ${subTab === "lobby" ? "subtab-btn--active" : ""}`}
+          onClick={() => setSubTab("lobby")}
+        >
+          <Globe size={14} />
+          社区大厅
+        </button>
+        <button
+          className={`subtab-btn ${subTab === "decks" ? "subtab-btn--active" : ""}`}
+          onClick={() => setSubTab("decks")}
+        >
+          <Layers size={14} />
+          卡组与录像
+        </button>
+      </div>
 
-      {notice && <div className={`banner banner--${notice.kind}`}>{notice.text}</div>}
+      {subTab === "arena" ? (
+        <ArenaTab
+          overview={overview}
+          account={account}
+          onOpenLogin={() => setShowLogin(true)}
+          onRefreshOverview={onRefresh}
+        />
+      ) : subTab === "lobby" ? (
+        <LobbyTab overview={overview} onRefreshOverview={onRefresh} />
+      ) : (
+        <DecksReplaysTab overview={overview} onRefreshOverview={onRefresh} />
+      )}
+
+      {showLogin && (
+        <MyCardLoginModal
+          onClose={() => setShowLogin(false)}
+          onSuccess={(info) => {
+            setAccount(info);
+            setShowLogin(false);
+          }}
+        />
+      )}
     </div>
   );
 }

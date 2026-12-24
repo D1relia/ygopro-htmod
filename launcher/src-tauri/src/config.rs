@@ -12,6 +12,14 @@ fn default_pics_mode() -> String {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomServerEntry {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherConfig {
     pub data_root: PathBuf,
     #[serde(default = "default_true")]
@@ -24,6 +32,10 @@ pub struct LauncherConfig {
     pub pics_mode: String,
     #[serde(default)]
     pub custom_mirror_prefix: Option<String>,
+    #[serde(default)]
+    pub custom_servers: Vec<CustomServerEntry>,
+    #[serde(default)]
+    pub last_arena_deck: Option<String>,
     #[serde(default)]
     pub last_mycard_dir: Option<String>,
     #[serde(default)]
@@ -39,6 +51,8 @@ impl Default for LauncherConfig {
             enable_sc_official: false,
             pics_mode: default_pics_mode(),
             custom_mirror_prefix: None,
+            custom_servers: Vec::new(),
+            last_arena_deck: None,
             last_mycard_dir: None,
             onboarding_dismissed: false,
         }
