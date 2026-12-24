@@ -180,6 +180,7 @@ async fn start_resource_sync(
 fn set_prerelease_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
     let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
     cfg.enable_prerelease = enabled;
+    cfg.prerelease_explicitly_set = true;
     cfg.save()?;
     state
         .logger
@@ -373,8 +374,9 @@ pub fn run() {
         .setup(move |app| {
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YGOPro-HTmod")
-                .inner_size(1060.0, 680.0)
-                .min_inner_size(920.0, 600.0)
+                .inner_size(940.0, 600.0)
+                .min_inner_size(760.0, 500.0)
+                .visible(false)
                 .center();
 
             #[cfg(target_os = "macos")]
@@ -386,7 +388,26 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let builder = builder.decorations(false);
 
-            builder.build()?;
+            let window = builder.build()?;
+            if let Some(monitor) = window
+                .current_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| window.primary_monitor().ok().flatten())
+            {
+                let scale = monitor.scale_factor().max(1.0);
+                let work = monitor.work_area().size;
+                let work_w = work.width as f64 / scale;
+                let work_h = work.height as f64 / scale;
+                let target_w = 940.0_f64.min((work_w * 0.84).max(680.0));
+                let target_h = 600.0_f64.min((work_h * 0.84).max(460.0));
+                let min_w = 760.0_f64.min(target_w);
+                let min_h = 500.0_f64.min(target_h);
+                let _ = window.set_min_size(Some(tauri::LogicalSize::new(min_w, min_h)));
+                let _ = window.set_size(tauri::LogicalSize::new(target_w, target_h));
+                let _ = window.center();
+            }
+            let _ = window.show();
 
             bootstrap_bundled_kernel(app.handle(), &initial_versions_dir, &setup_logger);
             Ok(())

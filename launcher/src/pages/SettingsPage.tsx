@@ -174,8 +174,9 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
               value={conf.resolution_preset}
               onChange={(e) => update("resolution_preset", Number(e.target.value))}
             >
+              <option value={0}>自动匹配桌面分辨率 (推荐)</option>
               <option value={720}>1280 × 720 (720p)</option>
-              <option value={900}>1600 × 900 (900p 推荐)</option>
+              <option value={900}>1600 × 900</option>
               <option value={1080}>1920 × 1080 (1080p)</option>
               <option value={1440}>2560 × 1440 (2K)</option>
             </select>

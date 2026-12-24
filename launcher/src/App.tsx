@@ -1,35 +1,113 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/tauri";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
-import { HomePage } from "./pages/HomePage";
-import { CompatPage } from "./pages/CompatPage";
+import { PlayPage } from "./pages/PlayPage";
+import { ConsolePage } from "./pages/ConsolePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
 import type { AppOverview, NavPage, SyncProgressEvent } from "./types/api";
 
 export function App() {
-  const [page, setPage] = useState<NavPage>("home");
+  const [page, setPage] = useState<NavPage>("console");
   const [overview, setOverview] = useState<AppOverview | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<SyncProgressEvent | null>(null);
 
-  const refresh = useCallback(async () => {
+  const initializedRouteRef = useRef(false);
+  const autoCheckDoneRef = useRef(false);
+  const syncingRef = useRef(false);
+
+  const refresh = useCallback(async (): Promise<AppOverview | null> => {
     try {
       const data = await api.getAppOverview();
       setOverview(data);
+      return data;
     } catch {
-      // keep existing state on transient error
+      return null;
     }
   }, []);
 
+  const handleStartSync = useCallback(
+    async (seedDir?: string, alsoImportUserdata?: boolean) => {
+      if (syncingRef.current) return;
+      syncingRef.current = true;
+      setSyncing(true);
+      setSyncProgress({
+        stage: "init",
+        message: "正在连接 MyCard 官方资源接口…",
+        current: 0,
+        total: 0,
+        bytes_downloaded: 0,
+        bytes_total: 0,
+        speed_bps: 0,
+        mirror: "sapi.moecube.com",
+      });
+      try {
+        await api.startResourceSync(seedDir, alsoImportUserdata);
+        await refresh();
+      } catch (err) {
+        setSyncProgress({
+          stage: "error",
+          message: `同步失败：${String(err)}`,
+          current: 0,
+          total: 0,
+          bytes_downloaded: 0,
+          bytes_total: 0,
+          speed_bps: 0,
+          mirror: "",
+        });
+      } finally {
+        syncingRef.current = false;
+        setSyncing(false);
+      }
+    },
+    [refresh]
+  );
+
+  const handleTogglePrerelease = useCallback(async () => {
+    if (!overview) return;
+    const next = !overview.enable_prerelease;
+    await api.setPrereleaseEnabled(next);
+    const updated = await refresh();
+    if (next && updated && updated.resources_ready && !updated.resources.prerelease_snapshot) {
+      const seedDir =
+        updated.last_mycard_dir || updated.detected_mycard_dirs[0] || undefined;
+      void handleStartSync(seedDir, false);
+    }
+  }, [overview, refresh, handleStartSync]);
+
   useEffect(() => {
-    refresh();
+    refresh().then((data) => {
+      if (!data) return;
+      if (!initializedRouteRef.current) {
+        initializedRouteRef.current = true;
+        setPage(data.resources_ready ? "play" : "console");
+      }
+      if (
+        !autoCheckDoneRef.current &&
+        data.resources_ready &&
+        !data.is_syncing &&
+        data.running_game_count === 0
+      ) {
+        autoCheckDoneRef.current = true;
+        api
+          .checkResourceUpdates()
+          .then((res) => {
+            if (res.official_needs_update || res.prerelease_needs_update) {
+              const seedDir =
+                data.last_mycard_dir || data.detected_mycard_dirs[0] || undefined;
+              void handleStartSync(seedDir, false);
+            }
+          })
+          .catch(() => {});
+      }
+    });
     const timer = window.setInterval(() => {
-      refresh();
+      void refresh();
     }, 3500);
     return () => window.clearInterval(timer);
-  }, [refresh]);
+  }, [refresh, handleStartSync]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -45,37 +123,6 @@ export function App() {
       unlisten?.();
     };
   }, []);
-
-  const handleStartSync = async (seedDir?: string, alsoImportUserdata?: boolean) => {
-    setSyncing(true);
-    setSyncProgress({
-      stage: "init",
-      message: "正在连接 MyCard 官方资源接口…",
-      current: 0,
-      total: 0,
-      bytes_downloaded: 0,
-      bytes_total: 0,
-      speed_bps: 0,
-      mirror: "sapi.moecube.com",
-    });
-    try {
-      await api.startResourceSync(seedDir, alsoImportUserdata);
-      await refresh();
-    } catch (err) {
-      setSyncProgress({
-        stage: "error",
-        message: `同步失败：${String(err)}`,
-        current: 0,
-        total: 0,
-        bytes_downloaded: 0,
-        bytes_total: 0,
-        speed_bps: 0,
-        mirror: "",
-      });
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   return (
     <div className="app-shell">
@@ -93,19 +140,35 @@ export function App() {
             <div className="page">
               <p className="page-subtitle">正在初始化启动器状态…</p>
             </div>
-          ) : page === "home" ? (
-            <HomePage
+          ) : page === "play" ? (
+            <PlayPage
+              overview={overview}
+              syncProgress={syncProgress}
+              syncing={syncing}
+              onRefresh={async () => {
+                await refresh();
+              }}
+              onNavigate={setPage}
+            />
+          ) : page === "settings" ? (
+            <SettingsPage
+              overview={overview}
+              onRefresh={async () => {
+                await refresh();
+              }}
+            />
+          ) : page === "console" ? (
+            <ConsolePage
               overview={overview}
               syncProgress={syncProgress}
               syncing={syncing}
               onStartSync={handleStartSync}
-              onRefresh={refresh}
+              onTogglePrerelease={handleTogglePrerelease}
+              onRefresh={async () => {
+                await refresh();
+              }}
               onNavigate={setPage}
             />
-          ) : page === "compat" ? (
-            <CompatPage overview={overview} onRefresh={refresh} />
-          ) : page === "settings" ? (
-            <SettingsPage overview={overview} onRefresh={refresh} />
           ) : (
             <DiagnosticsPage />
           )}

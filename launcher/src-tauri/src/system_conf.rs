@@ -41,17 +41,17 @@ pub struct SystemConfValues {
 pub fn htmod_recommended_defaults() -> SystemConfValues {
     SystemConfValues {
         modern_ui: true,
-        resolution_preset: 900,
+        resolution_preset: 0,
         antialias: 4,
         use_d3d: false,
         quick_animation: 0,
         draw_field_spell: 1,
-        field_spell_alpha: 100,
+        field_spell_alpha: 45,
         enable_pendulum_scale: 1,
         enable_sound: true,
-        sound_volume: 100,
+        sound_volume: 50,
         enable_music: true,
-        music_volume: 100,
+        music_volume: 50,
         music_mode: 1,
         control_mode: 0,
         automonsterpos: 0,
@@ -59,9 +59,9 @@ pub fn htmod_recommended_defaults() -> SystemConfValues {
         autochain: 0,
         waitchain: 0,
         showchain: 0,
-        auto_save_replay: 1,
+        auto_save_replay: 0,
         swap_yes_no_button: false,
-        confirm_card_select: false,
+        confirm_card_select: true,
         prefer_expansion_script: 0,
         nickname: "Player".to_string(),
         hide_player_name: 0,
@@ -217,16 +217,20 @@ pub fn load_system_conf(userdata_dir: &Path) -> SystemConfValues {
 
 fn build_updates_map(cfg: &SystemConfValues) -> Vec<(&'static str, String)> {
     let preset = match cfg.resolution_preset {
-        720 | 900 | 1080 | 1440 => cfg.resolution_preset,
-        _ => 900,
+        0 | 720 | 900 | 1080 | 1440 => cfg.resolution_preset,
+        _ => 0,
     };
-    let (w, h) = preset_to_dimensions(preset);
     let b = |v: bool| if v { "1" } else { "0" }.to_string();
-    vec![
+    let mut updates = vec![
         ("modern_ui", b(cfg.modern_ui)),
         ("resolution_preset", preset.to_string()),
-        ("window_width", w.to_string()),
-        ("window_height", h.to_string()),
+    ];
+    if preset != 0 {
+        let (w, h) = preset_to_dimensions(preset);
+        updates.push(("window_width", w.to_string()));
+        updates.push(("window_height", h.to_string()));
+    }
+    updates.extend([
         ("antialias", cfg.antialias.to_string()),
         ("htmod_aa_init", "1".to_string()),
         ("use_d3d", b(cfg.use_d3d)),
@@ -252,7 +256,8 @@ fn build_updates_map(cfg: &SystemConfValues) -> Vec<(&'static str, String)> {
         ("nickname", cfg.nickname.trim().to_string()),
         ("hide_player_name", cfg.hide_player_name.to_string()),
         ("locale", cfg.locale.trim().to_string()),
-    ]
+    ]);
+    updates
 }
 
 pub fn patch_system_conf_text(existing: &str, cfg: &SystemConfValues) -> String {
@@ -304,6 +309,24 @@ pub fn save_system_conf_patch(userdata_dir: &Path, cfg: &SystemConfValues) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recommended_defaults_match_htmod_kernel() {
+        let cfg = htmod_recommended_defaults();
+        assert!(cfg.modern_ui);
+        assert_eq!(cfg.resolution_preset, 0);
+        assert_eq!(cfg.antialias, 4);
+        assert_eq!(cfg.field_spell_alpha, 45);
+        assert_eq!(cfg.sound_volume, 50);
+        assert_eq!(cfg.music_volume, 50);
+        assert_eq!(cfg.auto_save_replay, 0);
+        assert!(cfg.confirm_card_select);
+
+        let patched_auto = patch_system_conf_text("", &cfg);
+        assert!(patched_auto.contains("resolution_preset = 0"));
+        assert!(!patched_auto.contains("window_width ="));
+        assert!(!patched_auto.contains("window_height ="));
+    }
 
     #[test]
     fn patch_preserves_comments_order_and_camera_keys() {

@@ -1,4 +1,4 @@
-export type NavPage = "home" | "compat" | "settings" | "diagnostics";
+export type NavPage = "play" | "settings" | "console" | "diagnostics";
 
 export interface KernelVersionMeta {
   app: string;

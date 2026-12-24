@@ -3,11 +3,17 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherConfig {
     pub data_root: PathBuf,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub enable_prerelease: bool,
+    #[serde(default)]
+    pub prerelease_explicitly_set: bool,
     #[serde(default)]
     pub last_mycard_dir: Option<String>,
     #[serde(default)]
@@ -18,7 +24,8 @@ impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             data_root: default_data_root(),
-            enable_prerelease: false,
+            enable_prerelease: true,
+            prerelease_explicitly_set: false,
             last_mycard_dir: None,
             onboarding_dismissed: false,
         }
@@ -50,6 +57,10 @@ impl LauncherConfig {
             if let Ok(mut cfg) = serde_json::from_str::<LauncherConfig>(&raw) {
                 if cfg.data_root.as_os_str().is_empty() {
                     cfg.data_root = default_data_root();
+                }
+                if !cfg.prerelease_explicitly_set && !cfg.enable_prerelease {
+                    cfg.enable_prerelease = true;
+                    let _ = cfg.save();
                 }
                 return cfg;
             }

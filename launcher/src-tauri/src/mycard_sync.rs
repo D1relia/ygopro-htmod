@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tar::{Archive, EntryType};
 use tauri::{AppHandle, Emitter};
@@ -359,14 +361,33 @@ fn link_or_copy(src: &Path, dst: &Path) -> Result<(), String> {
         .map_err(|e| format!("复制文件失败 {} -> {}: {e}", src.display(), dst.display()))
 }
 
-fn copy_only(src: &Path, dst: &Path) -> Result<(), String> {
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("创建目录失败 {}: {e}", parent.display()))?;
+const SINGLE_READ_VERIFY_LIMIT: u64 = 4 * 1024 * 1024;
+
+fn read_verify_and_write(src: &Path, dst: &Path, expected_sha: &str) -> bool {
+    let Ok(meta) = fs::metadata(src) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
     }
-    fs::copy(src, dst)
-        .map(|_| ())
-        .map_err(|e| format!("复制本地文件失败 {} -> {}: {e}", src.display(), dst.display()))
+    if meta.len() <= SINGLE_READ_VERIFY_LIMIT {
+        let Ok(bytes) = fs::read(src) else {
+            return false;
+        };
+        let actual = hex::encode(Sha256::digest(&bytes));
+        if actual != expected_sha {
+            return false;
+        }
+        fs::write(dst, &bytes).is_ok()
+    } else {
+        let Ok(actual) = sha256_file(src) else {
+            return false;
+        };
+        if actual != expected_sha {
+            return false;
+        }
+        fs::copy(src, dst).is_ok()
+    }
 }
 
 pub fn extract_tar_zst_whitelisted(
@@ -869,13 +890,27 @@ async fn sync_single_package(
     let prev_dir = prev_snapshot_name.map(|n| snapshots_dir.join(n)).filter(|p| p.is_dir());
     let seed_dir = seed_mycard_dir.map(|p| p.to_path_buf()).filter(|p| p.is_dir());
 
+    // Pre-create all unique parent directories once instead of 29k+ create_dir_all calls.
+    let mut unique_parents: HashSet<PathBuf> = HashSet::new();
+    for target_rel in targets.keys() {
+        let dst = staging_dir.join(target_rel);
+        if let Some(parent) = dst.parent() {
+            unique_parents.insert(parent.to_path_buf());
+        }
+    }
+    for parent in unique_parents {
+        fs::create_dir_all(&parent)
+            .map_err(|e| format!("创建暂存子目录失败 {}: {e}", parent.display()))?;
+    }
+
+    let total_targets = targets.len();
     emit_progress(
         app,
         SyncProgressEvent {
             stage: "reusing".to_string(),
-            message: format!("正在比对并复用本地{label}文件（共 {} 项）…", targets.len()),
+            message: format!("正在比对并复用本地{label}文件 (0/{total_targets}，已复用 0)…"),
             current: 0,
-            total: targets.len(),
+            total: total_targets,
             bytes_downloaded: 0,
             bytes_total: 0,
             speed_bps: 0,
@@ -883,49 +918,142 @@ async fn sync_single_package(
         },
     );
 
-    let targets_clone = targets.clone();
+    let items: Vec<(String, String, String)> = targets
+        .iter()
+        .map(|(target_rel, (remote_rel, expected_sha))| {
+            (target_rel.clone(), remote_rel.clone(), expected_sha.clone())
+        })
+        .collect();
     let staging_clone = staging_dir.clone();
+    let app_clone = app.clone();
+    let label_owned = label.to_string();
+
     let (missing, reused_prev, seeded_local) = tokio::task::spawn_blocking(move || {
-        let mut missing_list: Vec<(String, String, String)> = Vec::new();
-        let mut reused_prev = 0usize;
-        let mut seeded_local = 0usize;
+        let worker_count = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 8))
+            .unwrap_or(4);
+        let next_idx = AtomicUsize::new(0);
+        let processed = AtomicUsize::new(0);
+        let reused_prev = AtomicUsize::new(0);
+        let seeded_local = AtomicUsize::new(0);
+        let missing_list: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
+        let last_emit = Mutex::new(Instant::now());
 
-        for (target_rel, (remote_rel, expected_sha)) in targets_clone {
-            let dst = staging_clone.join(&target_rel);
+        std::thread::scope(|scope| {
+            for _ in 0..worker_count {
+                let items_ref = &items;
+                let staging_ref = &staging_clone;
+                let prev_ref = &prev_dir;
+                let seed_ref = &seed_dir;
+                let next_idx_ref = &next_idx;
+                let processed_ref = &processed;
+                let reused_prev_ref = &reused_prev;
+                let seeded_local_ref = &seeded_local;
+                let missing_ref = &missing_list;
+                let last_emit_ref = &last_emit;
+                let app_ref = &app_clone;
+                let label_ref = &label_owned;
 
-            // Step A: hard-link/copy from our own previous snapshot
-            if let Some(prev) = &prev_dir {
-                let candidate = prev.join(&target_rel);
-                if candidate.is_file() {
-                    if let Ok(actual) = sha256_file(&candidate) {
-                        if actual == expected_sha && link_or_copy(&candidate, &dst).is_ok() {
-                            reused_prev += 1;
-                            continue;
+                scope.spawn(move || loop {
+                    let idx = next_idx_ref.fetch_add(1, Ordering::Relaxed);
+                    if idx >= items_ref.len() {
+                        break;
+                    }
+                    let (target_rel, remote_rel, expected_sha) = &items_ref[idx];
+                    let dst = staging_ref.join(target_rel);
+                    let mut matched = false;
+
+                    // Step A: hard-link/copy from our own previous snapshot
+                    if let Some(prev) = prev_ref {
+                        let candidate = prev.join(target_rel);
+                        if candidate.is_file() {
+                            if let Ok(actual) = sha256_file(&candidate) {
+                                if &actual == expected_sha && link_or_copy(&candidate, &dst).is_ok() {
+                                    reused_prev_ref.fetch_add(1, Ordering::Relaxed);
+                                    matched = true;
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            // Step B: read-only seed copy from local MyCard directory (NEVER hardlink!)
-            if let Some(seed) = &seed_dir {
-                let candidate = if is_prerelease {
-                    seed.join(&remote_rel)
-                } else {
-                    seed.join(&target_rel)
-                };
-                if candidate.is_file() {
-                    if let Ok(actual) = sha256_file(&candidate) {
-                        if actual == expected_sha && copy_only(&candidate, &dst).is_ok() {
-                            seeded_local += 1;
-                            continue;
+                    // Step B: read-only single-pass seed from local MyCard directory (NEVER hardlink!)
+                    if !matched {
+                        if let Some(seed) = seed_ref {
+                            let candidate = if is_prerelease {
+                                seed.join(remote_rel)
+                            } else {
+                                seed.join(target_rel)
+                            };
+                            if read_verify_and_write(&candidate, &dst, expected_sha) {
+                                seeded_local_ref.fetch_add(1, Ordering::Relaxed);
+                                matched = true;
+                            }
                         }
                     }
-                }
-            }
 
-            missing_list.push((remote_rel, target_rel, expected_sha));
-        }
-        (missing_list, reused_prev, seeded_local)
+                    if !matched {
+                        if let Ok(mut guard) = missing_ref.lock() {
+                            guard.push((remote_rel.clone(), target_rel.clone(), expected_sha.clone()));
+                        }
+                    }
+
+                    let done = processed_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                    let should_emit = if done == total_targets {
+                        true
+                    } else if let Ok(mut ts) = last_emit_ref.try_lock() {
+                        if ts.elapsed() >= Duration::from_millis(100) {
+                            *ts = Instant::now();
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
+                    if should_emit {
+                        let reused_total = reused_prev_ref.load(Ordering::Relaxed)
+                            + seeded_local_ref.load(Ordering::Relaxed);
+                        emit_progress(
+                            app_ref,
+                            SyncProgressEvent {
+                                stage: "reusing".to_string(),
+                                message: format!(
+                                    "正在比对并复用本地{label_ref}文件 ({done}/{total_targets}，已复用 {reused_total})…"
+                                ),
+                                current: done,
+                                total: total_targets,
+                                bytes_downloaded: 0,
+                                bytes_total: 0,
+                                speed_bps: 0,
+                                mirror: "local".to_string(),
+                            },
+                        );
+                    }
+                });
+            }
+        });
+
+        let reused_prev_val = reused_prev.into_inner();
+        let seeded_local_val = seeded_local.into_inner();
+        let reused_total = reused_prev_val + seeded_local_val;
+        emit_progress(
+            &app_clone,
+            SyncProgressEvent {
+                stage: "reusing".to_string(),
+                message: format!(
+                    "本地{label_owned}文件比对完成 ({total_targets}/{total_targets}，已复用 {reused_total})"
+                ),
+                current: total_targets,
+                total: total_targets,
+                bytes_downloaded: 0,
+                bytes_total: 0,
+                speed_bps: 0,
+                mirror: "local".to_string(),
+            },
+        );
+
+        let missing_final = missing_list.into_inner().unwrap_or_default();
+        (missing_final, reused_prev_val, seeded_local_val)
     })
     .await
     .map_err(|e| format!("本地比对任务异常: {e}"))?;
@@ -1272,6 +1400,26 @@ mod tests {
         assert_eq!(count, 1);
         assert_eq!(fs::read(out_dir.join("strings.conf")).unwrap(), payload);
         assert!(!out_dir.join("ygopro.exe").exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn read_verify_and_write_checks_hash() {
+        let base = std::env::temp_dir().join(format!("htmod_rvw_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let src = base.join("src.bin");
+        let dst = base.join("dst.bin");
+        let data = b"single-pass-seed-data";
+        let good_sha = hex::encode(Sha256::digest(data));
+        let bad_sha = "0".repeat(64);
+        fs::write(&src, data).unwrap();
+
+        assert!(!read_verify_and_write(&src, &dst, &bad_sha));
+        assert!(!dst.exists());
+        assert!(read_verify_and_write(&src, &dst, &good_sha));
+        assert_eq!(fs::read(&dst).unwrap(), data);
 
         let _ = fs::remove_dir_all(&base);
     }
