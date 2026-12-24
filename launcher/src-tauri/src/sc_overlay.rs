@@ -167,7 +167,8 @@ fn is_valid_cards_zip(bytes: &[u8]) -> bool {
     let Ok(mut archive) = ZipArchive::new(reader) else {
         return false;
     };
-    archive.by_name("cards.json").is_ok()
+    let has_cards = archive.by_name("cards.json").is_ok();
+    has_cards
 }
 
 fn format_reqwest_error(err: &reqwest::Error) -> String {
