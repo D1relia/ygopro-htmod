@@ -1,7 +1,7 @@
 # YGOPro-HTmod 独立客户端技术蓝图与开发进度
 
 > 更新时间：2026-12-24  
-> 当前阶段：**Phase 0 已完成（双平台云编译与冒烟验收全绿）**，待进入 Phase 1。
+> 当前阶段：**Phase 1 启动器骨架、核心 Rust 服务、前端 UI 与双链路 CI 已落地（Windows Fast CI 已通过，macOS Fast CI 由后台子 Agent 持续跟进排队）**。
 
 ---
 
@@ -84,12 +84,13 @@ ygopro --workdir <resources/active/official> \
 
 ## 三、后续分期计划
 
-### Phase 1：独立启动器 MVP + 游戏资源增量更新（下一步）
-- [ ] 在仓库根目录新建 `launcher/`（Tauri v2 工程骨架，打通 Windows + macOS 双平台 CI 构建）
-- [ ] 复刻 HTmod 暗色毛玻璃 UI 框架（首页、更新进度、设置页）
-- [ ] Rust 实现 MyCard 官方资源协议（首次下载 + 增量更新 + HTTP 206 断点续传 + Zstd/tar 安全解包 + `active.json` 原子切换 + `fs2` 会话锁）
-- [ ] 实现「老用户数据一键导入」（从本机 MyCard 安全复制 `deck/` 与 `replay/`，不改原文件）与可视化 `system.conf` 设置
-- [ ] 保留兼容入口：「将当前 HTmod 内核同步到本机已有 MyCard」
+### Phase 1：独立启动器 MVP + 游戏资源增量更新（主体已落地，待实机合包验收）
+- [x] 在仓库根目录新建 `launcher/`（Tauri v2 + React/TS + Vite + 模块化原生 CSS 工程骨架，新增 `build-launcher-check.yml` 轻量校验 CI 与 `release-standalone.yml` 双平台 NSIS/DMG 合包工作流）
+- [x] 复刻 HTmod 暗色毛玻璃 UI 框架（无边框自绘标题栏 + 左侧导航：首页/首次引导、数据与兼容、游戏设置、日志诊断）
+- [x] Rust 实现 MyCard 官方资源协议（实测打通 `sapi.moecube.com:444` `/apps.json` + `/release/update/checksums/...` + `POST /release/update/update/...` Metalink v4 XML，支持官方正式包 + 可选超先行卡 `ygopro-super-pre`、HTTP 206 断点续传、多镜像回退、Zstd+Tar 安全白名单解包、本机萌卡只读复用、硬链接快照 + `active.json` 原子切换、`fs2` 锁与进程跟踪）
+- [x] 实现「老用户数据一键导入」（仅复制 `deck/` 与 `replay/`，不导入 `system.conf`，同名跳过）、可视化 `system.conf` 保序增量设置页（含自定义数据目录自动迁移校验）
+- [x] 保留兼容入口：「轻量同步当前 HTmod 内核、贴图与字体到本机已有 MyCard」（macOS 自动执行 `xattr -cr` + ad-hoc 重签名）
+- [ ] 待完成：macOS Fast CI 验收通过 + 触发 `release-standalone.yml` 打出 Windows NSIS 安装包与 macOS Universal DMG 实机联调测试
 
 ### Phase 2：本体签名增量更新 + 原生 Rust 覆写层
 - [ ] 实现 `versions/<build>/` 版本池、Ed25519 签名清单校验、组件差异下载、`--version-json` 隔离自检与 `current.json` 原子切换/回滚
