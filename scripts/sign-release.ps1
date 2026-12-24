@@ -63,9 +63,9 @@ if (-not (Test-Path $pubKey)) {
 function Sign-File([string]$PathToSign) {
     $full = (Resolve-Path $PathToSign).Path
     $sigPath = "$full.sig"
-    & $openssl pkeyutl -sign -inkey $privKey -rawin -in $full -out $sigPath
+    & $openssl pkeyutl -sign -inkey $privKey -rawin -in $full -out $sigPath | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Signing failed for $full" }
-    & $openssl pkeyutl -verify -pubin -inkey $pubKey -rawin -in $full -sigfile $sigPath
+    & $openssl pkeyutl -verify -pubin -inkey $pubKey -rawin -in $full -sigfile $sigPath | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Signature self-verification failed for $sigPath" }
     Write-Host "Signed and verified: $sigPath"
     return $sigPath
