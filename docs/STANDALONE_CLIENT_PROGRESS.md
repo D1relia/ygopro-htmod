@@ -1,7 +1,7 @@
 # YGOPro-HTmod 独立客户端技术蓝图与开发进度
 
 > 更新时间：2026-12-24  
-> 当前阶段：**Phase 1 + Phase 2（原生 Rust 简中官译/卡图覆写层 + Ed25519 签名热更与镜像测速）全部代码已落地，Windows Fast CI 一次全绿，正在构建 Phase 2 Windows NSIS 安装包与 Update Bundle**。
+> 当前阶段：**Phase 1 + Phase 2 + Phase 3（MyCard 竞技匹配 + 社区服大厅 + 本地卡组禁卡表校验与录像）全部代码已落地，等待 Phase 3 Windows Fast CI 与实机安装包验收**。
 
 ---
 
@@ -100,11 +100,13 @@ ygopro --workdir <resources/active/official> \
 - [x] 内置多组 GitHub 国内镜像测速选线与自定义镜像前缀设置；`release-standalone.yml` 新增 `assemble-update-bundle` job 产出 `core-*.zip` / `assets.zip` / `manifest.json`
 - [ ] 待完成：Phase 2 Windows NSIS 实机验收（简中官译、OCG/简中卡图、镜像测速、签名验签闭环）与 macOS Universal DMG 合包验收
 
-### Phase 3：MyCard 竞技模块 + 社区服大厅
-- [ ] 实现 MyCard 登录（`keyring` 加密会话）、合法卡组校验、竞技匹配长轮询与 `-j` 自动拉起 HTmod 进房
-- [ ] 接入 `ygopro/arena/history` 展示月度 PT 走势、胜率统计与近期战绩
-- [ ] 内置 233 / SRVPro 房间列表、一键建房/观战、本地卡组预览与录像一键回放
-- [ ] 完成 Windows 10/11 + macOS (Apple Silicon & Intel) 端到端回归测试
+### Phase 3：MyCard 竞技模块 + 社区服大厅（已落地，待实机验收）
+- [x] 在「决斗主页」内保持 4 项侧边栏不变，采用 3 子页签：`竞技匹配 / 社区大厅 / 卡组与录像`，顶部常驻 MyCard 账号栏与状态胶囊
+- [x] 实现 MyCard 登录（`accounts/signin` → `authUser`，`keyring` 加密存储 Windows DPAPI / macOS Keychain）、竞技/娱乐匹配长轮询（`Basic` 鉴权 + 即时取消）与 `-j` 自动拉起 HTmod 内核进房
+- [x] 接入 `ygopro/arena/user` 与 `ygopro/arena/history` 展示 PT、排名、胜率、内联 SVG PT 走势图与近期战绩（支持查询任意玩家）
+- [x] 内置 MyCard 娱乐服 / 超先行服 / 竞技观战（实时 WebSocket 房间流，支持筛选、加入/观战）+ 233服 / 233先行服 + 自定义 SRVPro 服务器 + 可视化建房与 WindBot 人机对练
+- [x] 完整读取 `userdata/deck/`（含子分类）+ `lflist.conf` 别名感知实时禁卡表校验与一键编辑；读取 `userdata/replay/` 按时间倒序搜索播放
+- [ ] 待完成：Windows 10/11 Phase 3 实机端到端验收 + macOS Universal DMG 错峰构建与验收
 
 ---
 
