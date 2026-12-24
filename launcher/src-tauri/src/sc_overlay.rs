@@ -703,7 +703,7 @@ pub fn repair_polluted_sc_overlay_if_needed(overlays_dir: &Path, logger: &AppLog
                 "已自动清理 sc_official.cdb 中 {count} 条含 \\t 残留的卡片文本"
             ));
         }
-    }
+    };
 }
 
 pub async fn update_sc_overlay(
