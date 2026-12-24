@@ -50,7 +50,7 @@ use std::sync::{Arc, Mutex};
 use system_conf::{
     htmod_recommended_defaults, load_system_conf, save_system_conf_patch, SystemConfValues,
 };
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Notify;
 

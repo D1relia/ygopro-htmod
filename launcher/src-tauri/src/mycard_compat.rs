@@ -176,6 +176,7 @@ pub fn sync_htmod_to_mycard(versions_dir: &Path, mycard_dir: &Path) -> Result<Co
     let (_ptr, _ver_dir, exe_path, assets_dir) = resolve_active_kernel_paths(versions_dir)
         .ok_or_else(|| "当前没有已就绪的 HTmod 内核可供同步。".to_string())?;
 
+    #[allow(unused_mut)]
     let mut macos_resigned = false;
 
     #[cfg(windows)]

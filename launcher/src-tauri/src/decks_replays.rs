@@ -277,7 +277,7 @@ fn load_card_alias_and_names(
                     }
                 }
             }
-        }
+        };
     }
     (aliases, names)
 }
