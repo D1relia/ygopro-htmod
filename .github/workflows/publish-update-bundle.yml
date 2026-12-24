@@ -1,0 +1,64 @@
+name: Publish Update Bundle to Release (Unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Workflow run ID that produced HTmod-Update-Bundle'
+        required: true
+        type: string
+      release_tag:
+        description: 'Target GitHub Release tag (e.g. 1.24)'
+        required: true
+        default: '1.24'
+        type: string
+      release_notes:
+        description: 'Optional release notes update (leave empty to keep existing)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download HTmod-Update-Bundle from run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bundle
+          gh run download "${{ inputs.run_id }}" \
+            -R "${{ github.repository }}" \
+            -n HTmod-Update-Bundle \
+            -D bundle
+          ls -lh bundle
+
+      - name: Upload bundle assets to GitHub Release (unsigned)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if ! gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              -R "${{ github.repository }}" \
+              --title "Update $TAG" \
+              --notes "YGOPro-HTmod $TAG standalone client release bundle." \
+              --latest
+          fi
+
+          gh release upload "$TAG" bundle/* \
+            -R "${{ github.repository }}" \
+            --clobber
+
+          if [ -n "${{ inputs.release_notes }}" ]; then
+            gh release edit "$TAG" \
+              -R "${{ github.repository }}" \
+              --notes "${{ inputs.release_notes }}" \
+              --latest
+          fi
+
+          echo "Uploaded unsigned bundle to release $TAG. Sign locally with: ./scripts/sign-release.ps1 -ReleaseTag $TAG"
