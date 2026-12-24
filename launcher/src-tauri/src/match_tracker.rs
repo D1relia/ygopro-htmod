@@ -476,6 +476,12 @@ pub fn parse_setnames_from_text(text: &str) -> HashMap<u16, String> {
             .split('\t')
             .next()
             .unwrap_or("")
+            .split("\\t")
+            .next()
+            .unwrap_or("")
+            .split('|')
+            .next()
+            .unwrap_or("")
             .trim()
             .to_string();
         if code > 0 && !name.is_empty() && name != "N/A" {
@@ -1372,6 +1378,10 @@ mod tests {
         let catalog = CardCatalog { cards, setnames };
         let main = vec![14558127, 14558127, 14558127, 23434538, 23434538, 1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15];
         assert_eq!(catalog.detect_archetype(&main, &[]), "奥艺+狱神");
+
+        let parsed = parse_setnames_from_text("!setname 0x201 狱神\\t獄神\n!setname 0x203 星宿\tドラゴンテイル\n");
+        assert_eq!(parsed.get(&0x201).map(String::as_str), Some("狱神"));
+        assert_eq!(parsed.get(&0x203).map(String::as_str), Some("星宿"));
     }
 
     #[test]

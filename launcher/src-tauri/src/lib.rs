@@ -1104,6 +1104,7 @@ pub fn run() {
         current_platform(),
         cfg.data_root.display()
     ));
+    sc_overlay::repair_polluted_sc_overlay_if_needed(&cfg.overlays_dir(), &logger);
     let tracker = Arc::new(ProcessTracker::default());
     let pics_cancel = Arc::new(AtomicBool::new(false));
     let match_cancel = Arc::new(Notify::new());

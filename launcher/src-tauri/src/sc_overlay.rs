@@ -91,10 +91,11 @@ pub fn normalize_setname_file_text(text: &str) -> String {
     let mut out = Vec::new();
     for line in text.lines() {
         if line.trim_start().starts_with("!setname") {
-            if let Some((main_part, comment)) = line.split_once('\t') {
+            let unescaped = line.replace("\\t", "\t");
+            if let Some((main_part, comment)) = unescaped.split_once('\t') {
                 out.push(format!("{}\t{comment}", normalize_dots(main_part)));
             } else {
-                out.push(normalize_dots(line));
+                out.push(normalize_dots(&unescaped));
             }
         } else {
             out.push(line.to_string());
@@ -110,7 +111,12 @@ pub fn parse_setname_line(line: &str) -> Option<(u32, String)> {
     if !stripped.starts_with("!setname") {
         return None;
     }
-    let main_part = stripped.split('\t').next()?.trim();
+    let main_part = stripped
+        .split('\t')
+        .next()?
+        .split("\\t")
+        .next()?
+        .trim();
     let mut parts = main_part.split_whitespace();
     let _tag = parts.next()?;
     let hex_code = parts.next()?;
@@ -634,6 +640,70 @@ fn apply_sc_translation(
 
 pub fn sc_overlay_is_ready(overlays_dir: &Path) -> bool {
     overlays_dir.join("sc_official").join("sc_official.cdb").is_file()
+}
+
+/// Self-heal any previously generated `sc_official/strings.conf` and `sc_official.cdb`
+/// that contained literal `\t` suffixes from the old escaped setnames table.
+pub fn repair_polluted_sc_overlay_if_needed(overlays_dir: &Path, logger: &AppLogger) {
+    let out_dir = overlays_dir.join("sc_official");
+    let strings_path = out_dir.join("strings.conf");
+    let needs_strings_fix = fs::read_to_string(&strings_path)
+        .map(|s| s.contains("\\t"))
+        .unwrap_or(false);
+    if needs_strings_fix {
+        let fixed = normalize_setname_file_text(BUILTIN_SETNAME_TEXT);
+        if write_atomic_bytes(&strings_path, fixed.as_bytes()).is_ok() {
+            logger.info("已自动修复简中覆写层 strings.conf 中的字面量 \\t 字段注释");
+        }
+    }
+
+    let cdb_path = out_dir.join("sc_official.cdb");
+    if !cdb_path.is_file() {
+        return;
+    }
+    let Ok(mut conn) = Connection::open(&cdb_path) else {
+        return;
+    };
+    let polluted_rows: Vec<(i64, String)> = {
+        let Ok(mut stmt) = conn.prepare("SELECT id, desc FROM texts WHERE desc LIKE '%\\t%'") else {
+            return;
+        };
+        let Ok(iter) = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) else {
+            return;
+        };
+        iter.flatten().collect()
+    };
+    if polluted_rows.is_empty() {
+        return;
+    }
+    let Ok(re) = Regex::new(r"「([^」\r\n]+?)\\t[^」\r\n]*」") else {
+        return;
+    };
+    let mut updates = Vec::new();
+    for (id, desc) in polluted_rows {
+        let cleaned = re.replace_all(&desc, "「$1」").into_owned();
+        if cleaned != desc {
+            updates.push((cleaned, id));
+        }
+    }
+    if updates.is_empty() {
+        return;
+    }
+    if let Ok(tx) = conn.transaction() {
+        let count = updates.len();
+        {
+            if let Ok(mut stmt) = tx.prepare("UPDATE texts SET desc = ?1 WHERE id = ?2") {
+                for (desc, id) in updates {
+                    let _ = stmt.execute(params![desc, id]);
+                }
+            }
+        }
+        if tx.commit().is_ok() {
+            logger.info(format!(
+                "已自动清理 sc_official.cdb 中 {count} 条含 \\t 残留的卡片文本"
+            ));
+        }
+    }
 }
 
 pub async fn update_sc_overlay(

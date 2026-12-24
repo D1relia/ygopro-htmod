@@ -7,7 +7,6 @@ import {
   Layers,
   History,
   Pencil,
-  EyeOff,
   Hand,
 } from "lucide-react";
 import { api } from "../api/tauri";
@@ -235,20 +234,6 @@ export function ArenaTab({
   const handleCancelMatch = async () => {
     await api.mycardCancelMatch();
     setMatching(false);
-  };
-
-  const handleHideMatch = async (rec: EnrichedMatchRecord) => {
-    try {
-      await api.saveMatchOverride(rec.match_key, {
-        my_deck_name: rec.my_deck_name || null,
-        opp_deck_name: rec.opp_deck_name || null,
-        note: rec.note,
-        hidden: true,
-      });
-      await onRefreshProfile();
-    } catch {
-      // ignore
-    }
   };
 
   const formatTimer = (sec: number) => {
@@ -480,20 +465,20 @@ export function ArenaTab({
 
                       <div className="match-card__actions">
                         <span
-                          className={`match-card__outcome ${
+                          className={`badge ${
                             isWin
-                              ? "match-card__outcome--win"
+                              ? "badge--emerald"
                               : isLose
-                              ? "match-card__outcome--lose"
-                              : "match-card__outcome--draw"
+                              ? "badge--crimson"
+                              : "badge--cyan"
                           }`}
+                          style={{ padding: "1px 7px", fontSize: 10.5, fontWeight: 700 }}
                         >
                           {isWin ? "WIN" : isLose ? "LOSE" : "DRAW"}
                         </span>
                         {rec.games.length > 0 && (
                           <button
-                            className="btn btn--xs"
-                            style={{ padding: "2px 7px" }}
+                            className="btn btn--xs match-hand-btn"
                             onClick={() => setDetailTarget({ record: rec, gameIdx: 0 })}
                             title="查看双方起手与完整卡组"
                           >
@@ -502,31 +487,34 @@ export function ArenaTab({
                           </button>
                         )}
                         <button
-                          className="btn btn--xs"
-                          style={{ padding: "2px 6px" }}
+                          className="btn btn--xs match-icon-btn"
                           onClick={() => setEditTarget(rec)}
                           title="编辑卡组标签或修正小局"
                         >
                           <Pencil size={11} />
                         </button>
-                        <button
-                          className="btn btn--xs"
-                          style={{ padding: "2px 6px" }}
-                          onClick={() => void handleHideMatch(rec)}
-                          title="隐藏此条战绩"
-                        >
-                          <EyeOff size={11} />
-                        </button>
                       </div>
                     </div>
 
                     <div className="match-card__meta">
-                      <span className="match-meta-pill">
-                        {sourceTagLabel(rec.source)}
-                        {hasDecks ? ` · ${rec.opponent}` : ""}
-                        {scoreText ? ` · ${scoreText}` : ""}
-                        {dpText ? ` · ${dpText}` : ""}
-                      </span>
+                      <div className="match-meta-row">
+                        <span className="match-source-tag">{sourceTagLabel(rec.source)}</span>
+                        {hasDecks && (
+                          <span className="match-meta-text" title={rec.opponent}>
+                            {rec.opponent}
+                          </span>
+                        )}
+                        {scoreText && <span className="match-meta-score">{scoreText}</span>}
+                        {dpText && (
+                          <span
+                            className={
+                              rec.delta >= 0 ? "match-dp match-dp--pos" : "match-dp match-dp--neg"
+                            }
+                          >
+                            {dpText}
+                          </span>
+                        )}
+                      </div>
                       <span className="match-card__time" title={rec.time}>
                         {formatCompactTime(rec.time)}
                       </span>
