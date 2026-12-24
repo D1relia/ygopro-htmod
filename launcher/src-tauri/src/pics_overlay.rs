@@ -258,6 +258,49 @@ fn collect_existing_ypk_ids(ypk_path: &Path) -> HashSet<u32> {
     existing
 }
 
+fn collect_existing_cache_ids(cache_dir: &Path) -> HashSet<u32> {
+    let mut existing = HashSet::new();
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return existing;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(fname) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let lower = fname.to_ascii_lowercase();
+        if let Some(stem) = lower.strip_suffix(".jpg") {
+            if let Ok(id) = stem.parse::<u32>() {
+                if id > 0 {
+                    existing.insert(id);
+                }
+            }
+        }
+    }
+    existing
+}
+
+fn should_skip_existing_pic(
+    cid: u32,
+    existing_ids: &HashSet<u32>,
+    saved_sig: Option<&str>,
+    sig_key: &str,
+) -> (bool, bool) {
+    if !existing_ids.contains(&cid) {
+        return (false, false);
+    }
+    if saved_sig == Some(sig_key) {
+        return (true, false);
+    }
+    if cid < 100_000_000 && saved_sig.map(|s| s.ends_with(":direct")).unwrap_or(true) {
+        return (true, true);
+    }
+    (false, false)
+}
+
 fn load_pics_state(path: &Path) -> PicsStateFile {
     fs::read_to_string(path)
         .ok()
@@ -481,8 +524,15 @@ pub async fn sync_pics_overlay(
         }
     }
 
+    let all_meta_ok = meta_by_source.len() == sources.len();
     let existing_in_ypk = collect_existing_ypk_ids(&ypk_path);
+    let existing_in_cache = collect_existing_cache_ids(&cache_dir);
+    let mut existing_ids = existing_in_ypk.clone();
+    existing_ids.extend(&existing_in_cache);
     let mut state = load_pics_state(&state_path);
+    let mut state_dirty = false;
+    let mut skipped_uptodate = 0usize;
+    let mut skipped_no_art = 0usize;
 
     let mut jobs: Vec<(u32, String, String)> = Vec::new();
     for cid in &target_ids {
@@ -496,35 +546,82 @@ pub async fn sync_pics_overlay(
         let (preferred_src, sig_key) = match chosen_sig {
             Some(pair) => pair,
             None => {
-                if existing_in_ypk.contains(cid) {
+                if existing_ids.contains(cid) || all_meta_ok {
+                    skipped_no_art += 1;
                     continue;
                 }
                 (sources[0].to_string(), format!("{}:{cid}:direct", sources[0]))
             }
         };
         let key_str = cid.to_string();
-        if existing_in_ypk.contains(cid) && state.sigs.get(&key_str).map(String::as_str) == Some(sig_key.as_str()) {
+        let saved_sig = state.sigs.get(&key_str).map(String::as_str);
+        let (skip, backfill) = should_skip_existing_pic(*cid, &existing_ids, saved_sig, &sig_key);
+        if skip {
+            if backfill {
+                state.sigs.insert(key_str, sig_key);
+                state_dirty = true;
+            }
+            skipped_uptodate += 1;
             continue;
         }
         jobs.push((*cid, preferred_src, sig_key));
     }
     jobs.sort_by_key(|(cid, _, _)| *cid);
 
+    if state_dirty {
+        state.updated_at = Some(Local::now().to_rfc3339());
+        let _ = write_atomic_json(&state_path, &state);
+    }
+
     let total_jobs = jobs.len();
+    logger.info(format!(
+        "卡图扫描完成 ({lang}/{scope}): 目标 {}，已跳过 {skipped_uptodate}（含缓存 {}），索引无图 {skipped_no_art}，待下载 {total_jobs}",
+        target_ids.len(),
+        existing_in_cache.len()
+    ));
+
     if total_jobs == 0 {
-        let total_in_ypk = existing_in_ypk.len();
-        emit_pics(app, "done", format!("{lang} 高清卡图已是最新（共 {total_in_ypk} 张）"), 1, 1, 0.0);
+        let total_in_ypk = if !existing_in_cache.is_empty() {
+            let cache_clone = cache_dir.clone();
+            let ypk_clone = ypk_path.clone();
+            tokio::task::spawn_blocking(move || merge_cache_into_ypk(&cache_clone, &ypk_clone))
+                .await
+                .map_err(|e| format!("打包线程异常: {e}"))??
+        } else {
+            existing_in_ypk.len()
+        };
+        emit_pics(
+            app,
+            "done",
+            format!("{lang} 高清卡图已是最新（已跳过 {skipped_uptodate} 张，包内共 {total_in_ypk} 张）"),
+            1,
+            1,
+            0.0,
+        );
         return Ok(PicsSyncReport {
             lang: lang.to_string(),
             scope: scope.to_string(),
             requested: 0,
             downloaded: 0,
             failed: 0,
-            not_found: 0,
+            not_found: skipped_no_art,
             cancelled: false,
             total_in_ypk,
         });
     }
+
+    emit_pics(
+        app,
+        "downloading",
+        if skipped_uptodate > 0 {
+            format!("已跳过 {skipped_uptodate} 张，正在续传剩余 {total_jobs} 张…")
+        } else {
+            format!("正在同步高清卡图 (0/{total_jobs})…")
+        },
+        0,
+        total_jobs,
+        INITIAL_QPS,
+    );
 
     let limiter = Arc::new(AdaptiveRateLimiter::new(INITIAL_QPS, MIN_QPS));
     let sem = Arc::new(Semaphore::new(MAX_CONCURRENCY));
@@ -665,10 +762,15 @@ pub async fn sync_pics_overlay(
             };
             if should_emit {
                 let ok_now = ok_c.load(Ordering::Relaxed);
+                let prefix = if skipped_uptodate > 0 {
+                    format!("已跳过 {skipped_uptodate} 张 · ")
+                } else {
+                    String::new()
+                };
                 emit_pics(
                     app_opt.as_ref(),
                     "downloading",
-                    format!("正在同步高清卡图 ({done}/{total_jobs}，成功 {ok_now})…"),
+                    format!("{prefix}正在同步高清卡图 ({done}/{total_jobs}，成功 {ok_now})…"),
                     done,
                     total_jobs,
                     limiter_c.current_qps(),
@@ -684,7 +786,7 @@ pub async fn sync_pics_overlay(
     let cancelled = cancel_flag.load(Ordering::Relaxed);
     let downloaded = ok_count.load(Ordering::Relaxed);
     let failed = fail_count.load(Ordering::Relaxed);
-    let not_found = nf_count.load(Ordering::Relaxed);
+    let not_found = nf_count.load(Ordering::Relaxed) + skipped_no_art;
 
     emit_pics(app, "packing", "正在封装卡图至 .ypk 覆写包…", total_jobs, total_jobs, 0.0);
     let cache_clone = cache_dir.clone();
@@ -702,9 +804,9 @@ pub async fn sync_pics_overlay(
     let _ = write_atomic_json(&state_path, &state);
 
     let msg = if cancelled {
-        format!("已取消卡图同步，已保存本次下载的 {downloaded} 张（包内共 {total_in_ypk} 张）")
+        format!("已取消卡图同步，已保存本次下载的 {downloaded} 张（累计已跳过 {skipped_uptodate} 张，包内共 {total_in_ypk} 张）")
     } else {
-        format!("卡图同步完成：新增/更新 {downloaded} 张，跳过/缺失 {not_found} 张，失败 {failed} 张（包内共 {total_in_ypk} 张）")
+        format!("卡图同步完成：新增/更新 {downloaded} 张，已跳过 {skipped_uptodate} 张，无图/缺失 {not_found} 张，失败 {failed} 张（包内共 {total_in_ypk} 张）")
     };
     logger.info(&msg);
     emit_pics(app, "done", msg, total_jobs, total_jobs, 0.0);
@@ -774,5 +876,53 @@ bad.webp: 10
         assert!(ids.contains(&111) && ids.contains(&222));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn collect_cache_ids_and_backfill_skip_logic() {
+        let base = std::env::temp_dir().join(format!("htmod_cache_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("89631139.jpg"), b"ok").unwrap();
+        fs::write(base.join("not_a_card.jpg"), b"skip").unwrap();
+        fs::write(base.join("46986414.txt"), b"skip").unwrap();
+        let ids = collect_existing_cache_ids(&base);
+        assert_eq!(ids.len(), 1);
+        assert!(ids.contains(&89631139));
+        let _ = fs::remove_dir_all(&base);
+
+        let mut existing = HashSet::new();
+        existing.insert(89631139);
+        existing.insert(100000001);
+        // 8-digit card missing state -> skip & backfill
+        assert_eq!(
+            should_skip_existing_pic(89631139, &existing, None, "sc:abc"),
+            (true, true)
+        );
+        // 8-digit card with stale :direct sig -> skip & backfill
+        assert_eq!(
+            should_skip_existing_pic(89631139, &existing, Some("sc:89631139:direct"), "sc:abc"),
+            (true, true)
+        );
+        // 8-digit card with matching sig -> skip without rewrite
+        assert_eq!(
+            should_skip_existing_pic(89631139, &existing, Some("sc:abc"), "sc:abc"),
+            (true, false)
+        );
+        // 8-digit card with different real sig -> re-download
+        assert_eq!(
+            should_skip_existing_pic(89631139, &existing, Some("sc:old"), "sc:new"),
+            (false, false)
+        );
+        // 9-digit pre-release card missing state -> still verify/upgrade
+        assert_eq!(
+            should_skip_existing_pic(100000001, &existing, None, "sc:pre"),
+            (false, false)
+        );
+        // Card not in existing -> download
+        assert_eq!(
+            should_skip_existing_pic(12345678, &existing, None, "sc:new"),
+            (false, false)
+        );
     }
 }
