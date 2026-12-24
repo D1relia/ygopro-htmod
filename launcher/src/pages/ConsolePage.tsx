@@ -535,7 +535,7 @@ export function ConsolePage({
           HTmod 特色覆写层（简中官译 & 高清卡图）
         </h2>
 
-        <div className="grid-2">
+        <div className="grid-2 grid-2--stretch">
           <div className="sub-panel">
             <div className="row-between" style={{ marginBottom: 8 }}>
               <div className="switch-row__title" style={{ fontWeight: 600 }}>
@@ -551,14 +551,16 @@ export function ConsolePage({
             <div className="switch-row__hint" style={{ marginBottom: 10 }}>
               状态：{overview.sc_overlay_ready ? "sc_official.cdb 已就绪" : "未生成"}（直连 YGOCDB 增量同步）
             </div>
-            <button
-              className="btn btn--primary"
-              disabled={!overview.resources_ready || scRunning}
-              onClick={handleUpdateScOverlay}
-            >
-              <RefreshCw size={14} />
-              {scRunning ? "正在更新…" : "更新简中官译"}
-            </button>
+            <div className="sub-panel__footer row-gap">
+              <button
+                className="btn btn--primary"
+                disabled={!overview.resources_ready || scRunning}
+                onClick={handleUpdateScOverlay}
+              >
+                <RefreshCw size={14} />
+                {scRunning ? "正在更新…" : "更新简中官译"}
+              </button>
+            </div>
           </div>
 
           <div className="sub-panel">
@@ -569,43 +571,36 @@ export function ConsolePage({
               </div>
               <div className="tabs">
                 <button
-                  className={`tab-btn ${overview.pics_mode === "default" ? "tab-btn--active" : ""}`}
-                  style={{ padding: "3px 8px", fontSize: 11.5 }}
-                  onClick={() => handleSelectPicsMode("default")}
-                >
-                  默认
-                </button>
-                <button
-                  className={`tab-btn ${overview.pics_mode === "jp" ? "tab-btn--active" : ""}`}
-                  style={{ padding: "3px 8px", fontSize: 11.5 }}
-                  onClick={() => handleSelectPicsMode("jp")}
-                >
-                  OCG ({overview.pics_jp_count})
-                </button>
-                <button
-                  className={`tab-btn ${overview.pics_mode === "sc" ? "tab-btn--active" : ""}`}
-                  style={{ padding: "3px 8px", fontSize: 11.5 }}
+                  className={`tab-btn ${activePicsLang === "sc" ? "tab-btn--active" : ""}`}
+                  style={{ padding: "3px 10px", fontSize: 11.5 }}
                   onClick={() => handleSelectPicsMode("sc")}
                 >
                   简中 ({overview.pics_sc_count})
                 </button>
+                <button
+                  className={`tab-btn ${activePicsLang === "jp" ? "tab-btn--active" : ""}`}
+                  style={{ padding: "3px 10px", fontSize: 11.5 }}
+                  onClick={() => handleSelectPicsMode("jp")}
+                >
+                  OCG ({overview.pics_jp_count})
+                </button>
               </div>
             </div>
-            <div className="row-gap">
+            <div className="sub-panel__footer row-gap">
               <button
                 className="btn btn--primary"
                 disabled={!overview.resources_ready || picsRunning}
-                onClick={() => handleSyncPics(activePicsLang, "decks")}
+                onClick={() => handleSyncPics(activePicsLang, "all")}
               >
                 <Download size={13} />
-                同步卡组{activePicsLang === "jp" ? "OCG" : "简中"}卡图
+                更新全卡图
               </button>
               <button
                 className="btn"
                 disabled={!overview.resources_ready || picsRunning}
-                onClick={() => handleSyncPics(activePicsLang, "all")}
+                onClick={() => handleSyncPics(activePicsLang, "decks")}
               >
-                全卡池同步
+                只更新当前卡组
               </button>
               {picsRunning && (
                 <button

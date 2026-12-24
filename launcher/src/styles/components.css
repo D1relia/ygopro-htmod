@@ -9,10 +9,16 @@
 }
 
 .sub-panel {
+  display: flex;
+  flex-direction: column;
   padding: 12px 14px;
   border-radius: var(--radius-sm);
   background: rgba(11, 17, 32, 0.44);
   border: 1px solid var(--cyan-border-l5);
+}
+
+.sub-panel__footer {
+  margin-top: auto;
 }
 
 .glass-card--hero {
@@ -165,6 +171,10 @@
   align-items: end;
 }
 
+.grid-2--stretch {
+  align-items: stretch;
+}
+
 @media (max-width: 820px) {
   .grid-2 {
     grid-template-columns: 1fr;
@@ -185,6 +195,7 @@
 .input,
 .select {
   width: 100%;
+  min-height: 40px;
   padding: 8px 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--cyan-border-l5);
