@@ -1,7 +1,7 @@
 # YGOPro-HTmod 独立客户端技术蓝图与开发进度
 
 > 更新时间：2026-12-24  
-> 当前阶段：**Phase 1 启动器骨架、核心 Rust 服务、前端 UI 与双链路 CI 已落地（Windows Fast CI 已通过，macOS Fast CI 由后台子 Agent 持续跟进排队）**。
+> 当前阶段：**Phase 1 + Phase 2（原生 Rust 简中官译/卡图覆写层 + Ed25519 签名热更与镜像测速）全部代码已落地，Windows Fast CI 一次全绿，正在构建 Phase 2 Windows NSIS 安装包与 Update Bundle**。
 
 ---
 
@@ -92,10 +92,13 @@ ygopro --workdir <resources/active/official> \
 - [x] 保留兼容入口：「轻量同步当前 HTmod 内核、贴图与字体到本机已有 MyCard」（macOS 自动执行 `xattr -cr` + ad-hoc 重签名）
 - [ ] 待完成：macOS Fast CI 验收通过 + 触发 `release-standalone.yml` 打出 Windows NSIS 安装包与 macOS Universal DMG 实机联调测试
 
-### Phase 2：本体签名增量更新 + 原生 Rust 覆写层
-- [ ] 实现 `versions/<build>/` 版本池、Ed25519 签名清单校验、组件差异下载、`--version-json` 隔离自检与 `current.json` 原子切换/回滚
-- [ ] 将 `sc_updater.py` 与 `pics_updater.py` 移植为启动器内置 Rust 服务，支持界面内进度条与一键切换 OCG / 简中卡图及简中官译
-- [ ] 新增双平台签名发布脚本与国内镜像测速选线
+### Phase 2：本体签名增量更新 + 原生 Rust 覆写层（已落地，待实机联调）
+- [x] 在仓库外生成正式 Ed25519 密钥对（`%USERPROFILE%\.htmod-release\`），客户端仅内置 32 字节公钥 Hex 并通过真实 OpenSSL 签名测试向量单测校验
+- [x] 新增跨平台一键签名脚本：`scripts/sign-release.ps1` / `scripts/sign-release.sh`
+- [x] 实现 `versions/<build>/` 版本池、Ed25519 强制验签、组件差异下载、`--version-json` 隔离自检、`current.json` 原子切换与一键回滚，启动器外壳自动拉起 NSIS/DMG
+- [x] 将 `sc_updater.py` 与 `pics_updater.py` 完整移植为启动器内置 Rust 服务（[sc_overlay.rs](../launcher/src-tauri/src/sc_overlay.rs)、[pics_overlay.rs](../launcher/src-tauri/src/pics_overlay.rs)），支持界面内进度条、中途取消与一键切换 OCG / 简中卡图及简中官译
+- [x] 内置多组 GitHub 国内镜像测速选线与自定义镜像前缀设置；`release-standalone.yml` 新增 `assemble-update-bundle` job 产出 `core-*.zip` / `assets.zip` / `manifest.json`
+- [ ] 待完成：Phase 2 Windows NSIS 实机验收（简中官译、OCG/简中卡图、镜像测速、签名验签闭环）与 macOS Universal DMG 合包验收
 
 ### Phase 3：MyCard 竞技模块 + 社区服大厅
 - [ ] 实现 MyCard 登录（`keyring` 加密会话）、合法卡组校验、竞技匹配长轮询与 `-j` 自动拉起 HTmod 进房
