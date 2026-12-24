@@ -167,6 +167,56 @@ export function PlayPage({
               </span>
             )}
           </div>
+
+          <div className="switch-row">
+            <div>
+              <div className="switch-row__title">简中官方译名覆写</div>
+              <div className="switch-row__hint">
+                {overview.enable_sc_official
+                  ? overview.sc_overlay_ready
+                    ? "已挂载"
+                    : "待生成"
+                  : "未开启"}
+              </div>
+            </div>
+            <span
+              className={`badge ${
+                overview.enable_sc_official && overview.sc_overlay_ready
+                  ? "badge--emerald"
+                  : "badge--cyan"
+              }`}
+            >
+              {overview.enable_sc_official
+                ? overview.sc_overlay_ready
+                  ? "已启用"
+                  : "待更新"
+                : "默认"}
+            </span>
+          </div>
+
+          <div className="switch-row">
+            <div>
+              <div className="switch-row__title">高清卡图覆写</div>
+              <div className="switch-row__hint">
+                {overview.pics_mode === "jp"
+                  ? `日文 OCG（${overview.pics_jp_count} 张）`
+                  : overview.pics_mode === "sc"
+                  ? `简体中文（${overview.pics_sc_count} 张）`
+                  : "官方默认"}
+              </div>
+            </div>
+            <span
+              className={`badge ${
+                overview.pics_mode !== "default" ? "badge--emerald" : "badge--cyan"
+              }`}
+            >
+              {overview.pics_mode === "jp"
+                ? "OCG"
+                : overview.pics_mode === "sc"
+                ? "简中"
+                : "默认"}
+            </span>
+          </div>
         </div>
 
         {(syncing || (syncProgress && syncProgress.stage !== "done")) && syncProgress && (

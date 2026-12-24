@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 use walkdir::WalkDir;
 
-const MIGRATED_DIRS: &[&str] = &["userdata", "versions", "resources"];
+const MIGRATED_DIRS: &[&str] = &["userdata", "versions", "resources", "overlays"];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MigrationProgressEvent {

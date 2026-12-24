@@ -634,3 +634,98 @@ jobs:
           name: YGOPro-HTmod-Standalone-macOS-Universal-DMG
           path: launcher/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
+
+  assemble-update-bundle:
+    needs: [bundle-windows, bundle-macos]
+    if: ${{ !cancelled() && (needs.bundle-windows.result == 'success' || needs.bundle-macos.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download built artifacts (if present)
+        uses: actions/download-artifact@v7
+        with:
+          path: incoming
+
+      - name: Package hot-update components & unsigned manifest.json
+        run: |
+          set -euo pipefail
+          mkdir -p update-bundle
+
+          # 1. Shared assets.zip (textures + fonts)
+          mkdir -p stage-assets/assets/textures stage-assets/assets/fonts
+          cp -f htmod_textures/* stage-assets/assets/textures/
+          cp -f installer/fonts/MiSans-Medium.ttf stage-assets/assets/fonts/
+          cp -f installer/fonts/MiSans-Regular.ttf stage-assets/assets/fonts/
+          (cd stage-assets && zip -r -q ../update-bundle/assets.zip assets)
+
+          # 2. Windows core zip & NSIS installer
+          if [ -f incoming/standalone-kernel-windows/YGOPro.exe ]; then
+            mkdir -p stage-win/kernel
+            cp incoming/standalone-kernel-windows/YGOPro.exe stage-win/kernel/ygopro.exe
+            (cd stage-win && zip -r -q ../update-bundle/core-windows-x64.zip kernel)
+          fi
+          WIN_NSIS="$(find incoming -name '*.exe' -path '*Standalone-Windows-NSIS*' | head -n 1 || true)"
+          if [ -n "$WIN_NSIS" ]; then
+            cp "$WIN_NSIS" update-bundle/YGOPro-HTmod-Windows-Setup.exe
+          fi
+
+          # 3. macOS Universal core zip & DMG
+          if [ -f incoming/standalone-kernel-macos/ygopro ]; then
+            mkdir -p stage-mac/kernel
+            cp incoming/standalone-kernel-macos/ygopro stage-mac/kernel/ygopro
+            chmod +x stage-mac/kernel/ygopro
+            (cd stage-mac && zip -r -y -q ../update-bundle/core-macos-universal.zip kernel)
+          fi
+          MAC_DMG="$(find incoming -name '*.dmg' -path '*Standalone-macOS-Universal-DMG*' | head -n 1 || true)"
+          if [ -n "$MAC_DMG" ]; then
+            cp "$MAC_DMG" update-bundle/YGOPro-HTmod-macOS-Universal.dmg
+          fi
+
+          # 4. Generate unsigned manifest.json (sign locally via scripts/sign-release.ps1/.sh)
+          VER="${{ inputs.release_version || '1.24' }}"
+          SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
+          LAUNCHER_VER="$(python3 -c 'import json; print(json.load(open("launcher/src-tauri/tauri.conf.json"))["version"])')"
+
+          python3 - "$VER" "$SHORT_SHA" "$LAUNCHER_VER" << 'PYEOF'
+          import hashlib, json, os, sys
+          from datetime import datetime, timezone
+
+          ver, short_sha, launcher_ver = sys.argv[1], sys.argv[2], sys.argv[3]
+          bundle = "update-bundle"
+
+          def entry(fname):
+              path = os.path.join(bundle, fname)
+              if not os.path.isfile(path):
+                  return None
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(65536), b""):
+                      h.update(chunk)
+              return {"file": fname, "sha256": h.hexdigest(), "size": os.path.getsize(path)}
+
+          manifest = {
+              "build_id": f"htmod-{ver}-{short_sha}",
+              "htmod_version": ver,
+              "launcher_version": launcher_ver,
+              "published_at": datetime.now(timezone.utc).isoformat(),
+              "core_windows_x64": entry("core-windows-x64.zip"),
+              "core_macos_universal": entry("core-macos-universal.zip"),
+              "assets": entry("assets.zip"),
+              "launcher_windows_nsis": entry("YGOPro-HTmod-Windows-Setup.exe"),
+              "launcher_macos_dmg": entry("YGOPro-HTmod-macOS-Universal.dmg"),
+          }
+          with open(os.path.join(bundle, "manifest.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, ensure_ascii=False)
+          print(json.dumps(manifest, indent=2, ensure_ascii=False))
+          PYEOF
+
+      - name: Upload HTmod Update Bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: HTmod-Update-Bundle
+          path: update-bundle/
+          if-no-files-found: error

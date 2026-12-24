@@ -5,6 +5,9 @@ pub mod logger;
 pub mod migration;
 pub mod mycard_compat;
 pub mod mycard_sync;
+pub mod pics_overlay;
+pub mod sc_overlay;
+pub mod self_update;
 pub mod system_conf;
 
 use config::LauncherConfig;
@@ -16,9 +19,19 @@ use mycard_compat::{
     detect_mycard_dirs, import_mycard_userdata, sync_htmod_to_mycard, CompatSyncReport,
     ImportReport,
 };
-use mycard_sync::{check_updates, load_active_resources, sync_all_resources, ActiveResourcesPointer, UpdateCheckResult};
+use mycard_sync::{
+    check_updates, load_active_resources, sync_all_resources, ActiveResourcesPointer,
+    UpdateCheckResult,
+};
+use pics_overlay::{get_pics_overlay_status, sync_pics_overlay, PicsSyncReport};
+use sc_overlay::{sc_overlay_is_ready, update_sc_overlay, ScOverlayReport};
+use self_update::{
+    apply_kernel_update, check_htmod_updates, download_launcher_installer, probe_mirrors,
+    rollback_kernel, MirrorLatency, SelfUpdateCheckResult,
+};
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use system_conf::{
     htmod_recommended_defaults, load_system_conf, save_system_conf_patch, SystemConfValues,
@@ -30,6 +43,7 @@ pub struct AppState {
     pub config: Mutex<LauncherConfig>,
     pub logger: Arc<AppLogger>,
     pub tracker: Arc<ProcessTracker>,
+    pub pics_cancel: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,13 +52,21 @@ pub struct AppOverview {
     pub launcher_version: String,
     pub data_root: String,
     pub enable_prerelease: bool,
+    pub enable_sc_official: bool,
+    pub pics_mode: String,
+    pub custom_mirror_prefix: Option<String>,
     pub last_mycard_dir: Option<String>,
     pub onboarding_dismissed: bool,
     pub kernel_ready: bool,
     pub kernel_build_id: Option<String>,
     pub kernel_meta: Option<KernelVersionMeta>,
+    pub can_rollback_kernel: bool,
+    pub previous_kernel_build_id: Option<String>,
     pub resources: ActiveResourcesPointer,
     pub resources_ready: bool,
+    pub sc_overlay_ready: bool,
+    pub pics_jp_count: usize,
+    pub pics_sc_count: usize,
     pub detected_mycard_dirs: Vec<String>,
     pub running_game_count: usize,
     pub is_syncing: bool,
@@ -85,6 +107,27 @@ fn snapshot_config(state: &State<'_, AppState>) -> Result<LauncherConfig, String
         .map_err(|_| "配置锁异常".to_string())
 }
 
+fn resolve_active_snapshots(cfg: &LauncherConfig) -> Result<(PathBuf, Option<PathBuf>), String> {
+    let resources_dir = cfg.resources_dir();
+    let active = load_active_resources(&resources_dir);
+    let official = active
+        .official_snapshot
+        .as_ref()
+        .map(|s| resources_dir.join("snapshots").join(s))
+        .filter(|p| p.is_dir())
+        .ok_or_else(|| "尚未同步 MyCard 官方游戏资源，请先在控制台完成同步。".to_string())?;
+    let pre = if cfg.enable_prerelease {
+        active
+            .prerelease_snapshot
+            .as_ref()
+            .map(|s| resources_dir.join("snapshots").join(s))
+            .filter(|p| p.is_dir())
+    } else {
+        None
+    };
+    Ok((official, pre))
+}
+
 #[tauri::command]
 fn get_app_overview(state: State<'_, AppState>) -> Result<AppOverview, String> {
     let cfg = snapshot_config(&state)?;
@@ -95,19 +138,33 @@ fn get_app_overview(state: State<'_, AppState>) -> Result<AppOverview, String> {
         .as_ref()
         .map(|s| cfg.resources_dir().join("snapshots").join(s).is_dir())
         .unwrap_or(false);
+    let overlays_dir = cfg.overlays_dir();
+    let prev_id = kernel.as_ref().and_then(|k| k.previous_build_id.clone());
+    let can_rollback_kernel = prev_id
+        .as_ref()
+        .map(|id| cfg.versions_dir().join(id).is_dir())
+        .unwrap_or(false);
 
     Ok(AppOverview {
         platform: current_platform().to_string(),
         launcher_version: env!("CARGO_PKG_VERSION").to_string(),
         data_root: cfg.data_root.to_string_lossy().to_string(),
         enable_prerelease: cfg.enable_prerelease,
+        enable_sc_official: cfg.enable_sc_official,
+        pics_mode: cfg.pics_mode.clone(),
+        custom_mirror_prefix: cfg.custom_mirror_prefix.clone(),
         last_mycard_dir: cfg.last_mycard_dir.clone(),
         onboarding_dismissed: cfg.onboarding_dismissed,
         kernel_ready: kernel.is_some(),
         kernel_build_id: kernel.as_ref().map(|k| k.build_id.clone()),
         kernel_meta: kernel.map(|k| k.meta),
+        can_rollback_kernel,
+        previous_kernel_build_id: prev_id,
         resources,
         resources_ready,
+        sc_overlay_ready: sc_overlay_is_ready(&overlays_dir),
+        pics_jp_count: get_pics_overlay_status(&overlays_dir, "jp").pic_count,
+        pics_sc_count: get_pics_overlay_status(&overlays_dir, "sc").pic_count,
         detected_mycard_dirs: detect_mycard_dirs(),
         running_game_count: state.tracker.prune_and_count(),
         is_syncing: state.tracker.is_syncing(),
@@ -166,10 +223,36 @@ async fn start_resource_sync(
     .await;
 
     match &result {
-        Ok(active) => logger.info(format!(
-            "资源同步完成: 正式版 {:?}, 超先行版 {:?}",
-            active.official_version, active.prerelease_version
-        )),
+        Ok(active) => {
+            logger.info(format!(
+                "资源同步完成: 正式版 {:?}, 超先行版 {:?}",
+                active.official_version, active.prerelease_version
+            ));
+            if cfg.enable_sc_official {
+                if let Some(off_name) = &active.official_snapshot {
+                    let official_dir = cfg.resources_dir().join("snapshots").join(off_name);
+                    let pre_dir = if cfg.enable_prerelease {
+                        active
+                            .prerelease_snapshot
+                            .as_ref()
+                            .map(|s| cfg.resources_dir().join("snapshots").join(s))
+                    } else {
+                        None
+                    };
+                    if let Err(err) = update_sc_overlay(
+                        &official_dir,
+                        pre_dir.as_deref(),
+                        &cfg.overlays_dir(),
+                        Some(&app),
+                        &logger,
+                    )
+                    .await
+                    {
+                        logger.warn(format!("同步后自动刷新简中官译失败: {err}"));
+                    }
+                }
+            }
+        }
         Err(e) => logger.error(format!("资源同步失败: {e}")),
     }
 
@@ -189,6 +272,151 @@ fn set_prerelease_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(
 }
 
 #[tauri::command]
+fn set_sc_official_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
+    cfg.enable_sc_official = enabled;
+    cfg.save()?;
+    state
+        .logger
+        .info(format!("简中官译覆写开关已更新为: {enabled}"));
+    Ok(())
+}
+
+#[tauri::command]
+async fn update_sc_overlay_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ScOverlayReport, String> {
+    let cfg = snapshot_config(&state)?;
+    let (official, pre) = resolve_active_snapshots(&cfg)?;
+    let logger = Arc::clone(&state.logger);
+    update_sc_overlay(&official, pre.as_deref(), &cfg.overlays_dir(), Some(&app), &logger).await
+}
+
+#[tauri::command]
+fn set_pics_mode(state: State<'_, AppState>, mode: String) -> Result<(), String> {
+    if !matches!(mode.as_str(), "default" | "jp" | "sc") {
+        return Err(format!("无效的卡图模式: {mode}"));
+    }
+    let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
+    cfg.pics_mode = mode.clone();
+    cfg.save()?;
+    state.logger.info(format!("卡图覆写模式已切换为: {mode}"));
+    Ok(())
+}
+
+#[tauri::command]
+async fn sync_pics_overlay_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    lang: String,
+    scope: String,
+) -> Result<PicsSyncReport, String> {
+    let cfg = snapshot_config(&state)?;
+    let (official, pre) = resolve_active_snapshots(&cfg)?;
+    let cancel = Arc::clone(&state.pics_cancel);
+    let logger = Arc::clone(&state.logger);
+    sync_pics_overlay(
+        &lang,
+        &scope,
+        &official,
+        pre.as_deref(),
+        &cfg.userdata_dir(),
+        &cfg.overlays_dir(),
+        cancel,
+        Some(&app),
+        &logger,
+    )
+    .await
+}
+
+#[tauri::command]
+fn cancel_pics_overlay_cmd(state: State<'_, AppState>) {
+    state.pics_cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn set_custom_mirror_prefix(
+    state: State<'_, AppState>,
+    prefix: Option<String>,
+) -> Result<(), String> {
+    let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
+    cfg.custom_mirror_prefix = prefix
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    cfg.save()?;
+    state.logger.info(format!(
+        "自定义更新镜像前缀已更新: {:?}",
+        cfg.custom_mirror_prefix
+    ));
+    Ok(())
+}
+
+#[tauri::command]
+async fn probe_update_mirrors_cmd(
+    state: State<'_, AppState>,
+) -> Result<Vec<MirrorLatency>, String> {
+    let cfg = snapshot_config(&state)?;
+    Ok(probe_mirrors(cfg.custom_mirror_prefix.as_deref()).await)
+}
+
+#[tauri::command]
+async fn check_htmod_update_cmd(
+    state: State<'_, AppState>,
+) -> Result<SelfUpdateCheckResult, String> {
+    let cfg = snapshot_config(&state)?;
+    state.logger.info("正在检查 HTmod 本体签名更新…");
+    check_htmod_updates(&cfg.versions_dir(), cfg.custom_mirror_prefix.as_deref()).await
+}
+
+#[tauri::command]
+async fn apply_htmod_kernel_update_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let tracker = Arc::clone(&state.tracker);
+    let logger = Arc::clone(&state.logger);
+    let lock_path = cfg.sync_lock_path();
+    let _guard = tracker.acquire_sync_guard(&lock_path)?;
+    let ptr = apply_kernel_update(
+        &cfg.versions_dir(),
+        cfg.custom_mirror_prefix.as_deref(),
+        Some(&app),
+        &logger,
+    )
+    .await?;
+    Ok(ptr.build_id)
+}
+
+#[tauri::command]
+fn rollback_htmod_kernel_cmd(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let _guard = state.tracker.acquire_sync_guard(&cfg.sync_lock_path())?;
+    let ptr = rollback_kernel(&cfg.versions_dir(), &state.logger)?;
+    Ok(ptr.build_id)
+}
+
+#[tauri::command]
+async fn download_and_open_launcher_installer_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let path = download_launcher_installer(
+        &cfg.versions_dir(),
+        cfg.custom_mirror_prefix.as_deref(),
+        Some(&app),
+    )
+    .await?;
+    let path_str = path.to_string_lossy().to_string();
+    app.opener()
+        .open_path(path_str.clone(), None::<&str>)
+        .map_err(|e| format!("拉起安装程序失败: {e}"))?;
+    Ok(path_str)
+}
+
+#[tauri::command]
 fn dismiss_onboarding(state: State<'_, AppState>) -> Result<(), String> {
     let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
     cfg.onboarding_dismissed = true;
@@ -201,8 +429,11 @@ fn launch_game(state: State<'_, AppState>, mode: String) -> Result<u32, String> 
     launch_game_process(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
+        &cfg.overlays_dir(),
         &cfg.userdata_dir(),
         cfg.enable_prerelease,
+        &cfg.pics_mode,
+        cfg.enable_sc_official,
         &mode,
         &state.tracker,
         &state.logger,
@@ -296,7 +527,6 @@ async fn migrate_data_root_cmd(
     .await
     .map_err(|e| format!("迁移线程异常: {e}"))??;
 
-    // Update bootstrap config atomically before cleaning old directory
     {
         let mut guard = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
         guard.data_root = new_path.clone();
@@ -305,7 +535,6 @@ async fn migrate_data_root_cmd(
         logger.set_logs_dir(&guard.logs_dir());
     }
 
-    // Release lock file handle before removing old directories (Windows locks open files)
     drop(_guard);
     cleanup_old_data_directories(&old_root);
 
@@ -360,6 +589,7 @@ pub fn run() {
         cfg.data_root.display()
     ));
     let tracker = Arc::new(ProcessTracker::default());
+    let pics_cancel = Arc::new(AtomicBool::new(false));
     let initial_versions_dir = cfg.versions_dir();
     let setup_logger = Arc::clone(&logger);
 
@@ -370,6 +600,7 @@ pub fn run() {
             config: Mutex::new(cfg),
             logger,
             tracker,
+            pics_cancel,
         })
         .setup(move |app| {
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -417,6 +648,17 @@ pub fn run() {
             check_resource_updates,
             start_resource_sync,
             set_prerelease_enabled,
+            set_sc_official_enabled,
+            update_sc_overlay_cmd,
+            set_pics_mode,
+            sync_pics_overlay_cmd,
+            cancel_pics_overlay_cmd,
+            set_custom_mirror_prefix,
+            probe_update_mirrors_cmd,
+            check_htmod_update_cmd,
+            apply_htmod_kernel_update_cmd,
+            rollback_htmod_kernel_cmd,
+            download_and_open_launcher_installer_cmd,
             dismiss_onboarding,
             launch_game,
             detect_mycard_paths,

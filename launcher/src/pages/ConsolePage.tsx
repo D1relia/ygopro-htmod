@@ -10,6 +10,11 @@ import {
   Layers,
   CheckCircle2,
   AlertCircle,
+  Languages,
+  Image as ImageIcon,
+  ShieldCheck,
+  RotateCcw,
+  Square,
 } from "lucide-react";
 import { api, formatBytes } from "../api/tauri";
 import type {
@@ -17,6 +22,9 @@ import type {
   CompatSyncReport,
   ImportReport,
   NavPage,
+  OverlayProgressEvent,
+  SelfUpdateCheckResult,
+  SelfUpdateProgressEvent,
   SyncProgressEvent,
   UpdateCheckResult,
 } from "../types/api";
@@ -55,12 +63,54 @@ export function ConsolePage({
     null
   );
 
+  // Phase 2A Overlay state
+  const [overlayProgress, setOverlayProgress] = useState<OverlayProgressEvent | null>(null);
+  const [scRunning, setScRunning] = useState(false);
+  const [picsRunning, setPicsRunning] = useState(false);
+  const [overlayNotice, setOverlayNotice] = useState<{
+    kind: "info" | "ok" | "error";
+    text: string;
+  } | null>(null);
+
+  // Phase 2B Signed Self-Update state
+  const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateCheckResult | null>(null);
+  const [selfUpdateProgress, setSelfUpdateProgress] = useState<SelfUpdateProgressEvent | null>(
+    null
+  );
+  const [checkingSelf, setCheckingSelf] = useState(false);
+  const [applyingSelf, setApplyingSelf] = useState(false);
+  const [selfNotice, setSelfNotice] = useState<{
+    kind: "info" | "ok" | "error";
+    text: string;
+  } | null>(null);
+
   useEffect(() => {
     setDetected(overview.detected_mycard_dirs);
     if (!targetDir && overview.detected_mycard_dirs[0]) {
       setTargetDir(overview.detected_mycard_dirs[0]);
     }
   }, [overview.detected_mycard_dirs, targetDir]);
+
+  useEffect(() => {
+    let unOverlay: (() => void) | undefined;
+    let unSelf: (() => void) | undefined;
+    api
+      .onOverlayProgress((evt) => setOverlayProgress(evt))
+      .then((fn) => {
+        unOverlay = fn;
+      })
+      .catch(() => {});
+    api
+      .onSelfUpdateProgress((evt) => setSelfUpdateProgress(evt))
+      .then((fn) => {
+        unSelf = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unOverlay?.();
+      unSelf?.();
+    };
+  }, []);
 
   const showOnboarding = !overview.resources_ready && !overview.onboarding_dismissed;
   const preReady = Boolean(overview.resources.prerelease_snapshot);
@@ -74,6 +124,27 @@ export function ConsolePage({
     }
     if (syncProgress.total > 0) {
       return Math.min(100, Math.round((syncProgress.current / syncProgress.total) * 100));
+    }
+    return 0;
+  })();
+
+  const overlayPct = (() => {
+    if (!overlayProgress) return 0;
+    if (overlayProgress.stage === "done") return 100;
+    if (overlayProgress.total > 0) {
+      return Math.min(100, Math.round((overlayProgress.current / overlayProgress.total) * 100));
+    }
+    return 0;
+  })();
+
+  const selfPct = (() => {
+    if (!selfUpdateProgress) return 0;
+    if (selfUpdateProgress.stage === "done") return 100;
+    if (selfUpdateProgress.bytes_total > 0) {
+      return Math.min(
+        100,
+        Math.round((selfUpdateProgress.bytes_downloaded / selfUpdateProgress.bytes_total) * 100)
+      );
     }
     return 0;
   })();
@@ -140,6 +211,133 @@ export function ConsolePage({
     }
   };
 
+  const handleToggleScOfficial = async () => {
+    try {
+      const next = !overview.enable_sc_official;
+      await api.setScOfficialEnabled(next);
+      await onRefresh();
+      if (next && overview.resources_ready && !overview.sc_overlay_ready) {
+        await handleUpdateScOverlay();
+      }
+    } catch (e) {
+      setOverlayNotice({ kind: "error", text: String(e) });
+    }
+  };
+
+  const handleUpdateScOverlay = async () => {
+    setScRunning(true);
+    setOverlayNotice(null);
+    try {
+      const rep = await api.updateScOverlay();
+      setOverlayNotice({
+        kind: "ok",
+        text: `简中官译更新完成：合并 ${rep.merged_sources} 个扩展库，卡名更新 ${rep.name_changed} 张，文本更新 ${rep.desc_changed} 条。`,
+      });
+      await onRefresh();
+    } catch (e) {
+      setOverlayNotice({ kind: "error", text: String(e) });
+    } finally {
+      setScRunning(false);
+    }
+  };
+
+  const handleSelectPicsMode = async (mode: "default" | "jp" | "sc") => {
+    try {
+      await api.setPicsMode(mode);
+      await onRefresh();
+    } catch (e) {
+      setOverlayNotice({ kind: "error", text: String(e) });
+    }
+  };
+
+  const handleSyncPics = async (lang: "jp" | "sc", scope: "decks" | "all") => {
+    setPicsRunning(true);
+    setOverlayNotice(null);
+    try {
+      const rep = await api.syncPicsOverlay(lang, scope);
+      await api.setPicsMode(lang);
+      await onRefresh();
+      setOverlayNotice({
+        kind: rep.cancelled ? "info" : "ok",
+        text: `${lang === "jp" ? "日文 OCG" : "简中"}卡图同步${
+          rep.cancelled ? "已取消" : "完成"
+        }：新增/更新 ${rep.downloaded} 张，失败 ${rep.failed} 张（包内共 ${rep.total_in_ypk} 张）。`,
+      });
+    } catch (e) {
+      setOverlayNotice({ kind: "error", text: String(e) });
+    } finally {
+      setPicsRunning(false);
+    }
+  };
+
+  const handleCheckSelfUpdate = async () => {
+    setCheckingSelf(true);
+    setSelfNotice(null);
+    try {
+      const res = await api.checkHtmodUpdate();
+      setSelfUpdateInfo(res);
+      if (!res.kernel_update_available && !res.assets_update_available && !res.launcher_update_available) {
+        setSelfNotice({
+          kind: "ok",
+          text: `当前 HTmod 本体已是最新版本（v${res.manifest.htmod_version}，已通过 Ed25519 验签）。`,
+        });
+      } else {
+        setSelfNotice({
+          kind: "info",
+          text: `发现已验签新版本 HTmod v${res.manifest.htmod_version}（${res.manifest.build_id}）。`,
+        });
+      }
+    } catch (e) {
+      setSelfNotice({ kind: "error", text: String(e) });
+    } finally {
+      setCheckingSelf(false);
+    }
+  };
+
+  const handleApplyKernelUpdate = async () => {
+    setApplyingSelf(true);
+    setSelfNotice(null);
+    try {
+      const buildId = await api.applyHtmodKernelUpdate();
+      setSelfNotice({
+        kind: "ok",
+        text: `内核与资源已热更至 ${buildId}，并通过 --version-json 隔离自检。`,
+      });
+      await onRefresh();
+    } catch (e) {
+      setSelfNotice({ kind: "error", text: String(e) });
+    } finally {
+      setApplyingSelf(false);
+    }
+  };
+
+  const handleDownloadLauncher = async () => {
+    setApplyingSelf(true);
+    setSelfNotice(null);
+    try {
+      const p = await api.downloadAndOpenLauncherInstaller();
+      setSelfNotice({ kind: "ok", text: `已下载并通过校验，正在拉起安装程序：${p}` });
+    } catch (e) {
+      setSelfNotice({ kind: "error", text: String(e) });
+    } finally {
+      setApplyingSelf(false);
+    }
+  };
+
+  const handleRollbackKernel = async () => {
+    setApplyingSelf(true);
+    setSelfNotice(null);
+    try {
+      const buildId = await api.rollbackHtmodKernel();
+      setSelfNotice({ kind: "ok", text: `已回滚至上一可用内核版本：${buildId}` });
+      await onRefresh();
+    } catch (e) {
+      setSelfNotice({ kind: "error", text: String(e) });
+    } finally {
+      setApplyingSelf(false);
+    }
+  };
+
   const handleBrowse = async () => {
     const selected = await open({
       directory: true,
@@ -190,6 +388,8 @@ export function ConsolePage({
       setSyncingCompat(false);
     }
   };
+
+  const activePicsLang: "jp" | "sc" = overview.pics_mode === "jp" ? "jp" : "sc";
 
   return (
     <div className="page">
@@ -325,6 +525,203 @@ export function ConsolePage({
         {notice && (
           <div className={`banner banner--${notice.kind}`} style={{ marginTop: 10 }}>
             {notice.text}
+          </div>
+        )}
+      </section>
+
+      <section className="glass-card">
+        <h2 className="card-title" style={{ marginBottom: 10 }}>
+          <Languages size={15} color="#38BDF8" />
+          HTmod 特色覆写层（简中官译 & 高清卡图）
+        </h2>
+
+        <div className="grid-2">
+          <div className="sub-panel">
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <div className="switch-row__title" style={{ fontWeight: 600 }}>
+                简中官方译名覆写
+              </div>
+              <button
+                className={`toggle ${overview.enable_sc_official ? "toggle--on" : ""}`}
+                onClick={handleToggleScOfficial}
+                disabled={scRunning}
+                aria-label="切换简中官译覆写"
+              />
+            </div>
+            <div className="switch-row__hint" style={{ marginBottom: 10 }}>
+              状态：{overview.sc_overlay_ready ? "sc_official.cdb 已就绪" : "未生成"}（直连 YGOCDB 增量同步）
+            </div>
+            <button
+              className="btn btn--primary"
+              disabled={!overview.resources_ready || scRunning}
+              onClick={handleUpdateScOverlay}
+            >
+              <RefreshCw size={14} />
+              {scRunning ? "正在更新…" : "更新简中官译"}
+            </button>
+          </div>
+
+          <div className="sub-panel">
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <div className="switch-row__title" style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
+                <ImageIcon size={14} color="#38BDF8" />
+                高清卡图覆写
+              </div>
+              <div className="tabs">
+                <button
+                  className={`tab-btn ${overview.pics_mode === "default" ? "tab-btn--active" : ""}`}
+                  style={{ padding: "3px 8px", fontSize: 11.5 }}
+                  onClick={() => handleSelectPicsMode("default")}
+                >
+                  默认
+                </button>
+                <button
+                  className={`tab-btn ${overview.pics_mode === "jp" ? "tab-btn--active" : ""}`}
+                  style={{ padding: "3px 8px", fontSize: 11.5 }}
+                  onClick={() => handleSelectPicsMode("jp")}
+                >
+                  OCG ({overview.pics_jp_count})
+                </button>
+                <button
+                  className={`tab-btn ${overview.pics_mode === "sc" ? "tab-btn--active" : ""}`}
+                  style={{ padding: "3px 8px", fontSize: 11.5 }}
+                  onClick={() => handleSelectPicsMode("sc")}
+                >
+                  简中 ({overview.pics_sc_count})
+                </button>
+              </div>
+            </div>
+            <div className="row-gap">
+              <button
+                className="btn btn--primary"
+                disabled={!overview.resources_ready || picsRunning}
+                onClick={() => handleSyncPics(activePicsLang, "decks")}
+              >
+                <Download size={13} />
+                同步卡组{activePicsLang === "jp" ? "OCG" : "简中"}卡图
+              </button>
+              <button
+                className="btn"
+                disabled={!overview.resources_ready || picsRunning}
+                onClick={() => handleSyncPics(activePicsLang, "all")}
+              >
+                全卡池同步
+              </button>
+              {picsRunning && (
+                <button
+                  className="btn btn--danger"
+                  onClick={() => api.cancelPicsOverlay()}
+                >
+                  <Square size={12} />
+                  取消
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {overlayProgress && (
+          <div className="progress-box">
+            <div className="row-between" style={{ fontSize: 12 }}>
+              <span>{overlayProgress.message}</span>
+              <span style={{ color: "var(--cyan-soft)" }}>
+                {overlayProgress.total > 0
+                  ? `${overlayProgress.current} / ${overlayProgress.total}`
+                  : ""}
+                {overlayProgress.qps > 0 ? ` · ${overlayProgress.qps.toFixed(1)} 张/s` : ""}
+              </span>
+            </div>
+            <div className="progress-track">
+              <div className="progress-bar" style={{ width: `${overlayPct}%` }} />
+            </div>
+          </div>
+        )}
+        {overlayNotice && (
+          <div className={`banner banner--${overlayNotice.kind}`} style={{ marginTop: 10 }}>
+            {overlayNotice.text}
+          </div>
+        )}
+      </section>
+
+      <section className="glass-card">
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <h2 className="card-title" style={{ marginBottom: 0 }}>
+            <ShieldCheck size={15} color="#38BDF8" />
+            HTmod 本体签名热更（Ed25519）
+          </h2>
+          <div className="row-gap">
+            {overview.can_rollback_kernel && (
+              <button
+                className="btn"
+                disabled={applyingSelf}
+                onClick={handleRollbackKernel}
+              >
+                <RotateCcw size={13} />
+                回滚上一版
+              </button>
+            )}
+            <button
+              className="btn"
+              disabled={checkingSelf || applyingSelf}
+              onClick={handleCheckSelfUpdate}
+            >
+              <RefreshCw size={14} />
+              {checkingSelf ? "验签检查中…" : "检查本体更新"}
+            </button>
+          </div>
+        </div>
+
+        <div className="row-between">
+          <div className="switch-row__hint">
+            当前内核版本：{overview.kernel_build_id ?? "未释放"} · 启动器 v{overview.launcher_version}
+            {overview.previous_kernel_build_id ? ` · 可回滚：${overview.previous_kernel_build_id}` : ""}
+          </div>
+          {selfUpdateInfo && (
+            <div className="row-gap">
+              {(selfUpdateInfo.kernel_update_available || selfUpdateInfo.assets_update_available) && (
+                <button
+                  className="btn btn--primary"
+                  disabled={applyingSelf}
+                  onClick={handleApplyKernelUpdate}
+                >
+                  <Download size={14} />
+                  {applyingSelf ? "热更中…" : `热更内核 v${selfUpdateInfo.manifest.htmod_version}`}
+                </button>
+              )}
+              {selfUpdateInfo.launcher_update_available && (
+                <button
+                  className="btn btn--primary"
+                  disabled={applyingSelf}
+                  onClick={handleDownloadLauncher}
+                >
+                  <Download size={14} />
+                  升级启动器 v{selfUpdateInfo.manifest.launcher_version}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {selfUpdateProgress && (
+          <div className="progress-box">
+            <div className="row-between" style={{ fontSize: 12 }}>
+              <span>{selfUpdateProgress.message}</span>
+              <span style={{ color: "var(--cyan-soft)" }}>
+                {selfUpdateProgress.bytes_total > 0
+                  ? `${formatBytes(selfUpdateProgress.bytes_downloaded)} / ${formatBytes(
+                      selfUpdateProgress.bytes_total
+                    )}`
+                  : ""}
+              </span>
+            </div>
+            <div className="progress-track">
+              <div className="progress-bar" style={{ width: `${selfPct}%` }} />
+            </div>
+          </div>
+        )}
+        {selfNotice && (
+          <div className={`banner banner--${selfNotice.kind}`} style={{ marginTop: 10 }}>
+            {selfNotice.text}
           </div>
         )}
       </section>

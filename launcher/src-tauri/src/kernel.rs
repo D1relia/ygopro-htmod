@@ -55,6 +55,12 @@ pub struct CurrentKernelPointer {
     pub assets_rel: String,
     pub installed_at: String,
     pub meta: KernelVersionMeta,
+    #[serde(default)]
+    pub core_sha256: Option<String>,
+    #[serde(default)]
+    pub assets_sha256: Option<String>,
+    #[serde(default)]
+    pub previous_build_id: Option<String>,
 }
 
 pub fn current_json_path(versions_dir: &Path) -> PathBuf {
@@ -244,6 +250,9 @@ pub fn bootstrap_bundled_kernel(app: &AppHandle, versions_dir: &Path, logger: &A
         fs::rename(&staging_dir, &final_dir)
             .map_err(|e| format!("提交内核版本目录失败: {e}"))?;
 
+        let prev_id = load_current_kernel(versions_dir)
+            .map(|k| k.build_id)
+            .filter(|id| id != &manifest.build_id);
         let pointer = CurrentKernelPointer {
             build_id: manifest.build_id.clone(),
             htmod_version: manifest.htmod_version.clone(),
@@ -251,6 +260,9 @@ pub fn bootstrap_bundled_kernel(app: &AppHandle, versions_dir: &Path, logger: &A
             assets_rel: manifest.assets_rel.clone(),
             installed_at: Local::now().to_rfc3339(),
             meta,
+            core_sha256: None,
+            assets_sha256: None,
+            previous_build_id: prev_id,
         };
         write_atomic_json(&current_json_path(versions_dir), &pointer)?;
         Ok(pointer)
@@ -268,12 +280,16 @@ pub fn bootstrap_bundled_kernel(app: &AppHandle, versions_dir: &Path, logger: &A
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_launch_args(
     official_snapshot: &Path,
     userdata_dir: &Path,
     assets_dir: Option<&Path>,
     prerelease_snapshot: Option<&Path>,
+    overlays_dir: Option<&Path>,
     enable_prerelease: bool,
+    pics_mode: &str,
+    enable_sc_official: bool,
     mode: &str,
 ) -> Result<Vec<String>, String> {
     let mut args = vec![
@@ -305,6 +321,34 @@ pub fn build_launch_args(
         }
     }
 
+    // HTmod overlays: mount pics overlay first, then sc_official text overlay last so it overrides names/descs cleanly.
+    if let Some(ov) = overlays_dir {
+        match pics_mode {
+            "jp" => {
+                let d = ov.join("pics_jp");
+                if d.join("jp_pics.ypk").is_file() {
+                    args.push("--expansions".to_string());
+                    args.push(d.to_string_lossy().to_string());
+                }
+            }
+            "sc" => {
+                let d = ov.join("pics_sc");
+                if d.join("sc_pics.ypk").is_file() {
+                    args.push("--expansions".to_string());
+                    args.push(d.to_string_lossy().to_string());
+                }
+            }
+            _ => {}
+        }
+        if enable_sc_official {
+            let d = ov.join("sc_official");
+            if d.join("sc_official.cdb").is_file() {
+                args.push("--expansions".to_string());
+                args.push(d.to_string_lossy().to_string());
+            }
+        }
+    }
+
     // IMPORTANT: mode tail flags MUST come last because gframe.cpp breaks/consumes after -d / -r.
     match mode {
         "main" => {}
@@ -322,11 +366,15 @@ pub fn build_launch_args(
     Ok(args)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn launch_game_process(
     versions_dir: &Path,
     resources_dir: &Path,
+    overlays_dir: &Path,
     userdata_dir: &Path,
     enable_prerelease: bool,
+    pics_mode: &str,
+    enable_sc_official: bool,
     mode: &str,
     tracker: &ProcessTracker,
     logger: &AppLogger,
@@ -336,7 +384,7 @@ pub fn launch_game_process(
 
     let active_path = resources_dir.join("active.json");
     let raw = fs::read_to_string(&active_path)
-        .map_err(|_| "尚未同步 MyCard 官方游戏资源，请先在首页点击「同步游戏资源」。".to_string())?;
+        .map_err(|_| "尚未同步 MyCard 官方游戏资源，请先在控制台点击「同步游戏资源」。".to_string())?;
     let active: ActiveResourcesPointer = serde_json::from_str(&raw)
         .map_err(|e| format!("读取 active.json 失败: {e}"))?;
 
@@ -361,7 +409,10 @@ pub fn launch_game_process(
         userdata_dir,
         assets_dir.as_deref(),
         prerelease_snapshot.as_deref(),
+        Some(overlays_dir),
         enable_prerelease,
+        pics_mode,
+        enable_sc_official,
         mode,
     )?;
 
@@ -398,35 +449,56 @@ mod tests {
         let pre = dir.join("pre");
         let assets = dir.join("assets");
         let userdata = dir.join("userdata");
-        for d in [&official, &official_exp, &pre, &assets, &userdata] {
+        let overlays = dir.join("overlays");
+        for d in [
+            &official,
+            &official_exp,
+            &pre,
+            &assets,
+            &userdata,
+            &overlays.join("pics_jp"),
+            &overlays.join("sc_official"),
+        ] {
             fs::create_dir_all(d).unwrap();
         }
+        fs::write(overlays.join("pics_jp").join("jp_pics.ypk"), b"zip").unwrap();
+        fs::write(overlays.join("sc_official").join("sc_official.cdb"), b"db").unwrap();
 
         let deck_args = build_launch_args(
             &official,
             &userdata,
             Some(&assets),
             Some(&pre),
+            Some(&overlays),
+            true,
+            "jp",
             true,
             "deck",
         )
         .unwrap();
         assert_eq!(deck_args[0], "--workdir");
         assert_eq!(&deck_args[deck_args.len() - 2..], &["-k", "-d"]);
+        let jp_idx = deck_args.iter().position(|a| a.contains("pics_jp")).unwrap();
+        let sc_idx = deck_args.iter().position(|a| a.contains("sc_official")).unwrap();
+        assert!(jp_idx < sc_idx);
 
         let replay_args = build_launch_args(
             &official,
             &userdata,
             Some(&assets),
             Some(&pre),
+            Some(&overlays),
+            false,
+            "default",
             false,
             "replay",
         )
         .unwrap();
         assert_eq!(&replay_args[replay_args.len() - 2..], &["-k", "-r"]);
         assert!(!replay_args.contains(&pre.to_string_lossy().to_string()));
+        assert!(!replay_args.iter().any(|a| a.contains("sc_official")));
 
-        let main_args = build_launch_args(&official, &userdata, None, None, false, "main").unwrap();
+        let main_args = build_launch_args(&official, &userdata, None, None, None, false, "default", false, "main").unwrap();
         assert!(!main_args.contains(&"-k".to_string()));
 
         let _ = fs::remove_dir_all(&dir);

@@ -6,11 +6,14 @@ import {
   FileCode2,
   HardDrive,
   FolderOpen,
+  Globe,
+  Gauge,
 } from "lucide-react";
 import { api, formatBytes } from "../api/tauri";
 import type {
   AppOverview,
   MigrationProgressEvent,
+  MirrorLatency,
   SystemConfValues,
 } from "../types/api";
 
@@ -27,6 +30,9 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
   );
   const [migrating, setMigrating] = useState(false);
   const [migProgress, setMigProgress] = useState<MigrationProgressEvent | null>(null);
+  const [mirrorPrefix, setMirrorPrefix] = useState(overview.custom_mirror_prefix ?? "");
+  const [mirrors, setMirrors] = useState<MirrorLatency[]>([]);
+  const [probingMirrors, setProbingMirrors] = useState(false);
 
   useEffect(() => {
     api.loadSystemConf().then(setConf).catch((e) => {
@@ -104,6 +110,30 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
       setNotice({ kind: "error", text: String(e) });
     } finally {
       setMigrating(false);
+    }
+  };
+
+  const handleProbeMirrors = async () => {
+    setProbingMirrors(true);
+    try {
+      await api.setCustomMirrorPrefix(mirrorPrefix.trim() || null);
+      const list = await api.probeUpdateMirrors();
+      setMirrors(list);
+      await onRefresh();
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    } finally {
+      setProbingMirrors(false);
+    }
+  };
+
+  const handleSaveMirror = async () => {
+    try {
+      await api.setCustomMirrorPrefix(mirrorPrefix.trim() || null);
+      setNotice({ kind: "ok", text: "已保存自定义更新镜像前缀。" });
+      await onRefresh();
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
     }
   };
 
@@ -428,6 +458,50 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
             />
           </div>
         </div>
+      </section>
+
+      <section className="glass-card">
+        <h2 className="card-title">
+          <Globe size={16} color="#38BDF8" />
+          本体更新镜像与测速
+        </h2>
+        <div className="row-gap" style={{ flexWrap: "nowrap", marginBottom: 10 }}>
+          <input
+            className="input"
+            value={mirrorPrefix}
+            onChange={(e) => setMirrorPrefix(e.target.value)}
+            placeholder="自定义 GitHub 镜像前缀（留空使用内置自动测速），例如 https://gh-proxy.com/"
+          />
+          <button className="btn" style={{ flexShrink: 0 }} onClick={handleSaveMirror}>
+            <Save size={14} />
+            保存
+          </button>
+          <button
+            className="btn btn--primary"
+            style={{ flexShrink: 0 }}
+            disabled={probingMirrors}
+            onClick={handleProbeMirrors}
+          >
+            <Gauge size={14} />
+            {probingMirrors ? "测速中…" : "镜像测速"}
+          </button>
+        </div>
+        {mirrors.length > 0 && (
+          <div className="kv-table" style={{ marginTop: 8 }}>
+            {mirrors.map((m) => (
+              <div key={m.prefix || "direct"} style={{ display: "contents" }}>
+                <div className="kv-table__k">{m.label}</div>
+                <div className="kv-table__v">
+                  {m.ok ? (
+                    <span className="badge badge--emerald">{m.latency_ms} ms</span>
+                  ) : (
+                    <span className="badge badge--crimson">{m.error ?? "不可用"}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="glass-card">

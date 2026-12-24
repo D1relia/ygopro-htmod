@@ -7,6 +7,12 @@ import type {
   DiagnosticsInfo,
   ImportReport,
   MigrationProgressEvent,
+  MirrorLatency,
+  OverlayProgressEvent,
+  PicsSyncReport,
+  ScOverlayReport,
+  SelfUpdateCheckResult,
+  SelfUpdateProgressEvent,
   SyncProgressEvent,
   SystemConfValues,
   UpdateCheckResult,
@@ -22,6 +28,22 @@ export const api = {
     }),
   setPrereleaseEnabled: (enabled: boolean) =>
     invoke<void>("set_prerelease_enabled", { enabled }),
+  setScOfficialEnabled: (enabled: boolean) =>
+    invoke<void>("set_sc_official_enabled", { enabled }),
+  updateScOverlay: () => invoke<ScOverlayReport>("update_sc_overlay_cmd"),
+  setPicsMode: (mode: "default" | "jp" | "sc") =>
+    invoke<void>("set_pics_mode", { mode }),
+  syncPicsOverlay: (lang: "jp" | "sc", scope: "decks" | "all") =>
+    invoke<PicsSyncReport>("sync_pics_overlay_cmd", { lang, scope }),
+  cancelPicsOverlay: () => invoke<void>("cancel_pics_overlay_cmd"),
+  setCustomMirrorPrefix: (prefix: string | null) =>
+    invoke<void>("set_custom_mirror_prefix", { prefix }),
+  probeUpdateMirrors: () => invoke<MirrorLatency[]>("probe_update_mirrors_cmd"),
+  checkHtmodUpdate: () => invoke<SelfUpdateCheckResult>("check_htmod_update_cmd"),
+  applyHtmodKernelUpdate: () => invoke<string>("apply_htmod_kernel_update_cmd"),
+  rollbackHtmodKernel: () => invoke<string>("rollback_htmod_kernel_cmd"),
+  downloadAndOpenLauncherInstaller: () =>
+    invoke<string>("download_and_open_launcher_installer_cmd"),
   dismissOnboarding: () => invoke<void>("dismiss_onboarding"),
   launchGame: (mode: "main" | "deck" | "replay") =>
     invoke<number>("launch_game", { mode }),
@@ -46,6 +68,14 @@ export const api = {
     handler: (evt: MigrationProgressEvent) => void
   ): Promise<UnlistenFn> =>
     listen<MigrationProgressEvent>("migration-progress", (e) => handler(e.payload)),
+  onOverlayProgress: (
+    handler: (evt: OverlayProgressEvent) => void
+  ): Promise<UnlistenFn> =>
+    listen<OverlayProgressEvent>("overlay-progress", (e) => handler(e.payload)),
+  onSelfUpdateProgress: (
+    handler: (evt: SelfUpdateProgressEvent) => void
+  ): Promise<UnlistenFn> =>
+    listen<SelfUpdateProgressEvent>("self-update-progress", (e) => handler(e.payload)),
 };
 
 export function formatBytes(bytes: number): string {

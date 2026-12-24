@@ -7,6 +7,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_pics_mode() -> String {
+    "default".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherConfig {
     pub data_root: PathBuf,
@@ -14,6 +18,12 @@ pub struct LauncherConfig {
     pub enable_prerelease: bool,
     #[serde(default)]
     pub prerelease_explicitly_set: bool,
+    #[serde(default)]
+    pub enable_sc_official: bool,
+    #[serde(default = "default_pics_mode")]
+    pub pics_mode: String,
+    #[serde(default)]
+    pub custom_mirror_prefix: Option<String>,
     #[serde(default)]
     pub last_mycard_dir: Option<String>,
     #[serde(default)]
@@ -26,6 +36,9 @@ impl Default for LauncherConfig {
             data_root: default_data_root(),
             enable_prerelease: true,
             prerelease_explicitly_set: false,
+            enable_sc_official: false,
+            pics_mode: default_pics_mode(),
+            custom_mirror_prefix: None,
             last_mycard_dir: None,
             onboarding_dismissed: false,
         }
@@ -80,6 +93,10 @@ impl LauncherConfig {
         self.data_root.join("resources")
     }
 
+    pub fn overlays_dir(&self) -> PathBuf {
+        self.data_root.join("overlays")
+    }
+
     pub fn userdata_dir(&self) -> PathBuf {
         self.data_root.join("userdata")
     }
@@ -98,6 +115,11 @@ impl LauncherConfig {
             self.resources_dir(),
             self.resources_dir().join("snapshots"),
             self.resources_dir().join("cache").join("downloads"),
+            self.overlays_dir(),
+            self.overlays_dir().join("sc_official"),
+            self.overlays_dir().join("pics_jp"),
+            self.overlays_dir().join("pics_sc"),
+            self.overlays_dir().join("cache"),
             self.userdata_dir(),
             self.userdata_dir().join("deck"),
             self.userdata_dir().join("replay"),
