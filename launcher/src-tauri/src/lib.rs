@@ -19,7 +19,7 @@ use decks_replays::{
     DeckSummary, DeckValidationResult, ReplaySummary, SrvproRoomOptions,
 };
 use kernel::{
-    bootstrap_bundled_kernel, launch_game_advanced, launch_game_process, load_current_kernel,
+    bootstrap_bundled_kernel, launch_game_advanced_with_exit, load_current_kernel,
     resolve_active_kernel_paths, KernelVersionMeta, LaunchMode,
 };
 use locks::ProcessTracker;
@@ -74,6 +74,42 @@ pub struct MatchStatusEvent {
     pub status: String, // "matching" | "matched" | "cancelled" | "error"
     pub message: String,
     pub room: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GameExitedEvent {
+    pub pid: u32,
+    pub mode: String,
+    pub is_arena: bool,
+    pub arena: Option<String>,
+    pub exit_code: Option<i32>,
+}
+
+fn make_game_exit_callback(
+    app: AppHandle,
+    mode: &str,
+    is_arena: bool,
+    arena: Option<String>,
+) -> Box<dyn FnOnce(u32, Option<i32>) + Send> {
+    let mode_owned = mode.to_string();
+    Box::new(move |pid, exit_code| {
+        if is_arena {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }
+        let _ = app.emit(
+            "game-exited",
+            GameExitedEvent {
+                pid,
+                mode: mode_owned,
+                is_arena,
+                arena,
+                exit_code,
+            },
+        );
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -517,9 +553,19 @@ fn dismiss_onboarding(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn launch_game(state: State<'_, AppState>, mode: String) -> Result<u32, String> {
+fn launch_game(app: AppHandle, state: State<'_, AppState>, mode: String) -> Result<u32, String> {
     let cfg = snapshot_config(&state)?;
-    launch_game_process(
+    let lm = match mode.as_str() {
+        "main" => LaunchMode::Main,
+        "deck" => LaunchMode::Deck {
+            category: None,
+            deck: None,
+        },
+        "replay" => LaunchMode::Replay { file: None },
+        other => return Err(format!("不支持的启动模式: {other}")),
+    };
+    let on_exit = make_game_exit_callback(app, &mode, false, None);
+    launch_game_advanced_with_exit(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
         &cfg.overlays_dir(),
@@ -527,9 +573,10 @@ fn launch_game(state: State<'_, AppState>, mode: String) -> Result<u32, String> 
         cfg.enable_prerelease,
         &cfg.pics_mode,
         cfg.enable_sc_official,
-        &mode,
+        &lm,
         &state.tracker,
         &state.logger,
+        Some(on_exit),
     )
 }
 
@@ -757,7 +804,7 @@ async fn get_enriched_match_history_cmd(
     limit: Option<usize>,
 ) -> Result<EnrichedArenaProfile, String> {
     let cfg = snapshot_config(&state)?;
-    let arena = fetch_arena_profile(&username, limit.unwrap_or(100)).await?;
+    let arena = fetch_arena_profile(&username, limit.unwrap_or(0)).await?;
     let (official, pre) = resolve_active_snapshots(&cfg)
         .map(|(o, p)| (Some(o), p))
         .unwrap_or((None, None));
@@ -947,7 +994,8 @@ async fn mycard_start_match_cmd(
         },
     );
 
-    let pid = launch_game_advanced(
+    let on_exit = make_game_exit_callback(app.clone(), "arena", true, Some(arena.clone()));
+    let pid = launch_game_advanced_with_exit(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
         &cfg.overlays_dir(),
@@ -966,8 +1014,24 @@ async fn mycard_start_match_cmd(
         },
         &state.tracker,
         &state.logger,
+        Some(on_exit),
     )?;
     Ok(pid)
+}
+
+#[tauri::command]
+fn set_last_arena_deck_cmd(
+    state: State<'_, AppState>,
+    deck_rel_path: String,
+) -> Result<(), String> {
+    let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
+    let trimmed = deck_rel_path.trim().to_string();
+    cfg.last_arena_deck = if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    };
+    cfg.save()
 }
 
 #[tauri::command]
@@ -1010,6 +1074,7 @@ fn list_local_replays_cmd(state: State<'_, AppState>) -> Result<Vec<ReplaySummar
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn launch_server_room_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     host: String,
     port: u16,
@@ -1045,7 +1110,8 @@ fn launch_server_room_cmd(
         .map(split_deck_rel)
         .unwrap_or((None, None));
 
-    launch_game_advanced(
+    let on_exit = make_game_exit_callback(app, "lobby", false, None);
+    launch_game_advanced_with_exit(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
         &cfg.overlays_dir(),
@@ -1064,11 +1130,13 @@ fn launch_server_room_cmd(
         },
         &state.tracker,
         &state.logger,
+        Some(on_exit),
     )
 }
 
 #[tauri::command]
 fn launch_deck_file_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     rel_path: Option<String>,
 ) -> Result<u32, String> {
@@ -1077,7 +1145,8 @@ fn launch_deck_file_cmd(
         .as_deref()
         .map(split_deck_rel)
         .unwrap_or((None, None));
-    launch_game_advanced(
+    let on_exit = make_game_exit_callback(app, "deck", false, None);
+    launch_game_advanced_with_exit(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
         &cfg.overlays_dir(),
@@ -1088,16 +1157,19 @@ fn launch_deck_file_cmd(
         &LaunchMode::Deck { category, deck },
         &state.tracker,
         &state.logger,
+        Some(on_exit),
     )
 }
 
 #[tauri::command]
 fn launch_replay_file_cmd(
+    app: AppHandle,
     state: State<'_, AppState>,
     file_name: Option<String>,
 ) -> Result<u32, String> {
     let cfg = snapshot_config(&state)?;
-    launch_game_advanced(
+    let on_exit = make_game_exit_callback(app, "replay", false, None);
+    launch_game_advanced_with_exit(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
         &cfg.overlays_dir(),
@@ -1108,6 +1180,7 @@ fn launch_replay_file_cmd(
         &LaunchMode::Replay { file: file_name },
         &state.tracker,
         &state.logger,
+        Some(on_exit),
     )
 }
 
@@ -1225,6 +1298,7 @@ pub fn run() {
             export_match_deck_cmd,
             mycard_start_match_cmd,
             mycard_cancel_match_cmd,
+            set_last_arena_deck_cmd,
             list_local_decks_cmd,
             validate_deck_cmd,
             list_local_replays_cmd,

@@ -890,6 +890,7 @@ pub fn build_enriched_arena_profile(
     let min_ts_sec = arena
         .history
         .iter()
+        .take(20)
         .filter(|m| m.timestamp_ms > 0)
         .map(|m| m.timestamp_ms / 1000)
         .min()

@@ -138,6 +138,13 @@ export function App() {
     };
   }, []);
 
+  const handleSelectArenaDeck = useCallback((deckRelPath: string) => {
+    setOverview((prev) =>
+      prev ? { ...prev, last_arena_deck: deckRelPath.trim() || null } : prev
+    );
+    api.setLastArenaDeck(deckRelPath).catch(() => {});
+  }, []);
+
   const hasHtmodUpdate = Boolean(
     selfUpdateInfo &&
       (selfUpdateInfo.kernel_update_available ||
@@ -175,6 +182,7 @@ export function App() {
                 await refresh();
               }}
               onNavigate={setPage}
+              onSelectArenaDeck={handleSelectArenaDeck}
             />
           ) : page === "settings" ? (
             <SettingsPage
@@ -196,6 +204,7 @@ export function App() {
                 await refresh();
               }}
               onNavigate={setPage}
+              onSelectArenaDeck={handleSelectArenaDeck}
             />
           ) : (
             <DiagnosticsPage />

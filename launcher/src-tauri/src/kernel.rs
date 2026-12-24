@@ -478,6 +478,35 @@ pub fn launch_game_advanced(
     tracker: &ProcessTracker,
     logger: &AppLogger,
 ) -> Result<u32, String> {
+    launch_game_advanced_with_exit(
+        versions_dir,
+        resources_dir,
+        overlays_dir,
+        userdata_dir,
+        enable_prerelease,
+        pics_mode,
+        enable_sc_official,
+        mode,
+        tracker,
+        logger,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn launch_game_advanced_with_exit(
+    versions_dir: &Path,
+    resources_dir: &Path,
+    overlays_dir: &Path,
+    userdata_dir: &Path,
+    enable_prerelease: bool,
+    pics_mode: &str,
+    enable_sc_official: bool,
+    mode: &LaunchMode,
+    tracker: &ProcessTracker,
+    logger: &AppLogger,
+    on_exit: Option<Box<dyn FnOnce(u32, Option<i32>) + Send>>,
+) -> Result<u32, String> {
     let (_ptr, _ver_dir, exe_path, assets_dir) = resolve_active_kernel_paths(versions_dir)
         .ok_or_else(|| "尚未就绪可用的 HTmod 内核。请使用完整安装包安装，或在开发环境放置内核。".to_string())?;
 
@@ -542,7 +571,11 @@ pub fn launch_game_advanced(
         .map_err(|e| format!("启动游戏进程失败: {e}"))?;
 
     let pid = child.id();
-    tracker.register(child);
+    if let Some(cb) = on_exit {
+        tracker.register_with_exit(child, cb);
+    } else {
+        tracker.register(child);
+    }
     Ok(pid)
 }
 

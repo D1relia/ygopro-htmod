@@ -449,7 +449,36 @@ pub fn parse_arena_history_for_month(
     (records, trend)
 }
 
+fn row_local_ym(row: &serde_json::Value) -> Option<String> {
+    let start_str = row.get("start_time").and_then(|v| v.as_str())?;
+    let dt = DateTime::parse_from_rfc3339(start_str).ok()?;
+    Some(dt.with_timezone(&chrono::Local).format("%Y-%m").to_string())
+}
+
+fn should_fetch_next_month_page(
+    page_rows: &[serde_json::Value],
+    page_size: usize,
+    fetched_total: usize,
+    remote_total: usize,
+    target_ym: &str,
+) -> bool {
+    if page_rows.is_empty() || page_rows.len() < page_size {
+        return false;
+    }
+    if remote_total > 0 && fetched_total >= remote_total {
+        return false;
+    }
+    let oldest_ym = page_rows.iter().filter_map(row_local_ym).min();
+    match oldest_ym {
+        Some(ym) if ym.as_str() < target_ym => false,
+        _ => true,
+    }
+}
+
 pub async fn fetch_arena_profile(username: &str, limit: usize) -> Result<ArenaProfile, String> {
+    const PAGE_SIZE: usize = 100;
+    const MAX_MONTH_PAGES: usize = 20;
+
     let name = username.trim();
     if name.is_empty() {
         return Err("用户名不能为空。".to_string());
@@ -457,13 +486,24 @@ pub async fn fetch_arena_profile(username: &str, limit: usize) -> Result<ArenaPr
     let client = build_client(15)?;
     let user_url = format!("{MYCARD_API_BASE}/ygopro/arena/user");
     let hist_url = format!("{MYCARD_API_BASE}/ygopro/arena/history");
-    let limit_str = limit.clamp(5, 200).to_string();
+    let fetch_full_month = limit == 0 || limit >= PAGE_SIZE;
+    let first_page_size = if fetch_full_month {
+        PAGE_SIZE
+    } else {
+        limit.clamp(5, PAGE_SIZE)
+    };
+    let page_num_str = first_page_size.to_string();
 
     let (user_res, hist_res) = tokio::join!(
         client.get(&user_url).query(&[("username", name)]).send(),
         client
             .get(&hist_url)
-            .query(&[("username", name), ("type", "1"), ("page_num", limit_str.as_str())])
+            .query(&[
+                ("username", name),
+                ("type", "1"),
+                ("page", "1"),
+                ("page_num", page_num_str.as_str()),
+            ])
             .send()
     );
 
@@ -471,13 +511,69 @@ pub async fn fetch_arena_profile(username: &str, limit: usize) -> Result<ArenaPr
         Ok(r) if r.status().is_success() => r.json().await.unwrap_or(serde_json::json!({})),
         _ => serde_json::json!({}),
     };
-    let hist_json: serde_json::Value = match hist_res {
+    let first_hist_json: serde_json::Value = match hist_res {
         Ok(r) if r.status().is_success() => r.json().await.unwrap_or(serde_json::json!({"data": []})),
         _ => serde_json::json!({"data": []}),
     };
 
+    let current_ym = chrono::Local::now().format("%Y-%m").to_string();
+    let remote_total = first_hist_json
+        .get("total")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let mut all_rows: Vec<serde_json::Value> = first_hist_json
+        .get("data")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    if fetch_full_month {
+        let mut last_page_rows = all_rows.clone();
+        for page in 2..=MAX_MONTH_PAGES {
+            if !should_fetch_next_month_page(
+                &last_page_rows,
+                PAGE_SIZE,
+                all_rows.len(),
+                remote_total,
+                &current_ym,
+            ) {
+                break;
+            }
+            let page_str = page.to_string();
+            let resp = match client
+                .get(&hist_url)
+                .query(&[
+                    ("username", name),
+                    ("type", "1"),
+                    ("page", page_str.as_str()),
+                    ("page_num", page_num_str.as_str()),
+                ])
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => r,
+                _ => break,
+            };
+            let page_json: serde_json::Value = match resp.json().await {
+                Ok(v) => v,
+                Err(_) => break,
+            };
+            let rows = page_json
+                .get("data")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if rows.is_empty() {
+                break;
+            }
+            last_page_rows = rows.clone();
+            all_rows.extend(rows);
+        }
+    }
+
+    let combined_hist = serde_json::json!({ "data": all_rows });
     let stats = parse_arena_user_stats(name, &user_json);
-    let (history, trend) = parse_arena_history(name, &hist_json);
+    let (history, trend) = parse_arena_history_for_month(name, &combined_hist, &current_ym);
     Ok(ArenaProfile {
         stats,
         history,
@@ -592,5 +688,25 @@ mod tests {
 
         let (_rec_jan, trend_jan) = parse_arena_history_for_month("Alice", &raw, "2027-01");
         assert_eq!(trend_jan.len(), 2);
+    }
+
+    #[test]
+    fn should_fetch_next_month_page_stops_once_crossed_previous_month() {
+        let in_dec = vec![
+            serde_json::json!({ "start_time": "2026-12-20T10:00:00Z" }),
+            serde_json::json!({ "start_time": "2026-12-10T10:00:00Z" }),
+        ];
+        // Still inside target month and full page -> keep fetching
+        assert!(should_fetch_next_month_page(&in_dec, 2, 2, 10, "2026-12"));
+        // Reached remote total -> stop
+        assert!(!should_fetch_next_month_page(&in_dec, 2, 2, 2, "2026-12"));
+        // Short page -> stop
+        assert!(!should_fetch_next_month_page(&in_dec[..1], 2, 1, 10, "2026-12"));
+        // Crossed into previous month -> stop
+        let crossed = vec![
+            serde_json::json!({ "start_time": "2026-12-02T10:00:00Z" }),
+            serde_json::json!({ "start_time": "2026-11-30T10:00:00Z" }),
+        ];
+        assert!(!should_fetch_next_month_page(&crossed, 2, 2, 10, "2026-12"));
     }
 }

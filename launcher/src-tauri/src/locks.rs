@@ -1,19 +1,20 @@
 use fs2::FileExt;
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub struct ProcessTracker {
-    children: Mutex<Vec<Child>>,
+    active_pids: Arc<Mutex<HashSet<u32>>>,
     sync_in_progress: AtomicBool,
 }
 
 impl Default for ProcessTracker {
     fn default() -> Self {
         Self {
-            children: Mutex::new(Vec::new()),
+            active_pids: Arc::new(Mutex::new(HashSet::new())),
             sync_in_progress: AtomicBool::new(false),
         }
     }
@@ -21,17 +22,29 @@ impl Default for ProcessTracker {
 
 impl ProcessTracker {
     pub fn register(&self, child: Child) {
-        if let Ok(mut list) = self.children.lock() {
-            list.push(child);
+        self.register_with_exit(child, |_, _| {});
+    }
+
+    pub fn register_with_exit<F>(&self, mut child: Child, on_exit: F)
+    where
+        F: FnOnce(u32, Option<i32>) + Send + 'static,
+    {
+        let pid = child.id();
+        if let Ok(mut set) = self.active_pids.lock() {
+            set.insert(pid);
         }
+        let pids = Arc::clone(&self.active_pids);
+        std::thread::spawn(move || {
+            let code = child.wait().ok().and_then(|s| s.code());
+            if let Ok(mut set) = pids.lock() {
+                set.remove(&pid);
+            }
+            on_exit(pid, code);
+        });
     }
 
     pub fn prune_and_count(&self) -> usize {
-        let Ok(mut list) = self.children.lock() else {
-            return 0;
-        };
-        list.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
-        list.len()
+        self.active_pids.lock().map(|s| s.len()).unwrap_or(0)
     }
 
     pub fn is_syncing(&self) -> bool {

@@ -14,6 +14,7 @@ import { MatchDetailModal } from "./MatchDetailModal";
 import { MatchEditModal } from "./MatchEditModal";
 import type {
   AppOverview,
+  ArenaUpdateWave,
   DeckSummary,
   DeckValidationResult,
   EnrichedArenaProfile,
@@ -28,13 +29,20 @@ interface ArenaTabProps {
   account: MyCardAccountInfo;
   accountProfile: EnrichedArenaProfile | null;
   loadingAccountProfile: boolean;
+  updateWave: ArenaUpdateWave;
   onRefreshProfile: () => Promise<void>;
   onOpenLogin: () => void;
   onRefreshOverview: () => Promise<void>;
+  onSelectArenaDeck: (deckRelPath: string) => void;
 }
 
 function formatCompactTime(raw: string): string {
   return raw.replace(/^\d{4}-/, "");
+}
+
+function formatAxisDate(raw: string): string {
+  const m = raw.match(/^\d{4}-(\d{2}-\d{2})/);
+  return m ? m[1] : raw.slice(0, 5);
 }
 
 function gameResultShort(res: string): { text: string; cls: string } {
@@ -50,9 +58,34 @@ function sourceTagLabel(source: string): string {
   return "MC战绩";
 }
 
-function formatAxisDate(raw: string): string {
-  const m = raw.match(/^\d{4}-(\d{2}-\d{2})/);
-  return m ? m[1] : raw.slice(0, 5);
+function useAnimatedValue(target: number, durationMs = 700): number {
+  const [val, setVal] = useState(target);
+  const curRef = useRef(target);
+
+  useEffect(() => {
+    const from = curRef.current;
+    if (!Number.isFinite(target) || !Number.isFinite(from) || Math.abs(target - from) < 1e-4) {
+      curRef.current = target;
+      setVal(target);
+      return;
+    }
+    const start = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs);
+      const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+      const next = from + (target - from) * eased;
+      curRef.current = next;
+      setVal(next);
+      if (t < 1) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, durationMs]);
+
+  return val;
 }
 
 function buildMonotonePath(coords: Array<{ x: number; y: number }>): string {
@@ -110,7 +143,15 @@ function buildMonotonePath(coords: Array<{ x: number; y: number }>): string {
   return d;
 }
 
-function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
+function PtTrendChart({
+  points,
+  addedCount,
+  waveSeq,
+}: {
+  points: PtTrendPoint[];
+  addedCount: number;
+  waveSeq: number;
+}) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 460, h: 190 });
@@ -131,6 +172,17 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
     return () => ro.disconnect();
   }, []);
 
+  const rawMin = points.length ? Math.min(...points.map((p) => p.pt)) : 0;
+  const rawMax = points.length ? Math.max(...points.map((p) => p.pt)) : 0;
+  const firstPt = points.length ? points[0].pt - points[0].delta : 0;
+  const lastPt = points.length ? points[points.length - 1].pt : 0;
+  const netDelta = lastPt - firstPt;
+
+  const animNetDelta = useAnimatedValue(netDelta, 720);
+  const animMax = useAnimatedValue(rawMax, 720);
+  const animMin = useAnimatedValue(rawMin, 720);
+  const animCount = useAnimatedValue(points.length, 640);
+
   if (points.length < 2) {
     return (
       <div
@@ -142,24 +194,17 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
           fontSize: 12,
         }}
       >
-        当月对局数不足 2 场，暂无 PT 曲线
+        当月对局数不足 2 场，暂无 D.P. 曲线
       </div>
     );
   }
 
-  const pts = points.map((p) => p.pt);
-  const rawMin = Math.min(...pts);
-  const rawMax = Math.max(...pts);
   const rawSpan = rawMax - rawMin;
   const padVal = Math.max(8, rawSpan * 0.14);
   const axisMin = rawMin - padVal;
   const axisMax = rawMax + padVal;
   const axisSpan = Math.max(10, axisMax - axisMin);
   const midVal = (rawMin + rawMax) * 0.5;
-
-  const firstPt = points[0].pt - points[0].delta;
-  const lastPt = points[points.length - 1].pt;
-  const netDelta = lastPt - firstPt;
 
   let peakIdx = 0;
   let troughIdx = 0;
@@ -187,6 +232,17 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
   const linePath = buildMonotonePath(coords);
   const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${baselineY.toFixed(1)} L${coords[0].x.toFixed(1)},${baselineY.toFixed(1)} Z`;
 
+  const hasNewSegment = addedCount > 0 && waveSeq > 0;
+  const newStartIdx = hasNewSegment
+    ? Math.max(0, coords.length - 1 - addedCount)
+    : coords.length - 1;
+  const newSegmentPath = hasNewSegment
+    ? buildMonotonePath(coords.slice(newStartIdx))
+    : "";
+  const lastCoord = coords[coords.length - 1];
+  const lastPositive = lastCoord.delta >= 0;
+  const accentColor = lastPositive ? "#34D399" : "#FB5A68";
+
   const yTicks = [rawMax, midVal, rawMin];
   const xTickIndices =
     points.length >= 5
@@ -195,6 +251,15 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
   const firstBaseY = Math.min(baselineY, Math.max(padT, toY(points[0].pt)));
   const activeCoord = hoverIdx !== null ? coords[hoverIdx] : null;
   const tooltipOnLeft = activeCoord ? activeCoord.x > w * 0.62 : false;
+  const denseMode = points.length > 60;
+
+  const handleMouseMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = e.clientX - rect.left;
+    const ratio = Math.max(0, Math.min(1, relX / Math.max(1, rect.width)));
+    const idx = Math.round(ratio * (points.length - 1));
+    setHoverIdx(idx);
+  };
 
   return (
     <div className="pt-chart-box">
@@ -206,20 +271,20 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
               netDelta >= 0 ? "pt-stat-chip__val--pos" : "pt-stat-chip__val--neg"
             }`}
           >
-            {netDelta >= 0 ? `+${netDelta.toFixed(1)}` : netDelta.toFixed(1)}
+            {animNetDelta >= 0 ? `+${animNetDelta.toFixed(1)}` : animNetDelta.toFixed(1)}
           </span>
         </div>
         <div className="pt-stat-chip">
-          <span className="pt-stat-chip__label">最高 PT</span>
-          <span className="pt-stat-chip__val pt-stat-chip__val--cyan">{rawMax.toFixed(1)}</span>
+          <span className="pt-stat-chip__label">最高 D.P.</span>
+          <span className="pt-stat-chip__val pt-stat-chip__val--cyan">{animMax.toFixed(1)}</span>
         </div>
         <div className="pt-stat-chip">
-          <span className="pt-stat-chip__label">最低 PT</span>
-          <span className="pt-stat-chip__val">{rawMin.toFixed(1)}</span>
+          <span className="pt-stat-chip__label">最低 D.P.</span>
+          <span className="pt-stat-chip__val">{animMin.toFixed(1)}</span>
         </div>
         <div className="pt-stat-chip">
-          <span className="pt-stat-chip__label">样本场次</span>
-          <span className="pt-stat-chip__val">{points.length} 场</span>
+          <span className="pt-stat-chip__label">当月场次</span>
+          <span className="pt-stat-chip__val">{Math.round(animCount)} 场</span>
         </div>
       </div>
 
@@ -280,11 +345,25 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
             d={linePath}
             fill="none"
             stroke="#38BDF8"
-            strokeWidth={2.4}
+            strokeWidth={2.2}
             strokeLinecap="round"
             strokeLinejoin="round"
             filter="url(#ptGlow)"
           />
+
+          {hasNewSegment && newSegmentPath && (
+            <path
+              key={`seg-${waveSeq}`}
+              d={newSegmentPath}
+              fill="none"
+              stroke={accentColor}
+              strokeWidth={3.1}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              className="pt-new-segment"
+            />
+          )}
 
           {activeCoord && (
             <line
@@ -320,7 +399,10 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
             const isLast = idx === coords.length - 1;
             const isPeak = idx === peakIdx;
             const isTrough = idx === troughIdx;
-            const dotR = isHover ? 5.2 : isLast ? 4.2 : isPeak || isTrough ? 3.5 : 2.3;
+            const shouldDraw = !denseMode || isHover || isLast || isPeak || isTrough;
+            if (!shouldDraw) return null;
+
+            const dotR = isHover ? 5.2 : isLast ? 4.3 : isPeak || isTrough ? 3.6 : 2.2;
             const fillColor = isPeak
               ? "#34D399"
               : isTrough
@@ -330,36 +412,64 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
               : "#FB5A68";
             return (
               <g key={idx}>
+                {isLast && hasNewSegment && (
+                  <>
+                    <circle
+                      key={`r1-${waveSeq}`}
+                      cx={c.x}
+                      cy={c.y}
+                      r={5}
+                      fill="none"
+                      stroke={accentColor}
+                      strokeWidth={2}
+                      className="pt-ripple-ring"
+                    />
+                    <circle
+                      key={`r2-${waveSeq}`}
+                      cx={c.x}
+                      cy={c.y}
+                      r={5}
+                      fill="none"
+                      stroke={accentColor}
+                      strokeWidth={1.4}
+                      className="pt-ripple-ring pt-ripple-ring--delay"
+                    />
+                  </>
+                )}
                 {isLast && (
                   <circle
                     cx={c.x}
                     cy={c.y}
                     r={8}
-                    fill="rgba(56, 189, 248, 0.18)"
-                    stroke="rgba(56, 189, 248, 0.45)"
+                    fill={hasNewSegment ? (lastPositive ? "rgba(52, 211, 153, 0.2)" : "rgba(251, 90, 104, 0.2)") : "rgba(56, 189, 248, 0.18)"}
+                    stroke={hasNewSegment ? accentColor : "rgba(56, 189, 248, 0.48)"}
                     strokeWidth={1}
                   />
                 )}
                 <circle
+                  key={isLast && hasNewSegment ? `pop-${waveSeq}` : undefined}
                   cx={c.x}
                   cy={c.y}
                   r={dotR}
                   fill={fillColor}
                   stroke="#0b1120"
                   strokeWidth={1.4}
-                />
-                <circle
-                  cx={c.x}
-                  cy={c.y}
-                  r={10}
-                  fill="transparent"
-                  style={{ cursor: "pointer" }}
-                  onMouseEnter={() => setHoverIdx(idx)}
-                  onMouseLeave={() => setHoverIdx(null)}
+                  className={isLast && hasNewSegment ? "pt-dot-pop" : undefined}
                 />
               </g>
             );
           })}
+
+          <rect
+            x={padL}
+            y={padT}
+            width={plotW}
+            height={plotH}
+            fill="transparent"
+            style={{ cursor: "crosshair" }}
+            onMouseMove={handleMouseMove}
+            onMouseLeave={() => setHoverIdx(null)}
+          />
         </svg>
 
         {activeCoord && (
@@ -371,7 +481,7 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
               {formatCompactTime(activeCoord.time)}
             </div>
             <div style={{ color: "var(--cyan-soft)", fontWeight: 700 }}>
-              {activeCoord.pt.toFixed(1)}{" "}
+              D.P. {activeCoord.pt.toFixed(1)}{" "}
               <span
                 style={{
                   color: activeCoord.delta >= 0 ? "var(--emerald)" : "var(--crimson)",
@@ -392,9 +502,11 @@ export function ArenaTab({
   account,
   accountProfile,
   loadingAccountProfile,
+  updateWave,
   onRefreshProfile,
   onOpenLogin,
   onRefreshOverview,
+  onSelectArenaDeck,
 }: ArenaTabProps) {
   const [arenaMode, setArenaMode] = useState<"athletic" | "entertain">("athletic");
   const [decks, setDecks] = useState<DeckSummary[]>([]);
@@ -402,6 +514,7 @@ export function ArenaTab({
   const [selectedDeck, setSelectedDeck] = useState<string>(overview.last_arena_deck ?? "");
   const [validation, setValidation] = useState<DeckValidationResult | null>(null);
   const deckInitRef = useRef(false);
+  const historyScrollRef = useRef<HTMLDivElement | null>(null);
 
   const [matching, setMatching] = useState(false);
   const [matchElapsed, setMatchElapsed] = useState(0);
@@ -415,6 +528,16 @@ export function ArenaTab({
 
   const canPlay = overview.kernel_ready && overview.resources_ready;
   const recentMatches = (accountProfile?.matches ?? []).slice(0, 20);
+  const newKeySet = useMemo(
+    () => new Set(updateWave.newMatchKeys),
+    [updateWave.newMatchKeys]
+  );
+
+  useEffect(() => {
+    if (updateWave.newMatchKeys.length > 0 && historyScrollRef.current) {
+      historyScrollRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, [updateWave.seq, updateWave.newMatchKeys.length]);
 
   const now = new Date();
   const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -442,6 +565,11 @@ export function ArenaTab({
     return decks.filter((d) => d.category === selectedCategory);
   }, [decks, selectedCategory]);
 
+  const commitDeckSelection = (relPath: string) => {
+    setSelectedDeck(relPath);
+    onSelectArenaDeck(relPath);
+  };
+
   useEffect(() => {
     api
       .listLocalDecks()
@@ -456,11 +584,12 @@ export function ArenaTab({
           } else if (list[0]) {
             setSelectedCategory(list[0].category || "__ROOT__");
             setSelectedDeck(list[0].rel_path);
+            onSelectArenaDeck(list[0].rel_path);
           }
         }
       })
       .catch(() => {});
-  }, [overview.last_arena_deck]);
+  }, [overview.last_arena_deck, onSelectArenaDeck]);
 
   const handleCategoryChange = (cat: string) => {
     setSelectedCategory(cat);
@@ -471,9 +600,9 @@ export function ArenaTab({
         ? decks.filter((d) => !d.category)
         : decks.filter((d) => d.category === cat);
     if (nextList.length > 0 && !nextList.some((d) => d.rel_path === selectedDeck)) {
-      setSelectedDeck(nextList[0].rel_path);
+      commitDeckSelection(nextList[0].rel_path);
     } else if (nextList.length === 0) {
-      setSelectedDeck("");
+      commitDeckSelection("");
     }
   };
 
@@ -554,7 +683,7 @@ export function ArenaTab({
                 onClick={() => setArenaMode("athletic")}
                 disabled={matching}
               >
-                竞技匹配 (PT)
+                竞技匹配
               </button>
               <button
                 className={`tab-btn ${arenaMode === "entertain" ? "tab-btn--active" : ""}`}
@@ -585,7 +714,7 @@ export function ArenaTab({
             <select
               className="select"
               value={selectedDeck}
-              onChange={(e) => setSelectedDeck(e.target.value)}
+              onChange={(e) => commitDeckSelection(e.target.value)}
               disabled={matching}
               aria-label="选择卡组"
             >
@@ -685,7 +814,7 @@ export function ArenaTab({
         >
           <div className="row-between" style={{ gap: 8 }}>
             <h2 className="card-title" style={{ margin: 0 }}>
-              {isCurrentMonthTrend ? `${now.getMonth() + 1} 月 PT 走势` : "PT 走势"}
+              {isCurrentMonthTrend ? `${now.getMonth() + 1} 月 D.P. 走势` : "D.P. 走势"}
             </h2>
             {accountProfile && accountProfile.trend.length > 0 && (
               <span className="badge badge--cyan">{trendBadgeText}</span>
@@ -703,10 +832,14 @@ export function ArenaTab({
                 textAlign: "center",
               }}
             >
-              {loadingAccountProfile ? "正在加载 PT 走势…" : "登录 MyCard 后展示当月 PT 走势。"}
+              {loadingAccountProfile ? "正在加载 D.P. 走势…" : "登录 MyCard 后展示当月 D.P. 走势。"}
             </div>
           ) : (
-            <PtTrendChart points={accountProfile.trend} />
+            <PtTrendChart
+              points={accountProfile.trend}
+              addedCount={updateWave.addedTrendCount}
+              waveSeq={updateWave.seq}
+            />
           )}
         </section>
       </div>
@@ -733,16 +866,28 @@ export function ArenaTab({
             暂无近期竞技对局记录
           </div>
         ) : (
-          <div className="history-scroll">
+          <div ref={historyScrollRef} className="history-scroll">
             <div className="match-list">
               {recentMatches.map((rec) => {
                 const isWin = rec.result === "胜利";
                 const isLose = rec.result === "败北";
-                const cardCls = isWin
-                  ? "match-card match-card--win"
-                  : isLose
-                  ? "match-card match-card--lose"
-                  : "match-card match-card--draw";
+                const isEntering = newKeySet.has(rec.match_key);
+                const cardCls = [
+                  "match-card",
+                  isWin
+                    ? "match-card--win"
+                    : isLose
+                    ? "match-card--lose"
+                    : "match-card--draw",
+                  isEntering ? "match-card--entering" : "",
+                  isEntering && isWin
+                    ? "match-card--entering-win"
+                    : isEntering && isLose
+                    ? "match-card--entering-lose"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
                 const hasDecks = Boolean(rec.my_deck_name || rec.opp_deck_name);
                 const dpText = rec.has_delta
                   ? `D.P. ${rec.delta >= 0 ? `+${rec.delta.toFixed(1)}` : rec.delta.toFixed(1)}`
@@ -753,7 +898,10 @@ export function ArenaTab({
                     : null;
 
                 return (
-                  <article key={rec.match_key} className={cardCls}>
+                  <article
+                    key={isEntering ? `${rec.match_key}-w${updateWave.seq}` : rec.match_key}
+                    className={cardCls}
+                  >
                     <div className="match-card__head">
                       <div className="match-card__title">
                         {hasDecks ? (

@@ -239,6 +239,22 @@ export interface MatchStatusEvent {
   room: string | null;
 }
 
+export interface GameExitedEvent {
+  pid: number;
+  mode: string;
+  is_arena: boolean;
+  arena: string | null;
+  exit_code: number | null;
+}
+
+export interface ArenaUpdateWave {
+  seq: number;
+  newMatchKeys: string[];
+  addedTrendCount: number;
+  ptDelta: number;
+  rankDelta: number;
+}
+
 export interface ArenaStats {
   username: string;
   pt: number;

@@ -11,6 +11,7 @@ import type {
   DeckValidationResult,
   DiagnosticsInfo,
   EnrichedArenaProfile,
+  GameExitedEvent,
   ImportReport,
   MatchOverridePatch,
   MatchStatusEvent,
@@ -80,7 +81,7 @@ export const api = {
   mycardLogout: () => invoke<void>("mycard_logout_cmd"),
   mycardGetArenaProfile: (username: string, limit = 20) =>
     invoke<ArenaProfile>("mycard_get_arena_profile_cmd", { username, limit }),
-  getEnrichedMatchHistory: (username: string, limit = 25) =>
+  getEnrichedMatchHistory: (username: string, limit = 0) =>
     invoke<EnrichedArenaProfile>("get_enriched_match_history_cmd", { username, limit }),
   saveMatchOverride: (matchKey: string, patch: MatchOverridePatch) =>
     invoke<void>("save_match_override_cmd", { matchKey, patch }),
@@ -91,6 +92,8 @@ export const api = {
   mycardStartMatch: (arena: "athletic" | "entertain", deckRelPath: string) =>
     invoke<number>("mycard_start_match_cmd", { arena, deckRelPath }),
   mycardCancelMatch: () => invoke<void>("mycard_cancel_match_cmd"),
+  setLastArenaDeck: (deckRelPath: string) =>
+    invoke<void>("set_last_arena_deck_cmd", { deckRelPath }),
   listLocalDecks: () => invoke<DeckSummary[]>("list_local_decks_cmd"),
   validateDeck: (relPath: string, lflistTitle?: string) =>
     invoke<DeckValidationResult>("validate_deck_cmd", {
@@ -139,6 +142,8 @@ export const api = {
     listen<SelfUpdateProgressEvent>("self-update-progress", (e) => handler(e.payload)),
   onMatchStatus: (handler: (evt: MatchStatusEvent) => void): Promise<UnlistenFn> =>
     listen<MatchStatusEvent>("match-status", (e) => handler(e.payload)),
+  onGameExited: (handler: (evt: GameExitedEvent) => void): Promise<UnlistenFn> =>
+    listen<GameExitedEvent>("game-exited", (e) => handler(e.payload)),
 };
 
 export function formatBytes(bytes: number): string {
