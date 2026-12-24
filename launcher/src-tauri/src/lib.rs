@@ -439,10 +439,35 @@ async fn download_and_open_launcher_installer_cmd(
     )
     .await?;
     let path_str = path.to_string_lossy().to_string();
-    app.opener()
-        .open_path(path_str.clone(), None::<&str>)
-        .map_err(|e| format!("拉起安装程序失败: {e}"))?;
-    Ok(path_str)
+
+    #[cfg(windows)]
+    {
+        let exe_path = std::env::current_exe()
+            .map_err(|e| format!("获取当前启动器路径失败: {e}"))?;
+        self_update::spawn_windows_silent_installer(
+            &path,
+            &exe_path,
+            std::process::id(),
+            Some(&app),
+        )?;
+        state
+            .logger
+            .info(format!("已触发 Windows 启动器静默升级并自动重启: {path_str}"));
+        let app_exit = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+            app_exit.exit(0);
+        });
+        return Ok(path_str);
+    }
+
+    #[cfg(not(windows))]
+    {
+        app.opener()
+            .open_path(path_str.clone(), None::<&str>)
+            .map_err(|e| format!("拉起安装程序失败: {e}"))?;
+        Ok(path_str)
+    }
 }
 
 #[tauri::command]

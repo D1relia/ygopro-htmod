@@ -33,6 +33,8 @@ interface ConsolePageProps {
   overview: AppOverview;
   syncProgress: SyncProgressEvent | null;
   syncing: boolean;
+  initialSelfUpdateInfo?: SelfUpdateCheckResult | null;
+  onSelfUpdateInfoChange?: (info: SelfUpdateCheckResult | null) => void;
   onStartSync: (seedDir?: string, alsoImportUserdata?: boolean) => Promise<void>;
   onTogglePrerelease: () => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -43,6 +45,8 @@ export function ConsolePage({
   overview,
   syncProgress,
   syncing,
+  initialSelfUpdateInfo,
+  onSelfUpdateInfoChange,
   onStartSync,
   onTogglePrerelease,
   onRefresh,
@@ -73,7 +77,9 @@ export function ConsolePage({
   } | null>(null);
 
   // Phase 2B Signed Self-Update state
-  const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateCheckResult | null>(null);
+  const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateCheckResult | null>(
+    initialSelfUpdateInfo ?? null
+  );
   const [selfUpdateProgress, setSelfUpdateProgress] = useState<SelfUpdateProgressEvent | null>(
     null
   );
@@ -83,6 +89,12 @@ export function ConsolePage({
     kind: "info" | "ok" | "error";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (initialSelfUpdateInfo) {
+      setSelfUpdateInfo(initialSelfUpdateInfo);
+    }
+  }, [initialSelfUpdateInfo]);
 
   useEffect(() => {
     setDetected(overview.detected_mycard_dirs);
@@ -139,7 +151,7 @@ export function ConsolePage({
 
   const selfPct = (() => {
     if (!selfUpdateProgress) return 0;
-    if (selfUpdateProgress.stage === "done") return 100;
+    if (selfUpdateProgress.stage === "done" || selfUpdateProgress.stage === "restarting") return 100;
     if (selfUpdateProgress.bytes_total > 0) {
       return Math.min(
         100,
@@ -276,6 +288,7 @@ export function ConsolePage({
     try {
       const res = await api.checkHtmodUpdate();
       setSelfUpdateInfo(res);
+      onSelfUpdateInfoChange?.(res);
       if (!res.kernel_update_available && !res.assets_update_available && !res.launcher_update_available) {
         setSelfNotice({
           kind: "ok",
@@ -284,7 +297,7 @@ export function ConsolePage({
       } else {
         setSelfNotice({
           kind: "info",
-          text: `发现已验签新版本 HTmod v${res.manifest.htmod_version}（${res.manifest.build_id}）。`,
+          text: `发现已验签新版本 HTmod v${res.manifest.htmod_version}（启动器 v${res.manifest.launcher_version ?? overview.launcher_version}）。`,
         });
       }
     } catch (e) {
@@ -304,6 +317,13 @@ export function ConsolePage({
         text: `内核与资源已热更至 ${buildId}，并通过 --version-json 隔离自检。`,
       });
       await onRefresh();
+      api
+        .checkHtmodUpdate()
+        .then((res) => {
+          setSelfUpdateInfo(res);
+          onSelfUpdateInfoChange?.(res);
+        })
+        .catch(() => {});
     } catch (e) {
       setSelfNotice({ kind: "error", text: String(e) });
     } finally {
@@ -316,10 +336,17 @@ export function ConsolePage({
     setSelfNotice(null);
     try {
       const p = await api.downloadAndOpenLauncherInstaller();
-      setSelfNotice({ kind: "ok", text: `已下载并通过校验，正在拉起安装程序：${p}` });
+      if (overview.platform === "windows") {
+        setSelfNotice({
+          kind: "ok",
+          text: "校验通过，正在静默升级并自动重启启动器…",
+        });
+      } else {
+        setSelfNotice({ kind: "ok", text: `已下载并通过校验，正在拉起安装程序：${p}` });
+        setApplyingSelf(false);
+      }
     } catch (e) {
       setSelfNotice({ kind: "error", text: String(e) });
-    } finally {
       setApplyingSelf(false);
     }
   };
@@ -690,7 +717,9 @@ export function ConsolePage({
                   onClick={handleDownloadLauncher}
                 >
                   <Download size={14} />
-                  升级启动器 v{selfUpdateInfo.manifest.launcher_version}
+                  {overview.platform === "windows"
+                    ? `一键升级并重启 v${selfUpdateInfo.manifest.launcher_version}`
+                    : `升级启动器 v${selfUpdateInfo.manifest.launcher_version}`}
                 </button>
               )}
             </div>

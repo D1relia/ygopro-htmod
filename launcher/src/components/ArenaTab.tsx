@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Swords,
   X,
-  RefreshCw,
-  Search,
   CheckCircle2,
   AlertCircle,
   Layers,
@@ -46,6 +44,8 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
           color: "var(--text-muted)",
           fontSize: 12,
           flex: 1,
+          minHeight: 136,
+          height: "auto",
         }}
       >
         对局数不足 2 场，暂无 PT 曲线
@@ -54,9 +54,9 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
   }
 
   const w = 460;
-  const h = 156;
+  const h = 152;
   const padX = 32;
-  const padY = 18;
+  const padY = 16;
   const pts = points.map((p) => p.pt);
   const minPt = Math.min(...pts);
   const maxPt = Math.max(...pts);
@@ -72,8 +72,8 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
   const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${h - padY} L${coords[0].x.toFixed(1)},${h - padY} Z`;
 
   return (
-    <div className="pt-chart-box" style={{ position: "relative", flex: 1, minHeight: 150 }}>
-      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "100%" }}>
+    <div className="pt-chart-box" style={{ position: "relative", flex: 1, minHeight: 136, height: "auto" }}>
+      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "100%", display: "block" }}>
         <defs>
           <linearGradient id="ptAreaGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.32" />
@@ -142,16 +142,8 @@ export function ArenaTab({
   const [matchElapsed, setMatchElapsed] = useState(0);
   const [matchStatus, setMatchStatus] = useState<MatchStatusEvent | null>(null);
 
-  const [queryInput, setQueryInput] = useState("");
-  const [customProfile, setCustomProfile] = useState<ArenaProfile | null>(null);
-  const [loadingCustom, setLoadingCustom] = useState(false);
-
   const canPlay = overview.kernel_ready && overview.resources_ready;
-  const displayedProfile = customProfile ?? accountProfile;
-  const isViewingOther =
-    customProfile !== null && customProfile.stats.username !== account.username;
-  const isLoading = isViewingOther ? loadingCustom : loadingCustom || loadingAccountProfile;
-  const recentMatches = (displayedProfile?.history ?? []).slice(0, 20);
+  const recentMatches = (accountProfile?.history ?? []).slice(0, 20);
 
   useEffect(() => {
     api.listLocalDecks().then((list) => {
@@ -169,35 +161,6 @@ export function ArenaTab({
     }
     api.validateDeck(selectedDeck).then(setValidation).catch(() => setValidation(null));
   }, [selectedDeck, overview.resources_ready]);
-
-  useEffect(() => {
-    if (customProfile && account.username && customProfile.stats.username === account.username) {
-      setCustomProfile(null);
-    }
-  }, [account.username, customProfile]);
-
-  const handleQuery = useCallback(async () => {
-    const target = queryInput.trim();
-    if (!target) return;
-    if (account.username && target === account.username && accountProfile) {
-      setCustomProfile(null);
-      return;
-    }
-    setLoadingCustom(true);
-    try {
-      const p = await api.mycardGetArenaProfile(target, 25);
-      setCustomProfile(p);
-    } catch {
-      // keep previous displayed profile
-    } finally {
-      setLoadingCustom(false);
-    }
-  }, [queryInput, account.username, accountProfile]);
-
-  const handleResetQuery = () => {
-    setCustomProfile(null);
-    setQueryInput("");
-  };
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -256,8 +219,8 @@ export function ArenaTab({
   return (
     <div className="arena-split">
       <div className="arena-left-col">
-        <section className="glass-card glass-card--hero">
-          <div className="row-between" style={{ marginBottom: 10 }}>
+        <section className="glass-card glass-card--hero" style={{ padding: "12px 14px" }}>
+          <div className="row-between" style={{ marginBottom: 8 }}>
             <h2 className="card-title" style={{ margin: 0 }}>
               <Swords size={16} color="#38BDF8" />
               MyCard 匹配
@@ -280,7 +243,7 @@ export function ArenaTab({
             </div>
           </div>
 
-          <div className="row-gap" style={{ flexWrap: "nowrap", marginBottom: 10 }}>
+          <div className="row-gap" style={{ flexWrap: "nowrap", marginBottom: 8 }}>
             <select
               className="select"
               value={selectedDeck}
@@ -371,85 +334,25 @@ export function ArenaTab({
 
         <section
           className="glass-card"
-          style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            padding: "12px 14px",
+            minHeight: 0,
+          }}
         >
           <div className="row-between" style={{ gap: 8 }}>
-            <div className="row-gap" style={{ gap: 6, minWidth: 0 }}>
-              <h2 className="card-title" style={{ margin: 0 }}>
-                PT 走势
-              </h2>
-              {isViewingOther && displayedProfile && (
-                <span className="badge badge--cyan" style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {displayedProfile.stats.username}
-                </span>
-              )}
-            </div>
-
-            <div className="row-gap" style={{ flexWrap: "nowrap", gap: 6 }}>
-              <input
-                className="input"
-                style={{ width: 130, minHeight: 30, padding: "4px 8px", fontSize: 12 }}
-                value={queryInput}
-                onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="查询玩家"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void handleQuery();
-                }}
-              />
-              <button
-                className="btn btn--xs"
-                style={{ minHeight: 30, padding: "4px 9px" }}
-                disabled={loadingCustom || !queryInput.trim()}
-                onClick={() => void handleQuery()}
-              >
-                {loadingCustom ? <RefreshCw size={12} /> : <Search size={12} />}
-                查询
-              </button>
-              {isViewingOther && (
-                <button
-                  className="btn btn--xs"
-                  style={{ minHeight: 30, padding: "4px 7px" }}
-                  onClick={handleResetQuery}
-                  title="返回本人"
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
+            <h2 className="card-title" style={{ margin: 0 }}>
+              PT 走势
+            </h2>
+            {accountProfile && accountProfile.trend.length > 0 && (
+              <span className="badge badge--cyan">近 {accountProfile.trend.length} 场</span>
+            )}
           </div>
 
-          {isViewingOther && displayedProfile && (
-            <div className="mc-profile-metrics">
-              <div className="mc-metric">
-                <div className="mc-metric__label">当前 PT</div>
-                <div className="mc-metric__val mc-metric__val--cyan">
-                  {displayedProfile.stats.pt.toFixed(1)}
-                </div>
-              </div>
-              <div className="mc-metric">
-                <div className="mc-metric__label">排名</div>
-                <div className="mc-metric__val">
-                  {displayedProfile.stats.arena_rank > 0
-                    ? `#${displayedProfile.stats.arena_rank}`
-                    : "未上榜"}
-                </div>
-              </div>
-              <div className="mc-metric">
-                <div className="mc-metric__label">胜率</div>
-                <div className="mc-metric__val mc-metric__val--emerald">
-                  {displayedProfile.stats.athletic_wl_ratio}%
-                </div>
-              </div>
-              <div className="mc-metric">
-                <div className="mc-metric__label">胜/负/平</div>
-                <div className="mc-metric__val">
-                  {displayedProfile.stats.athletic_win}/{displayedProfile.stats.athletic_lose}/{displayedProfile.stats.athletic_draw}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!displayedProfile ? (
+          {!accountProfile ? (
             <div
               className="pt-chart-box"
               style={{
@@ -459,36 +362,33 @@ export function ArenaTab({
                 color: "var(--text-muted)",
                 fontSize: 12,
                 flex: 1,
+                minHeight: 136,
+                height: "auto",
                 textAlign: "center",
               }}
             >
-              {isLoading ? "正在加载 PT 走势…" : "登录 MyCard 后自动显示本人走势，也可查询任意玩家。"}
+              {loadingAccountProfile ? "正在加载 PT 走势…" : "登录 MyCard 后展示当前账号的 PT 走势。"}
             </div>
           ) : (
-            <PtTrendChart points={displayedProfile.trend} />
+            <PtTrendChart points={accountProfile.trend} />
           )}
         </section>
       </div>
 
       <section className="glass-card history-panel">
-        <div className="row-between" style={{ marginBottom: 8 }}>
-          <div className="row-gap" style={{ gap: 6, minWidth: 0 }}>
-            <h2 className="card-title" style={{ margin: 0 }}>
-              <History size={16} color="#38BDF8" />
-              近期战绩
-            </h2>
-            {isViewingOther && displayedProfile && (
-              <span className="badge badge--cyan">{displayedProfile.stats.username}</span>
-            )}
-          </div>
+        <div className="row-between" style={{ marginBottom: 6 }}>
+          <h2 className="card-title" style={{ margin: 0 }}>
+            <History size={16} color="#38BDF8" />
+            近期战绩
+          </h2>
           <span className="badge badge--cyan">{recentMatches.length} / 20 场</span>
         </div>
 
-        {isLoading && !displayedProfile ? (
+        {loadingAccountProfile && !accountProfile ? (
           <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12.5, color: "var(--text-muted)", padding: "24px 0" }}>
             正在加载近期战绩…
           </div>
-        ) : !displayedProfile ? (
+        ) : !accountProfile ? (
           <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12.5, color: "var(--text-muted)", padding: "24px 0", textAlign: "center" }}>
             登录后自动加载最近 20 场竞技战绩
           </div>

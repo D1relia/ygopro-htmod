@@ -791,8 +791,65 @@ pub async fn download_launcher_installer(
         .ok_or_else(|| "更新清单不包含当前平台的启动器安装包。".to_string())?;
     let dest = versions_dir.join("installers");
     let path = download_artifact_verified(&client, art, &dest, custom_prefix, app).await?;
-    emit_self_update(app, "done", "安装包校验通过，正在拉起安装程序…", art.size, art.size, "");
+    emit_self_update(app, "done", "安装包校验通过，正在准备升级…", art.size, art.size, "");
     Ok(path)
+}
+
+#[cfg(windows)]
+pub fn spawn_windows_silent_installer(
+    setup_path: &Path,
+    exe_path: &Path,
+    parent_pid: u32,
+    app: Option<&AppHandle>,
+) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
+
+    let script = r#"
+$pidToWait = [int]$env:HTMOD_PARENT_PID
+$setup = $env:HTMOD_SETUP_PATH
+$exe = $env:HTMOD_EXE_PATH
+try { Wait-Process -Id $pidToWait -Timeout 15 -ErrorAction SilentlyContinue } catch {}
+Start-Sleep -Milliseconds 400
+$p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+if ($p -and $p.ExitCode -eq 0) {
+    if (Test-Path -LiteralPath $exe) {
+        Start-Process -FilePath $exe
+    } else {
+        $fallback = Join-Path $env:LOCALAPPDATA 'YGOPro-HTmod\ygopro-htmod-launcher.exe'
+        if (Test-Path -LiteralPath $fallback) {
+            Start-Process -FilePath $fallback
+        }
+    }
+} else {
+    Start-Process -FilePath $setup
+}
+"#;
+
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script])
+        .env("HTMOD_PARENT_PID", parent_pid.to_string())
+        .env("HTMOD_SETUP_PATH", setup_path)
+        .env("HTMOD_EXE_PATH", exe_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .map_err(|e| format!("拉起 Windows 静默更新助手失败: {e}"))?;
+
+    emit_self_update(
+        app,
+        "restarting",
+        "校验通过，正在静默升级并自动重启启动器…",
+        1,
+        1,
+        "",
+    );
+    Ok(())
 }
 
 #[cfg(test)]

@@ -123,10 +123,10 @@ export function PlayPage({
       <div className="play-top-grid">
         <div className="play-top-left">
           <div className="play-title-row">
-            <h1 className="page-title">决斗主页</h1>
+            <h1 className="page-title">决斗</h1>
             <button
               className="btn btn--primary"
-              style={{ padding: "6px 13px", fontSize: 12.5 }}
+              style={{ padding: "6px 14px", fontSize: 12.5 }}
               disabled={!canLaunch || launchingMain}
               onClick={handleLaunchMain}
             >
@@ -135,7 +135,7 @@ export function PlayPage({
             </button>
           </div>
 
-          <div className="subtabs-bar">
+          <div className="subtabs-bar subtabs-bar--full">
             <button
               className={`subtab-btn ${subTab === "arena" ? "subtab-btn--active" : ""}`}
               onClick={() => setSubTab("arena")}

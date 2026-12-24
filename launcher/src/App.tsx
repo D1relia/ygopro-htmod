@@ -6,16 +6,23 @@ import { PlayPage } from "./pages/PlayPage";
 import { ConsolePage } from "./pages/ConsolePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
-import type { AppOverview, NavPage, SyncProgressEvent } from "./types/api";
+import type {
+  AppOverview,
+  NavPage,
+  SelfUpdateCheckResult,
+  SyncProgressEvent,
+} from "./types/api";
 
 export function App() {
   const [page, setPage] = useState<NavPage>("console");
   const [overview, setOverview] = useState<AppOverview | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncProgress, setSyncProgress] = useState<SyncProgressEvent | null>(null);
+  const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateCheckResult | null>(null);
 
   const initializedRouteRef = useRef(false);
   const autoCheckDoneRef = useRef(false);
+  const htmodCheckDoneRef = useRef(false);
   const syncingRef = useRef(false);
 
   const refresh = useCallback(async (): Promise<AppOverview | null> => {
@@ -102,6 +109,13 @@ export function App() {
           })
           .catch(() => {});
       }
+      if (!htmodCheckDoneRef.current) {
+        htmodCheckDoneRef.current = true;
+        api
+          .checkHtmodUpdate()
+          .then((res) => setSelfUpdateInfo(res))
+          .catch(() => {});
+      }
     });
     const timer = window.setInterval(() => {
       void refresh();
@@ -124,16 +138,28 @@ export function App() {
     };
   }, []);
 
+  const hasHtmodUpdate = Boolean(
+    selfUpdateInfo &&
+      (selfUpdateInfo.kernel_update_available ||
+        selfUpdateInfo.assets_update_available ||
+        selfUpdateInfo.launcher_update_available)
+  );
+
   return (
     <div className="app-shell">
       <TitleBar
         platform={overview?.platform ?? "windows"}
-        launcherVersion={overview?.launcher_version ?? "0.1.0"}
+        launcherVersion={overview?.launcher_version ?? "0.2.0"}
         htmodVersion={overview?.kernel_meta?.htmod_version}
       />
 
       <div className="app-body">
-        <Sidebar active={page} onSelect={setPage} overview={overview} />
+        <Sidebar
+          active={page}
+          onSelect={setPage}
+          overview={overview}
+          hasUpdate={hasHtmodUpdate}
+        />
 
         <main className="main-content">
           {!overview ? (
@@ -162,6 +188,8 @@ export function App() {
               overview={overview}
               syncProgress={syncProgress}
               syncing={syncing}
+              initialSelfUpdateInfo={selfUpdateInfo}
+              onSelfUpdateInfoChange={setSelfUpdateInfo}
               onStartSync={handleStartSync}
               onTogglePrerelease={handleTogglePrerelease}
               onRefresh={async () => {

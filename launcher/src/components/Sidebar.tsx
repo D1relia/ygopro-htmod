@@ -5,16 +5,17 @@ interface SidebarProps {
   active: NavPage;
   onSelect: (page: NavPage) => void;
   overview: AppOverview | null;
+  hasUpdate?: boolean;
 }
 
 const NAV_ITEMS: { id: NavPage; label: string; icon: typeof Swords }[] = [
-  { id: "play", label: "决斗主页", icon: Swords },
+  { id: "play", label: "决斗", icon: Swords },
   { id: "settings", label: "游戏设置", icon: SlidersHorizontal },
   { id: "console", label: "控制台", icon: FolderSync },
   { id: "diagnostics", label: "日志诊断", icon: Terminal },
 ];
 
-export function Sidebar({ active, onSelect, overview }: SidebarProps) {
+export function Sidebar({ active, onSelect, overview, hasUpdate }: SidebarProps) {
   const preReady = Boolean(overview?.resources.prerelease_snapshot);
   return (
     <aside className="sidebar">
@@ -29,7 +30,12 @@ export function Sidebar({ active, onSelect, overview }: SidebarProps) {
               onClick={() => onSelect(item.id)}
             >
               <Icon size={16} />
-              <span>{item.label}</span>
+              <span style={{ flex: 1 }}>{item.label}</span>
+              {item.id === "console" && hasUpdate && (
+                <span className="badge badge--cyan" style={{ padding: "1px 6px", fontSize: 10.5 }}>
+                  新版本
+                </span>
+              )}
             </button>
           );
         })}
