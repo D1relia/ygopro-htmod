@@ -18,10 +18,10 @@ on:
         description: 'macOS runner pool for Universal kernel & DMG'
         required: false
         type: choice
-        default: 'macos-15'
+        default: 'macos-15-intel'
         options:
-          - 'macos-15'
           - 'macos-15-intel'
+          - 'macos-15'
   push:
     tags:
       - 'standalone-*'
@@ -376,7 +376,7 @@ jobs:
 
   build-kernel-macos:
     needs: [prepare-sources, prepare-static-deps]
-    runs-on: ${{ inputs.macos_runner_os || 'macos-15' }}
+    runs-on: ${{ inputs.macos_runner_os || 'macos-15-intel' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -552,7 +552,7 @@ jobs:
 
   bundle-macos:
     needs: [build-kernel-macos]
-    runs-on: ${{ inputs.macos_runner_os || 'macos-15' }}
+    runs-on: ${{ inputs.macos_runner_os || 'macos-15-intel' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
