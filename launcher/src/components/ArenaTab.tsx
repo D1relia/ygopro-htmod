@@ -72,7 +72,7 @@ function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
   const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${h - padY} L${coords[0].x.toFixed(1)},${h - padY} Z`;
 
   return (
-    <div className="pt-chart-box" style={{ position: "relative", flex: 1, minHeight: 162 }}>
+    <div className="pt-chart-box" style={{ position: "relative", flex: 1, minHeight: 150 }}>
       <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "100%" }}>
         <defs>
           <linearGradient id="ptAreaGrad" x1="0" y1="0" x2="0" y2="1">
@@ -498,7 +498,13 @@ export function ArenaTab({
           </div>
         ) : (
           <div className="history-scroll">
-            <table className="compact-table compact-table--sticky">
+            <table className="compact-table compact-table--sticky compact-table--fixed">
+              <colgroup>
+                <col />
+                <col style={{ width: 58 }} />
+                <col style={{ width: 56 }} />
+                <col style={{ width: 84 }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>对手</th>
@@ -512,7 +518,6 @@ export function ArenaTab({
                   <tr key={`${row.timestamp_ms}-${row.opponent}-${idx}`}>
                     <td
                       style={{
-                        maxWidth: 145,
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",

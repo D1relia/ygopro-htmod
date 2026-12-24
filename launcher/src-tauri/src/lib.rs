@@ -1016,8 +1016,8 @@ pub fn run() {
         .setup(move |app| {
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("YGOPro-HTmod")
-                .inner_size(940.0, 600.0)
-                .min_inner_size(760.0, 500.0)
+                .inner_size(1120.0, 700.0)
+                .min_inner_size(920.0, 580.0)
                 .visible(false)
                 .center();
 
@@ -1041,10 +1041,10 @@ pub fn run() {
                 let work = monitor.work_area().size;
                 let work_w = work.width as f64 / scale;
                 let work_h = work.height as f64 / scale;
-                let target_w = 940.0_f64.min((work_w * 0.84).max(680.0));
-                let target_h = 600.0_f64.min((work_h * 0.84).max(460.0));
-                let min_w = 760.0_f64.min(target_w);
-                let min_h = 500.0_f64.min(target_h);
+                let target_w = 1120.0_f64.min((work_w * 0.88).max(720.0));
+                let target_h = 700.0_f64.min((work_h * 0.88).max(520.0));
+                let min_w = 920.0_f64.min(target_w);
+                let min_h = 580.0_f64.min(target_h);
                 let _ = window.set_min_size(Some(tauri::LogicalSize::new(min_w, min_h)));
                 let _ = window.set_size(tauri::LogicalSize::new(target_w, target_h));
                 let _ = window.center();

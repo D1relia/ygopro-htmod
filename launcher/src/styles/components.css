@@ -444,25 +444,28 @@
 
 .subtabs-bar {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   padding: 4px;
   border-radius: var(--radius-sm);
   background: rgba(11, 17, 32, 0.6);
   border: 1px solid var(--cyan-border-l5);
   width: fit-content;
+  max-width: 100%;
 }
 
 .subtab-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
+  padding: 6px 11px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -608,7 +611,7 @@
 /* PlayPage persistent MyCard profile & Arena 2-column split */
 .play-top-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 410px);
   gap: 12px;
   align-items: stretch;
 }
@@ -740,7 +743,7 @@
 
 .arena-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
   gap: 12px;
   align-items: stretch;
 }
@@ -764,8 +767,18 @@
   min-height: 240px;
   max-height: 430px;
   overflow-y: auto;
+  overflow-x: hidden;
   margin: 0 -4px;
-  padding: 0 4px;
+  padding: 0 8px 0 4px;
+}
+
+.compact-table--fixed {
+  table-layout: fixed;
+}
+
+.compact-table--fixed th,
+.compact-table--fixed td {
+  padding: 6px 6px;
 }
 
 .compact-table--sticky thead th {
@@ -781,13 +794,11 @@
   gap: 4px;
 }
 
-@media (max-width: 840px) {
+@media (max-width: 960px) {
   .play-top-grid {
     grid-template-columns: 1fr;
   }
-}
 
-@media (max-width: 820px) {
   .arena-split {
     grid-template-columns: 1fr;
   }
