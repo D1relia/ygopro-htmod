@@ -1,7 +1,7 @@
 # YGOPro-HTmod 独立客户端技术蓝图与开发进度
 
-> 更新时间：2026-12-24  
-> 当前阶段：**Phase 1 + Phase 2 + Phase 3（MyCard 竞技匹配 + 社区服大厅 + 本地卡组禁卡表校验与录像）全部代码已落地，等待 Phase 3 Windows Fast CI 与实机安装包验收**。
+> 更新时间：2026-12-24 23:39  
+> 当前阶段：**Phase 1 + Phase 2 + Phase 3 + 原生 BO3 战绩跟踪模块（`v0.2.1`）已全部落地并完成 Windows 实机验收；`v0.2.2`（字段 `\t` 根治与自愈 + 战绩卡片配色优化）正在云端构建验证**。
 
 ---
 
@@ -84,29 +84,42 @@ ygopro --workdir <resources/active/official> \
 
 ## 三、后续分期计划
 
-### Phase 1：独立启动器 MVP + 游戏资源增量更新（主体已落地，待实机合包验收）
+### Phase 1：独立启动器 MVP + 游戏资源增量更新（Windows 已实机验收，macOS 待错峰合包）
 - [x] 在仓库根目录新建 `launcher/`（Tauri v2 + React/TS + Vite + 模块化原生 CSS 工程骨架，新增 `build-launcher-check.yml` 轻量校验 CI 与 `release-standalone.yml` 双平台 NSIS/DMG 合包工作流）
-- [x] 复刻 HTmod 暗色毛玻璃 UI 框架（无边框自绘标题栏 + 左侧导航：首页/首次引导、数据与兼容、游戏设置、日志诊断）
-- [x] Rust 实现 MyCard 官方资源协议（实测打通 `sapi.moecube.com:444` `/apps.json` + `/release/update/checksums/...` + `POST /release/update/update/...` Metalink v4 XML，支持官方正式包 + 可选超先行卡 `ygopro-super-pre`、HTTP 206 断点续传、多镜像回退、Zstd+Tar 安全白名单解包、本机萌卡只读复用、硬链接快照 + `active.json` 原子切换、`fs2` 锁与进程跟踪）
-- [x] 实现「老用户数据一键导入」（仅复制 `deck/` 与 `replay/`，不导入 `system.conf`，同名跳过）、可视化 `system.conf` 保序增量设置页（含自定义数据目录自动迁移校验）
+- [x] 复刻 HTmod 暗色毛玻璃 UI 框架（无边框自绘标题栏 + 左侧 4 项导航：决斗 / 游戏设置 / 控制台 / 日志诊断，首次启动默认控制台）
+- [x] Rust 实现 MyCard 官方资源协议（实测打通 `sapi.moecube.com:444` `/apps.json` + `/release/update/checksums/...` + `POST /release/update/update/...` Metalink v4 XML，支持官方正式包 + 默认开启超先行卡 `ygopro-super-pre`、HTTP 206 断点续传、多镜像回退、Zstd+Tar 安全白名单解包、8 线程本机萌卡只读复用、硬链接快照 + `active.json` 原子切换、`fs2` 锁与进程跟踪）
+- [x] 实现「老用户数据一键导入」（仅复制 `deck/` 与 `replay/`，不导入 `system.conf`，同名跳过）、可视化 `system.conf` 保序增量设置页（1:1 对齐 `gframe/game.h` 推荐值，含 `ask_mset` 盖放二次确认与自定义数据目录自动迁移校验）
 - [x] 保留兼容入口：「轻量同步当前 HTmod 内核、贴图与字体到本机已有 MyCard」（macOS 自动执行 `xattr -cr` + ad-hoc 重签名）
-- [ ] 待完成：macOS Fast CI 验收通过 + 触发 `release-standalone.yml` 打出 Windows NSIS 安装包与 macOS Universal DMG 实机联调测试
+- [x] Windows NSIS 安装包实机联调验收通过
+- [ ] 待完成：错峰触发 `release-standalone.yml`（`target_platform=macos`）完成 macOS Universal DMG 合包与实机验收
 
-### Phase 2：本体签名增量更新 + 原生 Rust 覆写层（已落地，待实机联调）
+### Phase 2：本体签名增量更新 + 原生 Rust 覆写层（Windows 已实机验收，macOS 待错峰合包）
 - [x] 在仓库外生成正式 Ed25519 密钥对（`%USERPROFILE%\.htmod-release\`），客户端仅内置 32 字节公钥 Hex 并通过真实 OpenSSL 签名测试向量单测校验
-- [x] 新增跨平台一键签名脚本：`scripts/sign-release.ps1` / `scripts/sign-release.sh`
-- [x] 实现 `versions/<build>/` 版本池、Ed25519 强制验签、组件差异下载、`--version-json` 隔离自检、`current.json` 原子切换与一键回滚，启动器外壳自动拉起 NSIS/DMG
-- [x] 将 `sc_updater.py` 与 `pics_updater.py` 完整移植为启动器内置 Rust 服务（[sc_overlay.rs](../launcher/src-tauri/src/sc_overlay.rs)、[pics_overlay.rs](../launcher/src-tauri/src/pics_overlay.rs)），支持界面内进度条、中途取消与一键切换 OCG / 简中卡图及简中官译
+- [x] 新增跨平台一键签名脚本：`scripts/sign-release.ps1`（已修复 `openssl` stdout 污染） / `scripts/sign-release.sh`
+- [x] 新增云端秒传工作流：`.github/workflows/publish-update-bundle.yml`（8s 完成 Release 资产上传，配合本地 3s 离线签名）
+- [x] 实现 `versions/<build>/` 版本池、Ed25519 强制验签、组件差异下载、`--version-json` 隔离自检、`current.json` 原子切换与一键回滚
+- [x] 实现 Windows 启动器无弹窗静默自更新与自动重启（`Setup.exe /S` + 隐藏 PowerShell 交接进程），启动时自动检测新版本并在「控制台」亮起 `新版本` 徽标
+- [x] 将 `sc_updater.py` 与 `pics_updater.py` 完整移植为启动器内置 Rust 服务（[sc_overlay.rs](../launcher/src-tauri/src/sc_overlay.rs)、[pics_overlay.rs](../launcher/src-tauri/src/pics_overlay.rs)），已完成卡图断点续传/去重修复（`59d66afd`）及 `curated_setnames.txt` 字面量 `\t` 根治与启动自愈（`cb15c60b`）
 - [x] 内置多组 GitHub 国内镜像测速选线与自定义镜像前缀设置；`release-standalone.yml` 新增 `assemble-update-bundle` job 产出 `core-*.zip` / `assets.zip` / `manifest.json`
-- [ ] 待完成：Phase 2 Windows NSIS 实机验收（简中官译、OCG/简中卡图、镜像测速、签名验签闭环）与 macOS Universal DMG 合包验收
+- [x] Windows 端到端签名热更闭环实机验收通过（Release `1.24`，含 `v0.1.0 → v0.2.0 → v0.2.1`）
+- [ ] 待完成：macOS Universal DMG 合包验收
 
-### Phase 3：MyCard 竞技模块 + 社区服大厅（已落地，待实机验收）
-- [x] 在「决斗主页」内保持 4 项侧边栏不变，采用 3 子页签：`竞技匹配 / 社区大厅 / 卡组与录像`，顶部常驻 MyCard 账号栏与状态胶囊
+### Phase 3：MyCard 竞技模块 + 社区服大厅（Windows 已实机验收，macOS 待错峰合包）
+- [x] 保持 4 项侧边栏不变，采用 3 子页签：`竞技匹配 / 社区大厅 / 卡组与录像`，右上角独立常驻 MyCard 资料卡（头像、昵称、PT、排名、胜率、胜/负/平）
 - [x] 实现 MyCard 登录（`accounts/signin` → `authUser`，`keyring` 加密存储 Windows DPAPI / macOS Keychain）、竞技/娱乐匹配长轮询（`Basic` 鉴权 + 即时取消）与 `-j` 自动拉起 HTmod 内核进房
-- [x] 接入 `ygopro/arena/user` 与 `ygopro/arena/history` 展示 PT、排名、胜率、内联 SVG PT 走势图与近期战绩（支持查询任意玩家）
+- [x] 接入 `ygopro/arena/user` 与 `ygopro/arena/history` 展示 PT、排名、胜率、内联 SVG PT 走势图（专注当前账号）与近期 20 场战绩
 - [x] 内置 MyCard 娱乐服 / 超先行服 / 竞技观战（实时 WebSocket 房间流，支持筛选、加入/观战）+ 233服 / 233先行服 + 自定义 SRVPro 服务器 + 可视化建房与 WindBot 人机对练
 - [x] 完整读取 `userdata/deck/`（含子分类）+ `lflist.conf` 别名感知实时禁卡表校验与一键编辑；读取 `userdata/replay/` 按时间倒序搜索播放
-- [ ] 待完成：Windows 10/11 Phase 3 实机端到端验收 + macOS Universal DMG 错峰构建与验收
+- [x] Windows 10/11 实机端到端验收通过
+- [ ] 待完成：macOS Universal DMG 错峰构建与验收
+
+### Phase 3.5：决斗页深度重构、原生 BO3 战绩跟踪与 `v0.2.x` 迭代
+- [x] **窗口与排版加固**（`61768e93` / `699f6938` / `b678921d`）：定名为「决斗」，统一双栏 `1.02fr / 0.98fr` 网格消除顶部错缝，默认窗口 `1120 × 700`（工作区 `0.88` 钳位，`960px` 折叠断点），视口自适应战绩滚动与 PT 走势图
+- [x] **原生 BO3 战绩跟踪模块**（`1f144117`，`v0.2.1`）：
+  - C++14 内核 [match_telemetry.h](../gframe/match_telemetry.h) / [match_telemetry.cpp](../gframe/match_telemetry.cpp) + `Replay::LoadFromMemory` + [duelclient.cpp](../gframe/duelclient.cpp) 5 个只读观察点，零观战/不开自动录像自动写入 `userdata/match_telemetry.jsonl`（G1/G2/G3 先后攻、胜负、双方 5 张起手、完整主/额外卡组）
+  - Rust [match_tracker.rs](../launcher/src-tauri/src/match_tracker.rs)（`lzma-rs`）实现历史 `.yrp`/`.yrp2` 回溯解析与 `MT19937` 起手还原、离线系列名识别（过滤泛用手坑 + 双轴拼接）、`match_overrides.json` 编辑持久化、本地卡图 Base64 预览与对手卡组 `.ydk` 导出
+  - React BO3 毛玻璃战绩卡片流、[MatchDetailModal.tsx](../launcher/src/components/MatchDetailModal.tsx)、[MatchEditModal.tsx](../launcher/src/components/MatchEditModal.tsx)
+- [x] **`v0.2.2` 修复与配色收敛**（`cb15c60b` / `d8fa211c`）：根治 `curated_setnames.txt` 574 处字面量 `\t` + `sc_overlay.rs` 启动自动修复 `strings.conf`/`sc_official.cdb`；移除「隐藏」按钮；统一深色边框 + `2.5px` 左侧胜负条 + 低饱和信息层
 
 ---
 
