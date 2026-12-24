@@ -31,6 +31,7 @@ pub struct SystemConfValues {
     pub auto_save_replay: i32,
     pub swap_yes_no_button: bool,
     pub confirm_card_select: bool,
+    pub ask_mset: i32,
     pub prefer_expansion_script: i32,
     // Profile & UI
     pub nickname: String,
@@ -62,6 +63,7 @@ pub fn htmod_recommended_defaults() -> SystemConfValues {
         auto_save_replay: 0,
         swap_yes_no_button: false,
         confirm_card_select: true,
+        ask_mset: 1,
         prefer_expansion_script: 0,
         nickname: "Player".to_string(),
         hide_player_name: 0,
@@ -193,6 +195,11 @@ pub fn load_system_conf(userdata_dir: &Path) -> SystemConfValues {
             }
             "swap_yes_no_button" => cfg.swap_yes_no_button = parse_bool(v),
             "confirm_card_select" => cfg.confirm_card_select = parse_bool(v),
+            "ask_mset" => {
+                if let Ok(n) = v.parse::<i32>() {
+                    cfg.ask_mset = n;
+                }
+            }
             "prefer_expansion_script" => {
                 if let Ok(n) = v.parse::<i32>() {
                     cfg.prefer_expansion_script = n;
@@ -252,6 +259,7 @@ fn build_updates_map(cfg: &SystemConfValues) -> Vec<(&'static str, String)> {
         ("auto_save_replay", cfg.auto_save_replay.to_string()),
         ("swap_yes_no_button", b(cfg.swap_yes_no_button)),
         ("confirm_card_select", b(cfg.confirm_card_select)),
+        ("ask_mset", cfg.ask_mset.to_string()),
         ("prefer_expansion_script", cfg.prefer_expansion_script.to_string()),
         ("nickname", cfg.nickname.trim().to_string()),
         ("hide_player_name", cfg.hide_player_name.to_string()),
@@ -321,6 +329,7 @@ mod tests {
         assert_eq!(cfg.music_volume, 50);
         assert_eq!(cfg.auto_save_replay, 0);
         assert!(cfg.confirm_card_select);
+        assert_eq!(cfg.ask_mset, 1);
 
         let patched_auto = patch_system_conf_text("", &cfg);
         assert!(patched_auto.contains("resolution_preset = 0"));

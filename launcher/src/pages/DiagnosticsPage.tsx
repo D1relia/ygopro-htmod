@@ -50,9 +50,6 @@ export function DiagnosticsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">日志诊断</h1>
-          <p className="page-subtitle">
-            内核 --version-json 探针、目录状态与运行日志
-          </p>
         </div>
         <div className="row-gap">
           <button className="btn" onClick={load}>

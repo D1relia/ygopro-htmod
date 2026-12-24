@@ -106,6 +106,7 @@ export interface SystemConfValues {
   auto_save_replay: number;
   swap_yes_no_button: boolean;
   confirm_card_select: boolean;
+  ask_mset: number;
   prefer_expansion_script: number;
   nickname: string;
   hide_player_name: number;

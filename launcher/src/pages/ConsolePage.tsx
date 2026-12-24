@@ -196,9 +196,6 @@ export function ConsolePage({
       <div className="page-header">
         <div>
           <h1 className="page-title">控制台</h1>
-          <p className="page-subtitle">
-            MyCard 官方资源与超先行卡同步 · 本机数据导入 · 萌卡轻量兼容
-          </p>
         </div>
       </div>
 

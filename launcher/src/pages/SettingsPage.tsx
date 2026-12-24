@@ -120,9 +120,6 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
       <div className="page-header">
         <div>
           <h1 className="page-title">游戏设置</h1>
-          <p className="page-subtitle">
-            可视化管理常用 system.conf 参数，写回时保留注释与 cam_* / proj_* 隐藏键
-          </p>
         </div>
         <div className="row-gap">
           <button className="btn" onClick={handleOpenRaw}>
@@ -378,6 +375,13 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
             <button
               className={`toggle ${conf.confirm_card_select ? "toggle--on" : ""}`}
               onClick={() => update("confirm_card_select", !conf.confirm_card_select)}
+            />
+          </div>
+          <div className="switch-row">
+            <div className="switch-row__title">盖放时二次确认</div>
+            <button
+              className={`toggle ${conf.ask_mset > 0 ? "toggle--on" : ""}`}
+              onClick={() => update("ask_mset", conf.ask_mset > 0 ? 0 : 1)}
             />
           </div>
           <div className="switch-row">

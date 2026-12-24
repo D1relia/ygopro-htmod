@@ -64,9 +64,6 @@ export function PlayPage({
       <div className="page-header">
         <div>
           <h1 className="page-title">决斗主页</h1>
-          <p className="page-subtitle">
-            独立资源隔离运行 · 启动时自动检查正式包与超先行卡更新
-          </p>
         </div>
         {overview.kernel_meta && (
           <span className="badge badge--cyan">
