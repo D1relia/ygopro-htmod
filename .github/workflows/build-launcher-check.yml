@@ -1,0 +1,66 @@
+name: Build Launcher Check (Fast CI)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["master", "main"]
+    paths:
+      - "launcher/**"
+      - ".github/workflows/build-launcher-check.yml"
+  pull_request:
+    paths:
+      - "launcher/**"
+      - ".github/workflows/build-launcher-check.yml"
+
+jobs:
+  check-launcher:
+    name: Check Launcher (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install frontend dependencies
+        working-directory: launcher
+        run: npm install
+
+      - name: TypeScript typecheck
+        working-directory: launcher
+        run: npm run typecheck
+
+      - name: Vite production build
+        working-directory: launcher
+        run: npm run build
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path launcher/src-tauri/Cargo.toml
+
+      - name: Run Rust check
+        run: cargo check --manifest-path launcher/src-tauri/Cargo.toml

@@ -1,0 +1,84 @@
+:root {
+  /* HTmod Modern UI Palette (Single-Hue Principle) */
+  --bg-canvas: #0b1120;
+  --bg-base: #0f172a;
+  --bg-surface: rgba(19, 29, 47, 0.78);
+  --bg-surface-strong: rgba(19, 29, 47, 0.92);
+  --bg-surface-hover: rgba(30, 45, 72, 0.82);
+
+  /* Ally / Primary — Ice Cyan #38BDF8 */
+  --cyan-rgb: 56, 189, 248;
+  --cyan: #38bdf8;
+  --cyan-soft: #e0f4ff;
+  --cyan-border-l1: rgba(56, 189, 248, 0.95);
+  --cyan-border-l3: rgba(56, 189, 248, 0.65);
+  --cyan-border-l4: rgba(56, 189, 248, 0.36);
+  --cyan-border-l5: rgba(56, 189, 248, 0.18);
+  --cyan-glow: rgba(56, 189, 248, 0.22);
+
+  /* Opponent / Danger / Alert — Bright Crimson #FB5A68 */
+  --crimson-rgb: 251, 90, 104;
+  --crimson: #fb5a68;
+  --crimson-soft: #ffe0e5;
+  --crimson-surface-l1: #321620;
+  --crimson-surface-l2: #541f2e;
+  --crimson-border: rgba(251, 90, 104, 0.65);
+
+  /* Positive / Emerald */
+  --emerald: #34d399;
+  --emerald-bg: rgba(52, 211, 153, 0.14);
+  --emerald-border: rgba(52, 211, 153, 0.45);
+
+  /* Neutral Text */
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Geometry */
+  --titlebar-h: 42px;
+  --sidebar-w: 220px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.24);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.42);
+}

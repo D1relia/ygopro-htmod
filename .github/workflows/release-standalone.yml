@@ -1,0 +1,623 @@
+name: Release Standalone Client (Win NSIS + macOS Universal DMG)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'HTmod release version label (e.g. 1.24)'
+        required: false
+        default: '1.24'
+      macos_runner_os:
+        description: 'macOS runner pool for Universal kernel & DMG'
+        required: false
+        type: choice
+        default: 'macos-15'
+        options:
+          - 'macos-15'
+          - 'macos-15-intel'
+  push:
+    tags:
+      - 'standalone-*'
+
+jobs:
+  prepare-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository for submodule info
+        uses: actions/checkout@v6
+        with:
+          path: repo-meta
+          submodules: false
+
+      - name: Fetch KoishiPro ocgcore
+        run: |
+          cd repo-meta
+          URL=$(git config --file .gitmodules --get submodule.ocgcore.url || true)
+          BRANCH=$(git config --file .gitmodules --get submodule.ocgcore.branch || true)
+          if [ -z "$URL" ]; then
+            URL="https://github.com/purerosefallen/ygopro-core.git"
+          elif [[ "$URL" == ../* ]]; then
+            URL="https://github.com/purerosefallen/${URL#../}"
+          elif [[ "$URL" == git@github.com:* ]]; then
+            URL="https://github.com/${URL#git@github.com:}"
+          fi
+          rm -rf ocgcore
+          if [ -n "$BRANCH" ]; then
+            git clone --depth 1 -b "$BRANCH" "$URL" ocgcore
+          else
+            git clone --depth 1 "$URL" ocgcore
+          fi
+          cd ..
+          mv repo-meta/ocgcore ./ocgcore
+          rm -rf ./ocgcore/.git
+
+      - name: Fetch Irrlicht
+        uses: actions/checkout@v6
+        with:
+          repository: mercury233/irrlicht
+          path: irrlicht
+
+      - name: Download lua
+        id: lua
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://www.lua.org/ftp/lua-5.4.8.tar.gz
+          sha256: 4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
+
+      - name: Extract lua
+        run: |
+          tar xf ${{ steps.lua.outputs.filepath }}
+          mv lua-5.4.8 lua
+
+      - name: Fetch miniaudio
+        uses: actions/checkout@v6
+        with:
+          repository: mackron/miniaudio
+          path: miniaudio-source
+          ref: 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 # tag: 0.11.26
+
+      - name: Use miniaudio split & decoders only
+        run: |
+          mkdir -p miniaudio/extras
+          cp miniaudio-source/extras/miniaudio_split/miniaudio.* miniaudio/
+          cp -r miniaudio-source/extras/decoders miniaudio/extras/
+
+      - name: Upload sources
+        uses: actions/upload-artifact@v6
+        with:
+          name: standalone-deps-sources
+          path: |
+            lua/
+            miniaudio/
+            irrlicht/include/
+            irrlicht/source/
+            !irrlicht/source/Irrlicht/jpeglib/
+            !irrlicht/source/Irrlicht/libpng/
+            !irrlicht/source/Irrlicht/zlib/
+            ocgcore/
+
+  prepare-static-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download libevent
+        id: libevent
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
+          filename: libevent.tar.gz
+          sha256: f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
+
+      - name: Extract libevent
+        run: |
+          tar xf ${{ steps.libevent.outputs.filepath }}
+          mv libevent-2.1.13-stable event
+
+      - name: Download freetype
+        id: freetype
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://downloads.sourceforge.net/freetype/freetype-2.15.0.tar.gz
+          sha256: 9186627467a616d9a9e3e574748ac0c45fa77398e6364edef3041a8ba8d92f64
+
+      - name: Extract freetype
+        run: |
+          tar xf ${{ steps.freetype.outputs.filepath }}
+          mv freetype-2.15.0 freetype
+
+      - name: Download libjpeg-turbo
+        id: libjpeg-turbo
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz
+          sha256: c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+
+      - name: Extract libjpeg-turbo
+        run: |
+          tar xf ${{ steps.libjpeg-turbo.outputs.filepath }}
+          mv libjpeg-turbo-3.2.1 jpeg
+          cp jpeg/src/jversion.h.in jpeg/src/jversion.h
+
+      - name: Download libpng
+        id: libpng
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://downloads.sourceforge.net/libpng/libpng-1.6.59.tar.gz
+          sha256: 86a3e4b501f7f50e392c4e456ea158893e9a595b1c63eb88c7bb9f6cf8772dad
+
+      - name: Extract libpng
+        run: |
+          tar xf ${{ steps.libpng.outputs.filepath }}
+          mv libpng-1.6.59 png
+          cp png/scripts/pnglibconf.h.prebuilt png/pnglibconf.h
+
+      - name: Download zlib
+        id: zlib
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
+          sha256: 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+
+      - name: Extract zlib
+        run: |
+          tar xf ${{ steps.zlib.outputs.filepath }}
+          mv zlib-1.4 zlib
+
+      - name: Download sqlite
+        id: sqlite
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip
+          sha256: 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9
+
+      - name: Extract sqlite
+        run: |
+          7z x ${{ steps.sqlite.outputs.filepath }}
+          mv sqlite-amalgamation-3540100 sqlite3
+
+      - name: Download lzma (xz)
+        id: lzma
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.gz
+          sha256: 0014c7886930454fe8bd4228665b51af55eeae560ea135c9c4cd33f55b2591d9
+
+      - name: Extract lzma
+        run: |
+          tar xf ${{ steps.lzma.outputs.filepath }}
+          mv xz-5.8.4 lzma
+
+      - name: Create miniaudio external directory
+        run: mkdir -p miniaudio/external
+
+      - name: Download ogg
+        id: ogg
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/ogg/releases/download/v1.3.6/libogg-1.3.6.tar.gz
+          sha256: 83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
+
+      - name: Extract ogg
+        run: |
+          tar xf ${{ steps.ogg.outputs.filepath }}
+          mv libogg-1.3.6 miniaudio/external/ogg
+
+      - name: Download opus
+        id: opus
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+          sha256: 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+
+      - name: Extract opus
+        run: |
+          tar xf ${{ steps.opus.outputs.filepath }}
+          mv opus-1.6.1 miniaudio/external/opus
+
+      - name: Download opusfile
+        id: opusfile
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/opusfile/releases/download/v0.12/opusfile-0.12.tar.gz
+          sha256: 118d8601c12dd6a44f52423e68ca9083cc9f2bfe72da7a8c1acb22a80ae3550b
+
+      - name: Extract opusfile
+        run: |
+          tar xf ${{ steps.opusfile.outputs.filepath }}
+          mv opusfile-0.12 miniaudio/external/opusfile
+
+      - name: Download vorbis
+        id: vorbis
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/xiph/vorbis/releases/download/v1.3.7/libvorbis-1.3.7.tar.gz
+          sha256: 0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
+
+      - name: Extract vorbis
+        run: |
+          tar xf ${{ steps.vorbis.outputs.filepath }}
+          mv libvorbis-1.3.7 miniaudio/external/vorbis
+
+      - name: Upload static dependencies
+        uses: actions/upload-artifact@v6
+        with:
+          name: standalone-deps-static
+          path: |
+            event/
+            freetype/
+            !freetype/docs/
+            jpeg/
+            !jpeg/java/
+            !jpeg/testimages/
+            png/
+            zlib/
+            sqlite3/
+            lzma/
+            miniaudio/
+            !miniaudio/external/opus/dnn/
+
+  build-kernel-windows:
+    needs: [prepare-sources, prepare-static-deps]
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download prepare sources
+        uses: actions/download-artifact@v7
+        with:
+          name: standalone-deps-sources
+          path: .
+
+      - name: Download static deps
+        uses: actions/download-artifact@v7
+        with:
+          name: standalone-deps-static
+          path: .
+
+      - name: Download NASM
+        id: nasm
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip
+          filename: nasm.zip
+          sha256: 161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7
+
+      - name: Install NASM
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path nasm | Out-Null
+          Expand-Archive -Path ${{ steps.nasm.outputs.filepath }} -DestinationPath nasm
+          Move-Item .\nasm\nasm-3.02\nasm.exe .\nasm
+          (Resolve-Path .\nasm).Path | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Download premake
+        id: premake
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-windows.zip
+          filename: premake5.zip
+          sha256: 15e63506eed5dfd526b96c8e957a7feff2be6cfe70f46e353bfe4813b82e2fdc
+
+      - name: Extract premake
+        shell: bash
+        run: 7z x ${{ steps.premake.outputs.filepath }}
+
+      - name: Check DirectX SDK
+        id: dxsdk
+        uses: actions/cache@v5
+        with:
+          key: dxsdk
+          path: DXSDK
+
+      - name: Download DirectX SDK
+        if: steps.dxsdk.outputs.cache-hit != 'true'
+        id: dxsdk-download
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://download.microsoft.com/download/a/e/7/ae743f1f-632b-4809-87a9-aa1bb3458e31/DXSDK_Jun10.exe
+          sha256: 705271dc83bfee54d9b94e028426e288d5f070784b7446d164f48ecfbb2a02cb
+
+      - name: Install DirectX SDK
+        if: steps.dxsdk.outputs.cache-hit != 'true'
+        shell: bash
+        run: 7z x ${{ steps.dxsdk-download.outputs.filepath }} -aoa
+
+      - name: Set DirectX SDK env
+        shell: pwsh
+        run: |
+          $dxsdkPath = Resolve-Path 'DXSDK'
+          "DXSDK_DIR=$($dxsdkPath.ProviderPath)\" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure libevent & copy premake files
+        shell: bash
+        run: |
+          cp premake/event/msvc-event-config.h event/include/event2/event-config.h
+          cp event/WIN32-Code/nmake/evconfig-private.h event/include/evconfig-private.h
+          cp -pr premake/* .
+          cp -pr resource/* .
+
+      - name: Generate Visual Studio solution (SSE2 locked)
+        shell: pwsh
+        run: .\premake5.exe vs2022 --use-simd=sse2
+
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build solution
+        shell: pwsh
+        run: MSBuild.exe build\YGOPro.sln /m /p:Configuration=Release /p:Platform=x64
+
+      - name: Smoke test --version-json
+        shell: pwsh
+        run: |
+          $raw = (& .\bin\release\x64\YGOPro.exe --version-json | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Exit code $LASTEXITCODE" }
+          $meta = $raw | ConvertFrom-Json
+          if ($meta.app -ne "YGOPro-HTmod" -or $meta.simd -ne "sse2" -or $meta.arch -ne "x86_64") {
+            throw "Unexpected metadata: $raw"
+          }
+          Write-Host "Windows kernel smoke test passed: $raw"
+
+      - name: Upload Windows kernel
+        uses: actions/upload-artifact@v6
+        with:
+          name: standalone-kernel-windows
+          path: bin/release/x64/YGOPro.exe
+          if-no-files-found: error
+
+  build-kernel-macos:
+    needs: [prepare-sources, prepare-static-deps]
+    runs-on: ${{ inputs.macos_runner_os || 'macos-15' }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download prepare sources
+        uses: actions/download-artifact@v7
+        with:
+          name: standalone-deps-sources
+          path: .
+
+      - name: Download static deps
+        uses: actions/download-artifact@v7
+        with:
+          name: standalone-deps-static
+          path: .
+
+      - name: Install NASM
+        run: brew install nasm
+
+      - name: Download premake
+        id: premake
+        uses: mercury233/action-cache-download-file@42a33307a0e00b163efaf26f29149a62d7bbd37d
+        with:
+          url: https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-macosx.tar.gz
+          filename: premake5.tar.gz
+          sha256: 8952855a0d824f63ca22721f3f32ee947a4762c01008f9eddefeba133bafda0d
+
+      - name: Extract & test premake
+        id: extract-premake
+        run: |
+          tar xf ${{ steps.premake.outputs.filepath }}
+          chmod +x ./premake5
+          if ./premake5 --version; then
+            echo "premake=ok" >> $GITHUB_OUTPUT
+          else
+            echo "premake=fail" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Fetch premake source (fallback)
+        if: steps.extract-premake.outputs.premake != 'ok'
+        uses: actions/checkout@v6
+        with:
+          repository: premake/premake-core
+          path: premake-source
+          ref: 4f6dab3129f86832c9ed745c69438fcaa5fee460 # tag: v5.0.0
+
+      - name: Build premake (fallback)
+        if: steps.extract-premake.outputs.premake != 'ok'
+        run: |
+          cd premake-source
+          chmod +x ./Bootstrap.sh
+          ./Bootstrap.sh
+          cp bin/release/premake5 ../premake5
+
+      - name: Configure libevent & copy premake files
+        run: |
+          cd event
+          chmod +x configure build-aux/*
+          ./configure --disable-openssl --enable-static=yes --enable-shared=no
+          sed -f make-event-config.sed < config.h > ./include/event2/event-config.h
+          cd ..
+          cp -pr premake/* .
+          cp -pr resource/* .
+
+      - name: Build YGOPro (arm64 static)
+        run: |
+          ./premake5 gmake --mac-arm --build-all
+          make -C build -j$(sysctl -n hw.ncpu) config=release
+          mkdir -p dist-arm64
+          cp bin/release/YGOPro dist-arm64/YGOPro
+
+      - name: Build YGOPro (x86_64 static, SSE2)
+        run: |
+          rm -rf build obj bin
+          ./premake5 gmake --mac-intel --use-simd=sse2 --build-all
+          make -C build -j$(sysctl -n hw.ncpu) config=release
+          mkdir -p dist-x86_64
+          cp bin/release/YGOPro dist-x86_64/YGOPro
+
+      - name: Assemble & verify Universal kernel
+        run: |
+          mkdir -p dist-universal
+          lipo -create dist-arm64/YGOPro dist-x86_64/YGOPro -output dist-universal/ygopro
+          chmod +x dist-universal/ygopro
+          codesign --force --sign - dist-universal/ygopro
+          codesign -vv --strict dist-universal/ygopro
+
+          for ARCH in arm64 x86_64; do
+            BAD_LIBS="$(otool -L -arch "$ARCH" dist-universal/ygopro | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' || true)"
+            if [ -n "$BAD_LIBS" ]; then
+              echo "ERROR: Non-system dylib in $ARCH: $BAD_LIBS" >&2
+              exit 1
+            fi
+            otool -l -arch "$ARCH" dist-universal/ygopro | grep -A 3 "LC_BUILD_VERSION" | grep -q "minos 11.0"
+          done
+
+          VER_JSON="$(./dist-universal/ygopro --version-json)"
+          echo "macOS kernel smoke test passed: $VER_JSON"
+
+      - name: Upload macOS Universal kernel
+        uses: actions/upload-artifact@v6
+        with:
+          name: standalone-kernel-macos
+          path: dist-universal/ygopro
+          if-no-files-found: error
+
+  bundle-windows:
+    needs: [build-kernel-windows]
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download Windows kernel
+        uses: actions/download-artifact@v7
+        with:
+          name: standalone-kernel-windows
+          path: launcher/src-tauri/bundled/kernel
+
+      - name: Populate bundled kernel & assets
+        shell: pwsh
+        run: |
+          Rename-Item -Path "launcher\src-tauri\bundled\kernel\YGOPro.exe" -NewName "ygopro.exe" -Force
+          New-Item -ItemType Directory -Force -Path "launcher\src-tauri\bundled\assets\textures" | Out-Null
+          New-Item -ItemType Directory -Force -Path "launcher\src-tauri\bundled\assets\fonts" | Out-Null
+          Copy-Item "htmod_textures\*" "launcher\src-tauri\bundled\assets\textures\" -Force
+          Copy-Item "installer\fonts\MiSans-Medium.ttf" "launcher\src-tauri\bundled\assets\fonts\" -Force
+          Copy-Item "installer\fonts\MiSans-Regular.ttf" "launcher\src-tauri\bundled\assets\fonts\" -Force
+
+          $ver = "${{ inputs.release_version || '1.24' }}"
+          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
+          $manifest = @{
+            bundled = $true
+            build_id = "htmod-$ver-$shortSha"
+            htmod_version = $ver
+            kernel_rel = "kernel/ygopro.exe"
+            assets_rel = "assets"
+          } | ConvertTo-Json -Depth 3
+          [System.IO.File]::WriteAllText((Resolve-Path "launcher\src-tauri\bundled").Path + "\bundle_manifest.json", $manifest, [System.Text.UTF8Encoding]::new($false))
+          Write-Host "bundle_manifest.json: $manifest"
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+
+      - name: Install frontend deps & build Tauri NSIS installer
+        working-directory: launcher
+        run: |
+          npm install
+          npx tauri build --bundles nsis
+
+      - name: Upload Windows NSIS Installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: YGOPro-HTmod-Standalone-Windows-NSIS
+          path: launcher/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  bundle-macos:
+    needs: [build-kernel-macos]
+    runs-on: ${{ inputs.macos_runner_os || 'macos-15' }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Download macOS Universal kernel
+        uses: actions/download-artifact@v7
+        with:
+          name: standalone-kernel-macos
+          path: launcher/src-tauri/bundled/kernel
+
+      - name: Populate bundled kernel & assets
+        run: |
+          chmod +x launcher/src-tauri/bundled/kernel/ygopro
+          mkdir -p launcher/src-tauri/bundled/assets/textures launcher/src-tauri/bundled/assets/fonts
+          cp -f htmod_textures/* launcher/src-tauri/bundled/assets/textures/
+          cp -f installer/fonts/MiSans-Medium.ttf launcher/src-tauri/bundled/assets/fonts/
+          cp -f installer/fonts/MiSans-Regular.ttf launcher/src-tauri/bundled/assets/fonts/
+
+          VER="${{ inputs.release_version || '1.24' }}"
+          SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
+          cat << EOF > launcher/src-tauri/bundled/bundle_manifest.json
+          {
+            "bundled": true,
+            "build_id": "htmod-${VER}-${SHORT_SHA}",
+            "htmod_version": "${VER}",
+            "kernel_rel": "kernel/ygopro",
+            "assets_rel": "assets"
+          }
+          EOF
+          cat launcher/src-tauri/bundled/bundle_manifest.json
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Rust stable (Universal targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher/src-tauri
+
+      - name: Install frontend deps & build Tauri Universal DMG
+        working-directory: launcher
+        run: |
+          npm install
+          npx tauri build --target universal-apple-darwin --bundles dmg
+
+      - name: Verify Universal .app & DMG
+        run: |
+          APP_BIN="launcher/src-tauri/target/universal-apple-darwin/release/bundle/macos/YGOPro-HTmod.app/Contents/MacOS/ygopro-htmod-launcher"
+          lipo -info "$APP_BIN"
+          ls -lh launcher/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+
+      - name: Upload macOS Universal DMG
+        uses: actions/upload-artifact@v6
+        with:
+          name: YGOPro-HTmod-Standalone-macOS-Universal-DMG
+          path: launcher/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error

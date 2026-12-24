@@ -130,3 +130,11 @@ __pycache__/
 *.pyc
 
 /vcpkg_installed
+
+# standalone launcher (Tauri v2)
+launcher/node_modules/
+launcher/dist/
+launcher/src-tauri/target/
+launcher/src-tauri/gen/
+launcher/src-tauri/bundled/kernel/
+launcher/src-tauri/bundled/assets/
