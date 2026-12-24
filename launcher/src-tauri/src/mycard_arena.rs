@@ -338,6 +338,15 @@ pub fn parse_arena_history(
     username: &str,
     json: &serde_json::Value,
 ) -> (Vec<ArenaMatchRecord>, Vec<PtTrendPoint>) {
+    let current_ym = chrono::Local::now().format("%Y-%m").to_string();
+    parse_arena_history_for_month(username, json, &current_ym)
+}
+
+pub fn parse_arena_history_for_month(
+    username: &str,
+    json: &serde_json::Value,
+    target_ym: &str,
+) -> (Vec<ArenaMatchRecord>, Vec<PtTrendPoint>) {
     let Some(arr) = json.get("data").and_then(|v| v.as_array()) else {
         return (Vec::new(), Vec::new());
     };
@@ -414,7 +423,7 @@ pub fn parse_arena_history(
     }
 
     records.sort_by(|x, y| y.timestamp_ms.cmp(&x.timestamp_ms));
-    let mut trend: Vec<PtTrendPoint> = records
+    let all_points: Vec<PtTrendPoint> = records
         .iter()
         .rev()
         .filter_map(|r| {
@@ -425,9 +434,18 @@ pub fn parse_arena_history(
             })
         })
         .collect();
-    if trend.len() > 24 {
-        trend = trend.split_off(trend.len() - 24);
-    }
+    let month_points: Vec<PtTrendPoint> = all_points
+        .iter()
+        .filter(|p| p.time.starts_with(target_ym))
+        .cloned()
+        .collect();
+    let trend = if !month_points.is_empty() {
+        month_points
+    } else if all_points.len() > 24 {
+        all_points[all_points.len() - 24..].to_vec()
+    } else {
+        all_points
+    };
     (records, trend)
 }
 
@@ -439,7 +457,7 @@ pub async fn fetch_arena_profile(username: &str, limit: usize) -> Result<ArenaPr
     let client = build_client(15)?;
     let user_url = format!("{MYCARD_API_BASE}/ygopro/arena/user");
     let hist_url = format!("{MYCARD_API_BASE}/ygopro/arena/history");
-    let limit_str = limit.clamp(5, 50).to_string();
+    let limit_str = limit.clamp(5, 200).to_string();
 
     let (user_res, hist_res) = tokio::join!(
         client.get(&user_url).query(&[("username", name)]).send(),
@@ -525,7 +543,7 @@ mod tests {
                 }
             ]
         });
-        let (records, trend) = parse_arena_history("Alice", &raw);
+        let (records, trend) = parse_arena_history_for_month("Alice", &raw, "2026-12");
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].opponent, "Carol");
         assert_eq!(records[0].result, "败北");
@@ -536,5 +554,43 @@ mod tests {
         assert_eq!(trend.len(), 2);
         assert_eq!(trend[0].pt, 1024.5);
         assert_eq!(trend[1].pt, 1006.5);
+    }
+
+    #[test]
+    fn parse_arena_history_filters_target_month_or_falls_back() {
+        let raw = serde_json::json!({
+            "data": [
+                {
+                    "type": "athletic",
+                    "usernamea": "Alice",
+                    "usernameb": "OldOpp",
+                    "start_time": "2026-11-28T10:00:00Z",
+                    "end_time": "2026-11-28T10:15:00Z",
+                    "pta_ex": 1000.0,
+                    "pta": 1012.0,
+                    "userscorea": 2,
+                    "userscoreb": 0,
+                    "winner": "Alice"
+                },
+                {
+                    "type": "athletic",
+                    "usernamea": "Alice",
+                    "usernameb": "DecOpp",
+                    "start_time": "2026-12-05T10:00:00Z",
+                    "end_time": "2026-12-05T10:15:00Z",
+                    "pta_ex": 1012.0,
+                    "pta": 1028.0,
+                    "userscorea": 2,
+                    "userscoreb": 1,
+                    "winner": "Alice"
+                }
+            ]
+        });
+        let (_rec_dec, trend_dec) = parse_arena_history_for_month("Alice", &raw, "2026-12");
+        assert_eq!(trend_dec.len(), 1);
+        assert_eq!(trend_dec[0].pt, 1028.0);
+
+        let (_rec_jan, trend_jan) = parse_arena_history_for_month("Alice", &raw, "2027-01");
+        assert_eq!(trend_jan.len(), 2);
     }
 }

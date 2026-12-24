@@ -161,7 +161,7 @@ export function App() {
           hasUpdate={hasHtmodUpdate}
         />
 
-        <main className="main-content">
+        <main className={`main-content ${page === "play" ? "main-content--fit" : ""}`}>
           {!overview ? (
             <div className="page">
               <p className="page-subtitle">正在初始化启动器状态…</p>

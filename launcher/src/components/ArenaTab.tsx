@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Swords,
   X,
@@ -50,96 +50,339 @@ function sourceTagLabel(source: string): string {
   return "MC战绩";
 }
 
+function formatAxisDate(raw: string): string {
+  const m = raw.match(/^\d{4}-(\d{2}-\d{2})/);
+  return m ? m[1] : raw.slice(0, 5);
+}
+
+function buildMonotonePath(coords: Array<{ x: number; y: number }>): string {
+  if (coords.length === 0) return "";
+  if (coords.length === 1) return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+  if (coords.length === 2) {
+    return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)} L${coords[1].x.toFixed(1)},${coords[1].y.toFixed(1)}`;
+  }
+
+  const n = coords.length;
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(coords[i + 1].x - coords[i].x);
+    dy.push(coords[i + 1].y - coords[i].y);
+    m.push(dx[i] !== 0 ? dy[i] / dx[i] : 0);
+  }
+
+  const tangents: number[] = [m[0]];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      tangents.push(0);
+    } else {
+      tangents.push((m[i - 1] + m[i]) * 0.5);
+    }
+  }
+  tangents.push(m[n - 2]);
+
+  for (let i = 0; i < n - 1; i++) {
+    if (Math.abs(m[i]) < 1e-6) {
+      tangents[i] = 0;
+      tangents[i + 1] = 0;
+    } else {
+      const a = tangents[i] / m[i];
+      const b = tangents[i + 1] / m[i];
+      const s = a * a + b * b;
+      if (s > 9) {
+        const t = 3 / Math.sqrt(s);
+        tangents[i] = t * a * m[i];
+        tangents[i + 1] = t * b * m[i];
+      }
+    }
+  }
+
+  let d = `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const seg = dx[i] / 3;
+    const cp1x = coords[i].x + seg;
+    const cp1y = coords[i].y + tangents[i] * seg;
+    const cp2x = coords[i + 1].x - seg;
+    const cp2y = coords[i + 1].y - tangents[i + 1] * seg;
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${coords[i + 1].x.toFixed(1)},${coords[i + 1].y.toFixed(1)}`;
+  }
+  return d;
+}
+
 function PtTrendChart({ points }: { points: PtTrendPoint[] }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number }>({ w: 460, h: 190 });
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 80 && rect.height > 60) {
+        setSize({ w: Math.round(rect.width), h: Math.round(rect.height) });
+      }
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   if (points.length < 2) {
     return (
       <div
         className="pt-chart-box"
         style={{
-          display: "flex",
           alignItems: "center",
           justifyContent: "center",
           color: "var(--text-muted)",
           fontSize: 12,
-          flex: 1,
-          minHeight: 136,
-          height: "auto",
         }}
       >
-        对局数不足 2 场，暂无 PT 曲线
+        当月对局数不足 2 场，暂无 PT 曲线
       </div>
     );
   }
 
-  const w = 460;
-  const h = 152;
-  const padX = 32;
-  const padY = 16;
   const pts = points.map((p) => p.pt);
-  const minPt = Math.min(...pts);
-  const maxPt = Math.max(...pts);
-  const span = Math.max(10, maxPt - minPt);
+  const rawMin = Math.min(...pts);
+  const rawMax = Math.max(...pts);
+  const rawSpan = rawMax - rawMin;
+  const padVal = Math.max(8, rawSpan * 0.14);
+  const axisMin = rawMin - padVal;
+  const axisMax = rawMax + padVal;
+  const axisSpan = Math.max(10, axisMax - axisMin);
+  const midVal = (rawMin + rawMax) * 0.5;
 
-  const coords = points.map((p, i) => {
-    const x = padX + (i / (points.length - 1)) * (w - padX * 2);
-    const y = h - padY - ((p.pt - minPt) / span) * (h - padY * 2);
-    return { x, y, ...p };
-  });
+  const firstPt = points[0].pt - points[0].delta;
+  const lastPt = points[points.length - 1].pt;
+  const netDelta = lastPt - firstPt;
 
-  const linePath = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
-  const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${h - padY} L${coords[0].x.toFixed(1)},${h - padY} Z`;
+  let peakIdx = 0;
+  let troughIdx = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].pt > points[peakIdx].pt) peakIdx = i;
+    if (points[i].pt < points[troughIdx].pt) troughIdx = i;
+  }
+
+  const { w, h } = size;
+  const padL = 42;
+  const padR = 14;
+  const padT = 16;
+  const padB = 24;
+  const plotW = Math.max(60, w - padL - padR);
+  const plotH = Math.max(50, h - padT - padB);
+  const baselineY = padT + plotH;
+
+  const toY = (val: number) => padT + ((axisMax - val) / axisSpan) * plotH;
+  const coords = points.map((p, i) => ({
+    x: padL + (i / (points.length - 1)) * plotW,
+    y: toY(p.pt),
+    ...p,
+  }));
+
+  const linePath = buildMonotonePath(coords);
+  const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${baselineY.toFixed(1)} L${coords[0].x.toFixed(1)},${baselineY.toFixed(1)} Z`;
+
+  const yTicks = [rawMax, midVal, rawMin];
+  const xTickIndices =
+    points.length >= 5
+      ? [0, Math.floor((points.length - 1) / 2), points.length - 1]
+      : [0, points.length - 1];
+  const firstBaseY = Math.min(baselineY, Math.max(padT, toY(points[0].pt)));
+  const activeCoord = hoverIdx !== null ? coords[hoverIdx] : null;
+  const tooltipOnLeft = activeCoord ? activeCoord.x > w * 0.62 : false;
 
   return (
-    <div className="pt-chart-box" style={{ position: "relative", flex: 1, minHeight: 136, height: "auto" }}>
-      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "100%", display: "block" }}>
-        <defs>
-          <linearGradient id="ptAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        <text x={2} y={padY + 4} fontSize={10} fill="#64748b">
-          {Math.round(maxPt)}
-        </text>
-        <text x={2} y={h - padY} fontSize={10} fill="#64748b">
-          {Math.round(minPt)}
-        </text>
-        <path d={areaPath} fill="url(#ptAreaGrad)" />
-        <path d={linePath} fill="none" stroke="#38BDF8" strokeWidth={2.2} strokeLinejoin="round" />
-        {coords.map((c, idx) => (
-          <circle
-            key={idx}
-            cx={c.x}
-            cy={c.y}
-            r={hoverIdx === idx ? 5 : 3}
-            fill={c.delta >= 0 ? "#38BDF8" : "#FB5A68"}
-            stroke="#0F172A"
-            strokeWidth={1.5}
-            style={{ cursor: "pointer" }}
-            onMouseEnter={() => setHoverIdx(idx)}
-            onMouseLeave={() => setHoverIdx(null)}
-          />
-        ))}
-      </svg>
-      {hoverIdx !== null && coords[hoverIdx] && (
-        <div
-          style={{
-            position: "absolute",
-            top: 6,
-            right: 10,
-            fontSize: 11,
-            padding: "2px 7px",
-            borderRadius: 6,
-            background: "rgba(15, 23, 42, 0.94)",
-            border: "1px solid var(--cyan-border-l4)",
-            color: "var(--cyan-soft)",
-          }}
-        >
-          {formatCompactTime(coords[hoverIdx].time)} · {coords[hoverIdx].pt.toFixed(1)} (
-          {coords[hoverIdx].delta >= 0 ? `+${coords[hoverIdx].delta.toFixed(1)}` : coords[hoverIdx].delta.toFixed(1)})
+    <div className="pt-chart-box">
+      <div className="pt-stats-strip">
+        <div className="pt-stat-chip">
+          <span className="pt-stat-chip__label">净变化</span>
+          <span
+            className={`pt-stat-chip__val ${
+              netDelta >= 0 ? "pt-stat-chip__val--pos" : "pt-stat-chip__val--neg"
+            }`}
+          >
+            {netDelta >= 0 ? `+${netDelta.toFixed(1)}` : netDelta.toFixed(1)}
+          </span>
         </div>
-      )}
+        <div className="pt-stat-chip">
+          <span className="pt-stat-chip__label">最高 PT</span>
+          <span className="pt-stat-chip__val pt-stat-chip__val--cyan">{rawMax.toFixed(1)}</span>
+        </div>
+        <div className="pt-stat-chip">
+          <span className="pt-stat-chip__label">最低 PT</span>
+          <span className="pt-stat-chip__val">{rawMin.toFixed(1)}</span>
+        </div>
+        <div className="pt-stat-chip">
+          <span className="pt-stat-chip__label">样本场次</span>
+          <span className="pt-stat-chip__val">{points.length} 场</span>
+        </div>
+      </div>
+
+      <div ref={canvasRef} className="pt-chart-canvas">
+        <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "100%", display: "block" }}>
+          <defs>
+            <linearGradient id="ptAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.34" />
+              <stop offset="55%" stopColor="#38BDF8" stopOpacity="0.12" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.01" />
+            </linearGradient>
+            <filter id="ptGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="2.2" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          {yTicks.map((val, idx) => {
+            const y = toY(val);
+            return (
+              <g key={idx}>
+                <line
+                  x1={padL}
+                  y1={y}
+                  x2={w - padR}
+                  y2={y}
+                  stroke="rgba(148, 163, 184, 0.14)"
+                  strokeDasharray="3 4"
+                />
+                <text
+                  x={padL - 7}
+                  y={y + 3.5}
+                  fontSize={10.5}
+                  textAnchor="end"
+                  fill="#64748b"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  {Math.round(val)}
+                </text>
+              </g>
+            );
+          })}
+
+          <line
+            x1={padL}
+            y1={firstBaseY}
+            x2={w - padR}
+            y2={firstBaseY}
+            stroke="rgba(56, 189, 248, 0.25)"
+            strokeDasharray="2 3"
+          />
+
+          <path d={areaPath} fill="url(#ptAreaGrad)" />
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#38BDF8"
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            filter="url(#ptGlow)"
+          />
+
+          {activeCoord && (
+            <line
+              x1={activeCoord.x}
+              y1={padT}
+              x2={activeCoord.x}
+              y2={baselineY}
+              stroke="rgba(224, 244, 255, 0.35)"
+              strokeDasharray="3 3"
+            />
+          )}
+
+          {xTickIndices.map((idx, i) => {
+            const c = coords[idx];
+            const anchor = i === 0 ? "start" : i === xTickIndices.length - 1 ? "end" : "middle";
+            return (
+              <text
+                key={`${idx}-${i}`}
+                x={c.x}
+                y={h - 6}
+                fontSize={10}
+                textAnchor={anchor}
+                fill="#64748b"
+                style={{ fontVariantNumeric: "tabular-nums" }}
+              >
+                {formatAxisDate(c.time)}
+              </text>
+            );
+          })}
+
+          {coords.map((c, idx) => {
+            const isHover = hoverIdx === idx;
+            const isLast = idx === coords.length - 1;
+            const isPeak = idx === peakIdx;
+            const isTrough = idx === troughIdx;
+            const dotR = isHover ? 5.2 : isLast ? 4.2 : isPeak || isTrough ? 3.5 : 2.3;
+            const fillColor = isPeak
+              ? "#34D399"
+              : isTrough
+              ? "#FB5A68"
+              : c.delta >= 0
+              ? "#38BDF8"
+              : "#FB5A68";
+            return (
+              <g key={idx}>
+                {isLast && (
+                  <circle
+                    cx={c.x}
+                    cy={c.y}
+                    r={8}
+                    fill="rgba(56, 189, 248, 0.18)"
+                    stroke="rgba(56, 189, 248, 0.45)"
+                    strokeWidth={1}
+                  />
+                )}
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={dotR}
+                  fill={fillColor}
+                  stroke="#0b1120"
+                  strokeWidth={1.4}
+                />
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={10}
+                  fill="transparent"
+                  style={{ cursor: "pointer" }}
+                  onMouseEnter={() => setHoverIdx(idx)}
+                  onMouseLeave={() => setHoverIdx(null)}
+                />
+              </g>
+            );
+          })}
+        </svg>
+
+        {activeCoord && (
+          <div
+            className="pt-chart-tooltip"
+            style={tooltipOnLeft ? { left: padL + 6 } : { right: padR + 4 }}
+          >
+            <div style={{ color: "var(--text-secondary)", fontSize: 10 }}>
+              {formatCompactTime(activeCoord.time)}
+            </div>
+            <div style={{ color: "var(--cyan-soft)", fontWeight: 700 }}>
+              {activeCoord.pt.toFixed(1)}{" "}
+              <span
+                style={{
+                  color: activeCoord.delta >= 0 ? "var(--emerald)" : "var(--crimson)",
+                }}
+              >
+                ({activeCoord.delta >= 0 ? `+${activeCoord.delta.toFixed(1)}` : activeCoord.delta.toFixed(1)})
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -155,8 +398,10 @@ export function ArenaTab({
 }: ArenaTabProps) {
   const [arenaMode, setArenaMode] = useState<"athletic" | "entertain">("athletic");
   const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>("__ALL__");
   const [selectedDeck, setSelectedDeck] = useState<string>(overview.last_arena_deck ?? "");
   const [validation, setValidation] = useState<DeckValidationResult | null>(null);
+  const deckInitRef = useRef(false);
 
   const [matching, setMatching] = useState(false);
   const [matchElapsed, setMatchElapsed] = useState(0);
@@ -171,14 +416,66 @@ export function ArenaTab({
   const canPlay = overview.kernel_ready && overview.resources_ready;
   const recentMatches = (accountProfile?.matches ?? []).slice(0, 20);
 
+  const now = new Date();
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const isCurrentMonthTrend =
+    Boolean(accountProfile?.trend.length) &&
+    accountProfile!.trend.every((p) => p.time.startsWith(currentYm));
+  const trendBadgeText = isCurrentMonthTrend
+    ? `${now.getMonth() + 1} 月 · ${accountProfile!.trend.length} 场`
+    : `近期 · ${accountProfile?.trend.length ?? 0} 场`;
+
+  const categories = useMemo(() => {
+    const named = new Set<string>();
+    let hasRoot = false;
+    for (const d of decks) {
+      if (d.category) named.add(d.category);
+      else hasRoot = true;
+    }
+    const sorted = Array.from(named).sort((a, b) => a.localeCompare(b, "zh-CN"));
+    return { sorted, hasRoot };
+  }, [decks]);
+
+  const filteredDecks = useMemo(() => {
+    if (selectedCategory === "__ALL__") return decks;
+    if (selectedCategory === "__ROOT__") return decks.filter((d) => !d.category);
+    return decks.filter((d) => d.category === selectedCategory);
+  }, [decks, selectedCategory]);
+
   useEffect(() => {
-    api.listLocalDecks().then((list) => {
-      setDecks(list);
-      if (!selectedDeck && list.length > 0) {
-        setSelectedDeck(list[0].rel_path);
-      }
-    }).catch(() => {});
-  }, [selectedDeck]);
+    api
+      .listLocalDecks()
+      .then((list) => {
+        setDecks(list);
+        if (!deckInitRef.current && list.length > 0) {
+          deckInitRef.current = true;
+          const saved = list.find((d) => d.rel_path === overview.last_arena_deck);
+          if (saved) {
+            setSelectedCategory(saved.category || "__ROOT__");
+            setSelectedDeck(saved.rel_path);
+          } else if (list[0]) {
+            setSelectedCategory(list[0].category || "__ROOT__");
+            setSelectedDeck(list[0].rel_path);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [overview.last_arena_deck]);
+
+  const handleCategoryChange = (cat: string) => {
+    setSelectedCategory(cat);
+    const nextList =
+      cat === "__ALL__"
+        ? decks
+        : cat === "__ROOT__"
+        ? decks.filter((d) => !d.category)
+        : decks.filter((d) => d.category === cat);
+    if (nextList.length > 0 && !nextList.some((d) => d.rel_path === selectedDeck)) {
+      setSelectedDeck(nextList[0].rel_path);
+    } else if (nextList.length === 0) {
+      setSelectedDeck("");
+    }
+  };
 
   useEffect(() => {
     if (!selectedDeck || !overview.resources_ready) {
@@ -269,18 +566,35 @@ export function ArenaTab({
             </div>
           </div>
 
-          <div className="row-gap" style={{ flexWrap: "nowrap", marginBottom: 8 }}>
+          <div className="deck-picker-row">
+            <select
+              className="select"
+              value={selectedCategory}
+              onChange={(e) => handleCategoryChange(e.target.value)}
+              disabled={matching || decks.length === 0}
+              aria-label="卡组分类"
+            >
+              <option value="__ALL__">全部分类</option>
+              {categories.hasRoot && <option value="__ROOT__">未分类</option>}
+              {categories.sorted.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
             <select
               className="select"
               value={selectedDeck}
               onChange={(e) => setSelectedDeck(e.target.value)}
               disabled={matching}
-              style={{ flex: 1, minWidth: 0 }}
+              aria-label="选择卡组"
             >
-              {decks.length === 0 && <option value="">未找到本地卡组 (userdata/deck)</option>}
-              {decks.map((d) => (
+              {filteredDecks.length === 0 && (
+                <option value="">该分类下暂无卡组</option>
+              )}
+              {filteredDecks.map((d) => (
                 <option key={d.rel_path} value={d.rel_path}>
-                  {d.category ? `[${d.category}] ` : ""}
+                  {selectedCategory === "__ALL__" && d.category ? `[${d.category}] ` : ""}
                   {d.name} ({d.main_count}/{d.extra_count}/{d.side_count})
                 </option>
               ))}
@@ -371,10 +685,10 @@ export function ArenaTab({
         >
           <div className="row-between" style={{ gap: 8 }}>
             <h2 className="card-title" style={{ margin: 0 }}>
-              PT 走势
+              {isCurrentMonthTrend ? `${now.getMonth() + 1} 月 PT 走势` : "PT 走势"}
             </h2>
             {accountProfile && accountProfile.trend.length > 0 && (
-              <span className="badge badge--cyan">近 {accountProfile.trend.length} 场</span>
+              <span className="badge badge--cyan">{trendBadgeText}</span>
             )}
           </div>
 
@@ -382,18 +696,14 @@ export function ArenaTab({
             <div
               className="pt-chart-box"
               style={{
-                display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 color: "var(--text-muted)",
                 fontSize: 12,
-                flex: 1,
-                minHeight: 136,
-                height: "auto",
                 textAlign: "center",
               }}
             >
-              {loadingAccountProfile ? "正在加载 PT 走势…" : "登录 MyCard 后展示当前账号的 PT 走势。"}
+              {loadingAccountProfile ? "正在加载 PT 走势…" : "登录 MyCard 后展示当月 PT 走势。"}
             </div>
           ) : (
             <PtTrendChart points={accountProfile.trend} />

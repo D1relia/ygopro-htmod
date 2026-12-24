@@ -195,16 +195,42 @@
 .input,
 .select {
   width: 100%;
-  min-height: 40px;
-  padding: 8px 11px;
+  min-height: 38px;
+  padding: 7px 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--cyan-border-l5);
-  background: rgba(11, 17, 32, 0.72);
+  background: rgba(11, 17, 32, 0.78);
   color: var(--text-primary);
+  font-family: inherit;
   font-size: 13px;
+  line-height: 1.4;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
   user-select: text;
+}
+
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+.select:hover:not(:disabled) {
+  border-color: var(--cyan-border-l4);
+  background-color: rgba(15, 23, 42, 0.9);
+}
+
+.select option,
+.select optgroup {
+  background: #0f172a;
+  color: #f8fafc;
+  font-family: "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
 }
 
 .input:focus,
@@ -593,11 +619,102 @@
 
 .pt-chart-box {
   width: 100%;
-  height: 150px;
-  padding: 8px 10px 4px;
+  flex: 1;
+  min-height: 150px;
+  padding: 10px 12px 8px;
   border-radius: var(--radius-sm);
-  background: rgba(11, 17, 32, 0.56);
+  background:
+    radial-gradient(280px 120px at 85% 0%, rgba(56, 189, 248, 0.08), transparent 70%),
+    rgba(11, 17, 32, 0.62);
   border: 1px solid var(--cyan-border-l5);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.pt-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pt-stat-chip {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pt-stat-chip__label {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.pt-stat-chip__val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pt-stat-chip__val--pos {
+  color: var(--emerald);
+}
+
+.pt-stat-chip__val--neg {
+  color: var(--crimson);
+}
+
+.pt-stat-chip__val--cyan {
+  color: var(--cyan-soft);
+}
+
+.pt-chart-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  width: 100%;
+}
+
+.pt-chart-tooltip {
+  position: absolute;
+  top: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(11, 17, 32, 0.95);
+  border: 1px solid var(--cyan-border-l3);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 4;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-picker-row {
+  display: grid;
+  grid-template-columns: minmax(108px, 0.38fr) minmax(0, 0.62fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 520px) {
+  .deck-picker-row {
+    grid-template-columns: 1fr auto;
+  }
 }
 
 .issue-list {
@@ -623,14 +740,15 @@
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
   gap: 12px;
   align-items: stretch;
+  flex-shrink: 0;
 }
 
 .play-top-left {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 0;
+  justify-content: center;
+  gap: 10px;
+  padding: 0;
   min-width: 0;
 }
 
@@ -753,10 +871,13 @@
 }
 
 .arena-split {
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
   gap: 12px;
   align-items: stretch;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .arena-left-col {
@@ -765,6 +886,7 @@
   gap: 10px;
   min-width: 0;
   min-height: 0;
+  height: 100%;
 }
 
 .history-panel {
@@ -773,16 +895,17 @@
   padding: 12px 14px;
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .history-scroll {
   flex: 1;
-  min-height: 220px;
-  max-height: clamp(240px, calc(100vh - 235px), 640px);
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   margin: 0 -4px;
-  padding: 0 8px 0 4px;
+  padding: 0 8px 2px 4px;
 }
 
 .compact-table--fixed {
@@ -813,7 +936,15 @@
   }
 
   .arena-split {
+    flex: none;
     grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .arena-left-col,
+  .history-panel {
+    height: auto;
+    overflow: visible;
   }
 
   .history-scroll {

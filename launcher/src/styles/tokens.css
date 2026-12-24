@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   /* HTmod Modern UI Palette (Single-Hue Principle) */
   --bg-canvas: #0b1120;
   --bg-base: #0f172a;
@@ -63,6 +64,15 @@ body,
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+}
+
+button,
+input,
+select,
+optgroup,
+option,
+textarea {
+  font-family: inherit;
 }
 
 ::-webkit-scrollbar {

@@ -757,7 +757,7 @@ async fn get_enriched_match_history_cmd(
     limit: Option<usize>,
 ) -> Result<EnrichedArenaProfile, String> {
     let cfg = snapshot_config(&state)?;
-    let arena = fetch_arena_profile(&username, limit.unwrap_or(25)).await?;
+    let arena = fetch_arena_profile(&username, limit.unwrap_or(100)).await?;
     let (official, pre) = resolve_active_snapshots(&cfg)
         .map(|(o, p)| (Some(o), p))
         .unwrap_or((None, None));
