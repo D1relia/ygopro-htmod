@@ -15,8 +15,9 @@ pub mod system_conf;
 
 use config::{CustomServerEntry, LauncherConfig};
 use decks_replays::{
-    build_srvpro_password, list_local_decks, list_local_replays, validate_deck_legality,
-    DeckSummary, DeckValidationResult, ReplaySummary, SrvproRoomOptions,
+    build_srvpro_password, delete_local_decks, delete_local_replays, list_local_decks,
+    list_local_replays, validate_deck_legality, DeckSummary, DeckValidationResult,
+    ReplaySummary, SrvproRoomOptions,
 };
 use kernel::{
     bootstrap_bundled_kernel, launch_game_advanced_with_exit, load_current_kernel,
@@ -1081,6 +1082,28 @@ fn list_local_replays_cmd(state: State<'_, AppState>) -> Result<Vec<ReplaySummar
 }
 
 #[tauri::command]
+fn delete_local_decks_cmd(
+    state: State<'_, AppState>,
+    rel_paths: Vec<String>,
+) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let deleted = delete_local_decks(&cfg.userdata_dir(), &rel_paths)?;
+    state.logger.info(format!("已删除 {deleted} 套本地卡组"));
+    Ok(deleted)
+}
+
+#[tauri::command]
+fn delete_local_replays_cmd(
+    state: State<'_, AppState>,
+    file_names: Vec<String>,
+) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let deleted = delete_local_replays(&cfg.userdata_dir(), &file_names)?;
+    state.logger.info(format!("已删除 {deleted} 个本地录像"));
+    Ok(deleted)
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn launch_server_room_cmd(
     app: AppHandle,
@@ -1311,6 +1334,8 @@ pub fn run() {
             list_local_decks_cmd,
             validate_deck_cmd,
             list_local_replays_cmd,
+            delete_local_decks_cmd,
+            delete_local_replays_cmd,
             launch_server_room_cmd,
             launch_deck_file_cmd,
             launch_replay_file_cmd,

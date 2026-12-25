@@ -101,6 +101,10 @@ export const api = {
       lflistTitle: lflistTitle || null,
     }),
   listLocalReplays: () => invoke<ReplaySummary[]>("list_local_replays_cmd"),
+  deleteLocalDecks: (relPaths: string[]) =>
+    invoke<number>("delete_local_decks_cmd", { relPaths }),
+  deleteLocalReplays: (fileNames: string[]) =>
+    invoke<number>("delete_local_replays_cmd", { fileNames }),
   launchServerRoom: (params: {
     host: string;
     port: number;

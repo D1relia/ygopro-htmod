@@ -476,6 +476,56 @@ pub fn list_local_replays(userdata_dir: &Path) -> Vec<ReplaySummary> {
     list
 }
 
+pub fn delete_local_decks(userdata_dir: &Path, rel_paths: &[String]) -> Result<usize, String> {
+    let deck_root = userdata_dir.join("deck");
+    let mut deleted = 0usize;
+    for rel in rel_paths {
+        if !is_safe_rel_file(rel) {
+            return Err(format!("非法的卡组路径: {rel}"));
+        }
+        let path = deck_root.join(rel);
+        let is_ydk = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("ydk"))
+            .unwrap_or(false);
+        if !is_ydk {
+            return Err(format!("仅允许删除 .ydk 卡组文件: {rel}"));
+        }
+        if path.is_file() {
+            fs::remove_file(&path)
+                .map_err(|e| format!("删除卡组失败 {rel}: {e}"))?;
+            deleted += 1;
+        }
+    }
+    Ok(deleted)
+}
+
+pub fn delete_local_replays(userdata_dir: &Path, file_names: &[String]) -> Result<usize, String> {
+    let replay_root = userdata_dir.join("replay");
+    let mut deleted = 0usize;
+    for name in file_names {
+        if name.contains('/') || name.contains('\\') || !is_safe_rel_file(name) {
+            return Err(format!("非法的录像文件名: {name}"));
+        }
+        let path = replay_root.join(name);
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "yrp" && ext != "yrp2" {
+            return Err(format!("仅允许删除 .yrp/.yrp2 录像文件: {name}"));
+        }
+        if path.is_file() {
+            fs::remove_file(&path)
+                .map_err(|e| format!("删除录像失败 {name}: {e}"))?;
+            deleted += 1;
+        }
+    }
+    Ok(deleted)
+}
+
 pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     if let Some(bot) = opts.ai_bot.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         return format!("AI#{bot}");
