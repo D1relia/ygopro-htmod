@@ -738,6 +738,15 @@ fn split_deck_rel(rel_path: &str) -> (Option<String>, Option<String>) {
 async fn mycard_restore_session_cmd(
     state: State<'_, AppState>,
 ) -> Result<MyCardAccountInfo, String> {
+    if let Ok(guard) = state.mycard_session.lock() {
+        if let Some(session) = guard.as_ref() {
+            return Ok(MyCardAccountInfo {
+                logged_in: true,
+                username: Some(session.username.clone()),
+                saved_in_keyring: true,
+            });
+        }
+    }
     if let Some(session) = arena_restore_session().await {
         let username = session.username.clone();
         if let Ok(mut guard) = state.mycard_session.lock() {

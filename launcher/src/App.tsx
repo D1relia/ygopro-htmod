@@ -156,7 +156,7 @@ export function App() {
     <div className="app-shell">
       <TitleBar
         platform={overview?.platform ?? "windows"}
-        launcherVersion={overview?.launcher_version ?? "0.2.3"}
+        launcherVersion={overview?.launcher_version ?? "0.2.4"}
         htmodVersion={overview?.kernel_meta?.htmod_version}
       />
 
@@ -173,40 +173,45 @@ export function App() {
             <div className="page">
               <p className="page-subtitle">正在初始化启动器状态…</p>
             </div>
-          ) : page === "play" ? (
-            <PlayPage
-              overview={overview}
-              syncProgress={syncProgress}
-              syncing={syncing}
-              onRefresh={async () => {
-                await refresh();
-              }}
-              onNavigate={setPage}
-              onSelectArenaDeck={handleSelectArenaDeck}
-            />
-          ) : page === "settings" ? (
-            <SettingsPage
-              overview={overview}
-              onRefresh={async () => {
-                await refresh();
-              }}
-            />
-          ) : page === "console" ? (
-            <ConsolePage
-              overview={overview}
-              syncProgress={syncProgress}
-              syncing={syncing}
-              initialSelfUpdateInfo={selfUpdateInfo}
-              onSelfUpdateInfoChange={setSelfUpdateInfo}
-              onStartSync={handleStartSync}
-              onTogglePrerelease={handleTogglePrerelease}
-              onRefresh={async () => {
-                await refresh();
-              }}
-              onNavigate={setPage}
-            />
           ) : (
-            <DiagnosticsPage />
+            <>
+              <div style={{ display: page === "play" ? "contents" : "none" }}>
+                <PlayPage
+                  overview={overview}
+                  syncProgress={syncProgress}
+                  syncing={syncing}
+                  onRefresh={async () => {
+                    await refresh();
+                  }}
+                  onNavigate={setPage}
+                  onSelectArenaDeck={handleSelectArenaDeck}
+                />
+              </div>
+              {page === "settings" ? (
+                <SettingsPage
+                  overview={overview}
+                  onRefresh={async () => {
+                    await refresh();
+                  }}
+                />
+              ) : page === "console" ? (
+                <ConsolePage
+                  overview={overview}
+                  syncProgress={syncProgress}
+                  syncing={syncing}
+                  initialSelfUpdateInfo={selfUpdateInfo}
+                  onSelfUpdateInfoChange={setSelfUpdateInfo}
+                  onStartSync={handleStartSync}
+                  onTogglePrerelease={handleTogglePrerelease}
+                  onRefresh={async () => {
+                    await refresh();
+                  }}
+                  onNavigate={setPage}
+                />
+              ) : page === "diagnostics" ? (
+                <DiagnosticsPage />
+              ) : null}
+            </>
           )}
         </main>
       </div>

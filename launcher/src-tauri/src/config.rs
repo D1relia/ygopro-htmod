@@ -59,14 +59,50 @@ impl Default for LauncherConfig {
     }
 }
 
-/// Returns the fixed OS bootstrap directory:
+/// Legacy fixed OS directory:
 /// - Windows: %LOCALAPPDATA%\HTmod
 /// - macOS: ~/Library/Application Support/HTmod
-pub fn bootstrap_dir() -> PathBuf {
+pub fn legacy_os_bootstrap_dir() -> PathBuf {
     dirs::data_local_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."))
         .join("HTmod")
+}
+
+#[cfg(windows)]
+fn is_dir_writable(dir: &Path) -> bool {
+    let lower = dir.to_string_lossy().to_ascii_lowercase();
+    if lower.ends_with(r"\deps") || lower.ends_with("/deps") {
+        return false;
+    }
+    let probe = dir.join(format!(".htmod_cfg_probe_{}.tmp", std::process::id()));
+    match File::create(&probe) {
+        Ok(f) => {
+            drop(f);
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Returns the bootstrap directory:
+/// - Windows: co-located with the installed executable directory when writable
+///   (so launcher_config.json and data dirs live right inside the HTmod install folder);
+///   falls back to %LOCALAPPDATA%\HTmod if installed in a read-only path (e.g. Program Files).
+/// - macOS: ~/Library/Application Support/HTmod (never mutate inside .app bundle).
+pub fn bootstrap_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                if is_dir_writable(dir) {
+                    return dir.to_path_buf();
+                }
+            }
+        }
+    }
+    legacy_os_bootstrap_dir()
 }
 
 pub fn default_data_root() -> PathBuf {
@@ -90,6 +126,23 @@ impl LauncherConfig {
                     let _ = cfg.save();
                 }
                 return cfg;
+            }
+        }
+        let legacy_path = legacy_os_bootstrap_dir().join("launcher_config.json");
+        if legacy_path != path {
+            if let Ok(raw) = fs::read_to_string(&legacy_path) {
+                if let Ok(mut cfg) = serde_json::from_str::<LauncherConfig>(&raw) {
+                    if cfg.data_root.as_os_str().is_empty() {
+                        cfg.data_root = default_data_root();
+                    }
+                    if !cfg.prerelease_explicitly_set && !cfg.enable_prerelease {
+                        cfg.enable_prerelease = true;
+                    }
+                    // Co-locate config file into the installed HTmod folder while preserving
+                    // existing data_root so already-downloaded resources remain intact.
+                    let _ = cfg.save();
+                    return cfg;
+                }
             }
         }
         Self::default()
