@@ -526,6 +526,167 @@ pub fn delete_local_replays(userdata_dir: &Path, file_names: &[String]) -> Resul
     Ok(deleted)
 }
 
+fn validate_category_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim().trim_end_matches('.');
+    if name.is_empty() {
+        return Err("分类名称不能为空。".to_string());
+    }
+    if name == "." || name == ".." {
+        return Err("非法的分类名称。".to_string());
+    }
+    if name.chars().any(|c| {
+        matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()
+    }) {
+        return Err("分类名称不能包含 / \\ : * ? \" < > | 等特殊字符。".to_string());
+    }
+    Ok(name.to_string())
+}
+
+pub fn list_deck_categories(userdata_dir: &Path) -> Vec<String> {
+    let deck_root = userdata_dir.join("deck");
+    if !deck_root.is_dir() {
+        return Vec::new();
+    }
+    let mut cats = Vec::new();
+    for entry in fs::read_dir(&deck_root).into_iter().flatten().flatten() {
+        if entry.path().is_dir() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.is_empty() {
+                cats.push(name);
+            }
+        }
+    }
+    cats.sort_by_key(|a| a.to_lowercase());
+    cats
+}
+
+pub fn create_deck_category(userdata_dir: &Path, raw_name: &str) -> Result<String, String> {
+    let name = validate_category_name(raw_name)?;
+    let dir = userdata_dir.join("deck").join(&name);
+    fs::create_dir_all(&dir).map_err(|e| format!("创建分类目录失败: {e}"))?;
+    Ok(name)
+}
+
+pub fn rename_deck_category(
+    userdata_dir: &Path,
+    old_name: &str,
+    new_raw_name: &str,
+) -> Result<String, String> {
+    let old_clean = validate_category_name(old_name)?;
+    let new_clean = validate_category_name(new_raw_name)?;
+    if old_clean == new_clean {
+        return Ok(new_clean);
+    }
+    let deck_root = userdata_dir.join("deck");
+    let src = deck_root.join(&old_clean);
+    let dst = deck_root.join(&new_clean);
+    if !src.is_dir() {
+        return Err(format!("分类不存在: {old_clean}"));
+    }
+    if dst.exists() {
+        return Err(format!("目标分类已存在: {new_clean}"));
+    }
+    fs::rename(&src, &dst).map_err(|e| format!("重命名分类失败: {e}"))?;
+    Ok(new_clean)
+}
+
+fn unique_ydk_dest(dest_dir: &Path, file_name: &str) -> PathBuf {
+    let candidate = dest_dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let stem = Path::new(file_name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "deck".to_string());
+    let ext = Path::new(file_name)
+        .extension()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "ydk".to_string());
+    let mut i = 2usize;
+    loop {
+        let next = dest_dir.join(format!("{stem}_{i}.{ext}"));
+        if !next.exists() {
+            return next;
+        }
+        i += 1;
+    }
+}
+
+/// Removes a category folder. Any .ydk decks inside are safely moved to root (未分类).
+pub fn delete_deck_category(userdata_dir: &Path, raw_name: &str) -> Result<usize, String> {
+    let name = validate_category_name(raw_name)?;
+    let deck_root = userdata_dir.join("deck");
+    let dir = deck_root.join(&name);
+    if !dir.is_dir() {
+        return Err(format!("分类不存在: {name}"));
+    }
+    let mut moved = 0usize;
+    for entry in WalkDir::new(&dir).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let p = entry.path();
+        let is_ydk = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("ydk"))
+            .unwrap_or(false);
+        if is_ydk {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let dst = unique_ydk_dest(&deck_root, &fname);
+            fs::rename(p, &dst).map_err(|e| format!("迁出卡组失败 {fname}: {e}"))?;
+            moved += 1;
+        }
+    }
+    fs::remove_dir_all(&dir).map_err(|e| format!("删除分类目录失败 {name}: {e}"))?;
+    Ok(moved)
+}
+
+pub fn move_decks_to_category(
+    userdata_dir: &Path,
+    rel_paths: &[String],
+    target_category: Option<&str>,
+) -> Result<usize, String> {
+    let deck_root = userdata_dir.join("deck");
+    let target_dir = match target_category.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(cat) => {
+            let clean = validate_category_name(cat)?;
+            let dir = deck_root.join(&clean);
+            fs::create_dir_all(&dir).map_err(|e| format!("创建目标分类失败: {e}"))?;
+            dir
+        }
+        None => deck_root.clone(),
+    };
+
+    let mut moved = 0usize;
+    for rel in rel_paths {
+        if !is_safe_rel_file(rel) {
+            return Err(format!("非法的卡组路径: {rel}"));
+        }
+        let src = deck_root.join(rel);
+        let is_ydk = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("ydk"))
+            .unwrap_or(false);
+        if !is_ydk || !src.is_file() {
+            continue;
+        }
+        if src.parent() == Some(target_dir.as_path()) {
+            continue;
+        }
+        let fname = src
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let dst = unique_ydk_dest(&target_dir, &fname);
+        fs::rename(&src, &dst).map_err(|e| format!("移动卡组失败 {rel}: {e}"))?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
 pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     if let Some(bot) = opts.ai_bot.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         return format!("AI#{bot}");

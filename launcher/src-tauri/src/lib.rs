@@ -15,9 +15,10 @@ pub mod system_conf;
 
 use config::{CustomServerEntry, LauncherConfig};
 use decks_replays::{
-    build_srvpro_password, delete_local_decks, delete_local_replays, list_local_decks,
-    list_local_replays, validate_deck_legality, DeckSummary, DeckValidationResult,
-    ReplaySummary, SrvproRoomOptions,
+    build_srvpro_password, create_deck_category, delete_deck_category, delete_local_decks,
+    delete_local_replays, list_deck_categories, list_local_decks, list_local_replays,
+    move_decks_to_category, rename_deck_category, validate_deck_legality, DeckSummary,
+    DeckValidationResult, ReplaySummary, SrvproRoomOptions,
 };
 use kernel::{
     bootstrap_bundled_kernel, launch_game_advanced_with_exit, load_current_kernel,
@@ -1104,6 +1105,61 @@ fn delete_local_replays_cmd(
 }
 
 #[tauri::command]
+fn list_deck_categories_cmd(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let cfg = snapshot_config(&state)?;
+    Ok(list_deck_categories(&cfg.userdata_dir()))
+}
+
+#[tauri::command]
+fn create_deck_category_cmd(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let created = create_deck_category(&cfg.userdata_dir(), &name)?;
+    state.logger.info(format!("已新建卡组分类: {created}"));
+    Ok(created)
+}
+
+#[tauri::command]
+fn rename_deck_category_cmd(
+    state: State<'_, AppState>,
+    old_name: String,
+    new_name: String,
+) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let renamed = rename_deck_category(&cfg.userdata_dir(), &old_name, &new_name)?;
+    state.logger.info(format!("已重命名卡组分类: {old_name} -> {renamed}"));
+    Ok(renamed)
+}
+
+#[tauri::command]
+fn delete_deck_category_cmd(state: State<'_, AppState>, name: String) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let moved = delete_deck_category(&cfg.userdata_dir(), &name)?;
+    state
+        .logger
+        .info(format!("已删除卡组分类 {name}（{moved} 套卡组已移回未分类）"));
+    Ok(moved)
+}
+
+#[tauri::command]
+fn move_decks_to_category_cmd(
+    state: State<'_, AppState>,
+    rel_paths: Vec<String>,
+    target_category: Option<String>,
+) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let moved = move_decks_to_category(
+        &cfg.userdata_dir(),
+        &rel_paths,
+        target_category.as_deref(),
+    )?;
+    state.logger.info(format!(
+        "已移动 {moved} 套卡组至分类 {:?}",
+        target_category.as_deref().unwrap_or("未分类")
+    ));
+    Ok(moved)
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn launch_server_room_cmd(
     app: AppHandle,
@@ -1336,6 +1392,11 @@ pub fn run() {
             list_local_replays_cmd,
             delete_local_decks_cmd,
             delete_local_replays_cmd,
+            list_deck_categories_cmd,
+            create_deck_category_cmd,
+            rename_deck_category_cmd,
+            delete_deck_category_cmd,
+            move_decks_to_category_cmd,
             launch_server_room_cmd,
             launch_deck_file_cmd,
             launch_replay_file_cmd,

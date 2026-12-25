@@ -105,6 +105,18 @@ export const api = {
     invoke<number>("delete_local_decks_cmd", { relPaths }),
   deleteLocalReplays: (fileNames: string[]) =>
     invoke<number>("delete_local_replays_cmd", { fileNames }),
+  listDeckCategories: () => invoke<string[]>("list_deck_categories_cmd"),
+  createDeckCategory: (name: string) =>
+    invoke<string>("create_deck_category_cmd", { name }),
+  renameDeckCategory: (oldName: string, newName: string) =>
+    invoke<string>("rename_deck_category_cmd", { oldName, newName }),
+  deleteDeckCategory: (name: string) =>
+    invoke<number>("delete_deck_category_cmd", { name }),
+  moveDecksToCategory: (relPaths: string[], targetCategory?: string | null) =>
+    invoke<number>("move_decks_to_category_cmd", {
+      relPaths,
+      targetCategory: targetCategory || null,
+    }),
   launchServerRoom: (params: {
     host: string;
     port: number;

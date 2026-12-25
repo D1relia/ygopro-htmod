@@ -6,7 +6,12 @@ import {
   CheckCircle2,
   AlertCircle,
   Trash2,
-  CheckSquare,
+  Settings2,
+  FolderCog,
+  FolderPlus,
+  FolderInput,
+  Pencil,
+  Check,
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../api/tauri";
@@ -27,30 +32,44 @@ const UNCATEGORIZED = "__NONE__";
 
 export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTabProps) {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [dirCategories, setDirCategories] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>(ALL_CAT);
   const [deckFilter, setDeckFilter] = useState("");
   const [selectedDeck, setSelectedDeck] = useState<string>("");
   const [selectedLflist, setSelectedLflist] = useState<string>("");
   const [validation, setValidation] = useState<DeckValidationResult | null>(null);
 
-  const [deckSelectMode, setDeckSelectMode] = useState(false);
+  const [deckManageMode, setDeckManageMode] = useState(false);
   const [checkedDecks, setCheckedDecks] = useState<Set<string>>(new Set());
+  const [moveTargetCat, setMoveTargetCat] = useState<string>(UNCATEGORIZED);
+
+  const [showCatModal, setShowCatModal] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [editingCat, setEditingCat] = useState<string | null>(null);
+  const [editingCatValue, setEditingCatValue] = useState("");
+  const [catBusy, setCatBusy] = useState(false);
+  const [catNotice, setCatNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const [replays, setReplays] = useState<ReplaySummary[]>([]);
   const [replayFilter, setReplayFilter] = useState("");
-  const [replaySelectMode, setReplaySelectMode] = useState(false);
+  const [replayManageMode, setReplayManageMode] = useState(false);
   const [checkedReplays, setCheckedReplays] = useState<Set<string>>(new Set());
 
-  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const canPlay = overview.kernel_ready && overview.resources_ready;
 
   const loadAll = async () => {
     try {
-      const [dList, rList] = await Promise.all([api.listLocalDecks(), api.listLocalReplays()]);
+      const [dList, rList, cList] = await Promise.all([
+        api.listLocalDecks(),
+        api.listLocalReplays(),
+        api.listDeckCategories(),
+      ]);
       setDecks(dList);
       setReplays(rList);
+      setDirCategories(cList);
       setSelectedDeck((prev) => {
         if (prev && dList.some((d) => d.rel_path === prev)) return prev;
         return dList[0]?.rel_path ?? "";
@@ -89,17 +108,23 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
   }, [selectedDeck, selectedLflist, overview.resources_ready]);
 
   const categories = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(dirCategories);
     let hasUncategorized = false;
+    const counts = new Map<string, number>();
     for (const d of decks) {
-      if (d.category) set.add(d.category);
-      else hasUncategorized = true;
+      if (d.category) {
+        set.add(d.category);
+        counts.set(d.category, (counts.get(d.category) ?? 0) + 1);
+      } else {
+        hasUncategorized = true;
+      }
     }
     return {
       list: Array.from(set).sort((a, b) => a.localeCompare(b, "zh-CN")),
       hasUncategorized,
+      counts,
     };
-  }, [decks]);
+  }, [decks, dirCategories]);
 
   useEffect(() => {
     if (selectedCategory === ALL_CAT) return;
@@ -190,18 +215,102 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
     if (!window.confirm(`确定删除选中的 ${targets.length} 套本地卡组吗？此操作不可撤销。`)) {
       return;
     }
-    setDeleting(true);
+    setBusy(true);
     setNotice(null);
     try {
       const count = await api.deleteLocalDecks(targets);
       setNotice({ kind: "ok", text: `已删除 ${count} 套本地卡组` });
       setCheckedDecks(new Set());
-      setDeckSelectMode(false);
+      setDeckManageMode(false);
       await loadAll();
     } catch (e) {
       setNotice({ kind: "error", text: String(e) });
     } finally {
-      setDeleting(false);
+      setBusy(false);
+    }
+  };
+
+  const handleMoveSelectedDecks = async () => {
+    const targets = Array.from(checkedDecks);
+    if (targets.length === 0) return;
+    const cat = moveTargetCat === UNCATEGORIZED ? null : moveTargetCat;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const count = await api.moveDecksToCategory(targets, cat);
+      setNotice({
+        kind: "ok",
+        text: `已将 ${count} 套卡组移动至「${cat ?? "未分类"}」`,
+      });
+      setCheckedDecks(new Set());
+      await loadAll();
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateCategory = async () => {
+    const trimmed = newCatName.trim();
+    if (!trimmed) return;
+    setCatBusy(true);
+    setCatNotice(null);
+    try {
+      const created = await api.createDeckCategory(trimmed);
+      setNewCatName("");
+      setCatNotice({ kind: "ok", text: `已新建分类「${created}」` });
+      await loadAll();
+    } catch (e) {
+      setCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleRenameCategory = async (oldName: string) => {
+    const next = editingCatValue.trim();
+    if (!next) return;
+    setCatBusy(true);
+    setCatNotice(null);
+    try {
+      const renamed = await api.renameDeckCategory(oldName, next);
+      setEditingCat(null);
+      setEditingCatValue("");
+      if (selectedCategory === oldName) setSelectedCategory(renamed);
+      setCatNotice({ kind: "ok", text: `已重命名为「${renamed}」` });
+      await loadAll();
+    } catch (e) {
+      setCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleDeleteCategory = async (name: string) => {
+    const cnt = categories.counts.get(name) ?? 0;
+    const tip =
+      cnt > 0
+        ? `确定删除分类「${name}」吗？其中的 ${cnt} 套卡组将安全移回「未分类」。`
+        : `确定删除空分类「${name}」吗？`;
+    if (!window.confirm(tip)) return;
+    setCatBusy(true);
+    setCatNotice(null);
+    try {
+      const moved = await api.deleteDeckCategory(name);
+      if (selectedCategory === name) setSelectedCategory(ALL_CAT);
+      setCatNotice({
+        kind: "ok",
+        text:
+          moved > 0
+            ? `已删除分类「${name}」，${moved} 套卡组已移回未分类`
+            : `已删除空分类「${name}」`,
+      });
+      await loadAll();
+    } catch (e) {
+      setCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setCatBusy(false);
     }
   };
 
@@ -211,18 +320,18 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
     if (!window.confirm(`确定删除选中的 ${targets.length} 个本地录像吗？此操作不可撤销。`)) {
       return;
     }
-    setDeleting(true);
+    setBusy(true);
     setNotice(null);
     try {
       const count = await api.deleteLocalReplays(targets);
       setNotice({ kind: "ok", text: `已删除 ${count} 个本地录像` });
       setCheckedReplays(new Set());
-      setReplaySelectMode(false);
+      setReplayManageMode(false);
       await loadAll();
     } catch (e) {
       setNotice({ kind: "error", text: String(e) });
     } finally {
-      setDeleting(false);
+      setBusy(false);
     }
   };
 
@@ -266,15 +375,14 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                 <RefreshCw size={12} />
               </button>
               <button
-                className={`btn btn--xs ${deckSelectMode ? "btn--danger" : ""}`}
+                className={`btn btn--xs ${deckManageMode ? "btn--danger" : ""}`}
                 onClick={() => {
-                  setDeckSelectMode((v) => !v);
-                  if (deckSelectMode) setCheckedDecks(new Set());
+                  setDeckManageMode((v) => !v);
+                  if (deckManageMode) setCheckedDecks(new Set());
                 }}
-                disabled={decks.length === 0}
               >
-                {deckSelectMode ? <X size={12} /> : <CheckSquare size={12} />}
-                {deckSelectMode ? "退出多选" : "多选"}
+                {deckManageMode ? <X size={12} /> : <Settings2 size={12} />}
+                {deckManageMode ? "退出管理" : "管理"}
               </button>
               <button
                 className="btn btn--primary btn--xs"
@@ -311,24 +419,64 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
             />
           </div>
 
-          {deckSelectMode && (
-            <div className="dr-bulk-bar">
-              <label className="checkbox-label" style={{ fontSize: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={allFilteredDecksChecked}
-                  onChange={toggleSelectAllDecks}
-                />
-                全选当前 ({checkedDecks.size})
-              </label>
-              <button
-                className="btn btn--danger btn--xs"
-                disabled={checkedDecks.size === 0 || deleting}
-                onClick={() => void handleDeleteSelectedDecks()}
-              >
-                <Trash2 size={12} />
-                删除所选 ({checkedDecks.size})
-              </button>
+          {deckManageMode && (
+            <div className="dr-bulk-col">
+              <div className="dr-bulk-bar">
+                <label className="checkbox-label" style={{ fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={allFilteredDecksChecked}
+                    onChange={toggleSelectAllDecks}
+                  />
+                  全选 ({checkedDecks.size})
+                </label>
+                <div className="row-gap" style={{ gap: 5 }}>
+                  <button
+                    className="btn btn--xs"
+                    onClick={() => {
+                      setCatNotice(null);
+                      setShowCatModal(true);
+                    }}
+                  >
+                    <FolderCog size={12} />
+                    管理分类
+                  </button>
+                  <button
+                    className="btn btn--danger btn--xs"
+                    disabled={checkedDecks.size === 0 || busy}
+                    onClick={() => void handleDeleteSelectedDecks()}
+                  >
+                    <Trash2 size={12} />
+                    删除 ({checkedDecks.size})
+                  </button>
+                </div>
+              </div>
+
+              {checkedDecks.size > 0 && (
+                <div className="dr-bulk-bar">
+                  <select
+                    className="select"
+                    style={{ flex: 1, minWidth: 0, minHeight: 28, padding: "2px 24px 2px 8px", fontSize: 12 }}
+                    value={moveTargetCat}
+                    onChange={(e) => setMoveTargetCat(e.target.value)}
+                  >
+                    <option value={UNCATEGORIZED}>未分类</option>
+                    {categories.list.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn--primary btn--xs"
+                    disabled={busy}
+                    onClick={() => void handleMoveSelectedDecks()}
+                  >
+                    <FolderInput size={12} />
+                    移动到分类
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -344,22 +492,22 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                   <div
                     key={d.rel_path}
                     className={`list-item dr-item ${
-                      !deckSelectMode && selectedDeck === d.rel_path ? "list-item--active" : ""
-                    } ${deckSelectMode && isChecked ? "list-item--active" : ""}`}
+                      !deckManageMode && selectedDeck === d.rel_path ? "list-item--active" : ""
+                    } ${deckManageMode && isChecked ? "list-item--active" : ""}`}
                     style={{ cursor: "pointer" }}
                     onClick={() => {
-                      if (deckSelectMode) {
+                      if (deckManageMode) {
                         toggleDeckCheck(d.rel_path);
                       } else {
                         setSelectedDeck(d.rel_path);
                       }
                     }}
                     onDoubleClick={() => {
-                      if (!deckSelectMode && canPlay) void handleEditDeck(d.rel_path);
+                      if (!deckManageMode && canPlay) void handleEditDeck(d.rel_path);
                     }}
                   >
                     <div className="row-gap" style={{ gap: 8, minWidth: 0, flexWrap: "nowrap" }}>
-                      {deckSelectMode && (
+                      {deckManageMode && (
                         <input
                           type="checkbox"
                           className="dr-item__check"
@@ -432,15 +580,15 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                 <RefreshCw size={12} />
               </button>
               <button
-                className={`btn btn--xs ${replaySelectMode ? "btn--danger" : ""}`}
+                className={`btn btn--xs ${replayManageMode ? "btn--danger" : ""}`}
                 onClick={() => {
-                  setReplaySelectMode((v) => !v);
-                  if (replaySelectMode) setCheckedReplays(new Set());
+                  setReplayManageMode((v) => !v);
+                  if (replayManageMode) setCheckedReplays(new Set());
                 }}
                 disabled={replays.length === 0}
               >
-                {replaySelectMode ? <X size={12} /> : <CheckSquare size={12} />}
-                {replaySelectMode ? "退出多选" : "多选"}
+                {replayManageMode ? <X size={12} /> : <Settings2 size={12} />}
+                {replayManageMode ? "退出管理" : "管理"}
               </button>
               <button
                 className="btn btn--xs"
@@ -462,7 +610,7 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
             />
           </div>
 
-          {replaySelectMode && (
+          {replayManageMode && (
             <div className="dr-bulk-bar">
               <label className="checkbox-label" style={{ fontSize: 12 }}>
                 <input
@@ -470,11 +618,11 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                   checked={allFilteredReplaysChecked}
                   onChange={toggleSelectAllReplays}
                 />
-                全选当前 ({checkedReplays.size})
+                全选 ({checkedReplays.size})
               </label>
               <button
                 className="btn btn--danger btn--xs"
-                disabled={checkedReplays.size === 0 || deleting}
+                disabled={checkedReplays.size === 0 || busy}
                 onClick={() => void handleDeleteSelectedReplays()}
               >
                 <Trash2 size={12} />
@@ -495,15 +643,15 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                   <div
                     key={r.file_name}
                     className={`list-item dr-item ${
-                      replaySelectMode && isChecked ? "list-item--active" : ""
+                      replayManageMode && isChecked ? "list-item--active" : ""
                     }`}
-                    style={{ cursor: replaySelectMode ? "pointer" : "default" }}
+                    style={{ cursor: replayManageMode ? "pointer" : "default" }}
                     onClick={() => {
-                      if (replaySelectMode) toggleReplayCheck(r.file_name);
+                      if (replayManageMode) toggleReplayCheck(r.file_name);
                     }}
                   >
                     <div className="row-gap" style={{ gap: 8, minWidth: 0, flexWrap: "nowrap" }}>
-                      {replaySelectMode && (
+                      {replayManageMode && (
                         <input
                           type="checkbox"
                           className="dr-item__check"
@@ -519,7 +667,7 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                         </div>
                       </div>
                     </div>
-                    {!replaySelectMode && (
+                    {!replayManageMode && (
                       <button
                         className="btn btn--primary btn--xs"
                         style={{ flexShrink: 0, padding: "4px 10px" }}
@@ -550,6 +698,123 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
           >
             <X size={11} />
           </button>
+        </div>
+      )}
+
+      {showCatModal && (
+        <div className="modal-backdrop" onClick={() => setShowCatModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h3 className="card-title" style={{ margin: 0 }}>
+                <FolderCog size={16} color="#38BDF8" />
+                管理卡组分类
+              </h3>
+              <button className="btn btn--xs" onClick={() => setShowCatModal(false)}>
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="row-gap" style={{ flexWrap: "nowrap", marginBottom: 10 }}>
+              <input
+                className="input"
+                style={{ flex: 1, minHeight: 34, padding: "4px 10px", fontSize: 12.5 }}
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder="输入新分类名称（如 2026.10）"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleCreateCategory();
+                }}
+              />
+              <button
+                className="btn btn--primary btn--xs"
+                style={{ minHeight: 34, padding: "0 12px", flexShrink: 0 }}
+                disabled={!newCatName.trim() || catBusy}
+                onClick={() => void handleCreateCategory()}
+              >
+                <FolderPlus size={13} />
+                新建
+              </button>
+            </div>
+
+            {catNotice && (
+              <div className={`banner banner--${catNotice.kind}`} style={{ marginBottom: 10, padding: "6px 10px", fontSize: 12 }}>
+                {catNotice.text}
+              </div>
+            )}
+
+            <div className="scroll-list" style={{ maxHeight: 240 }}>
+              {categories.list.length === 0 ? (
+                <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "12px 0", textAlign: "center" }}>
+                  暂无卡组分类，可在上方新建
+                </div>
+              ) : (
+                categories.list.map((cat) => {
+                  const cnt = categories.counts.get(cat) ?? 0;
+                  const isEditing = editingCat === cat;
+                  return (
+                    <div key={cat} className="list-item dr-item">
+                      {isEditing ? (
+                        <div className="row-gap" style={{ flex: 1, flexWrap: "nowrap", gap: 6 }}>
+                          <input
+                            className="input"
+                            style={{ flex: 1, minHeight: 28, padding: "2px 8px", fontSize: 12 }}
+                            value={editingCatValue}
+                            onChange={(e) => setEditingCatValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleRenameCategory(cat);
+                              if (e.key === "Escape") setEditingCat(null);
+                            }}
+                            autoFocus
+                          />
+                          <button
+                            className="btn btn--primary btn--xs"
+                            disabled={catBusy}
+                            onClick={() => void handleRenameCategory(cat)}
+                          >
+                            <Check size={12} />
+                          </button>
+                          <button
+                            className="btn btn--xs"
+                            onClick={() => setEditingCat(null)}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="list-item__title">{cat}</div>
+                            <div className="list-item__meta">{cnt} 套卡组</div>
+                          </div>
+                          <div className="row-gap" style={{ gap: 5, flexShrink: 0 }}>
+                            <button
+                              className="btn btn--xs"
+                              disabled={catBusy}
+                              onClick={() => {
+                                setEditingCat(cat);
+                                setEditingCatValue(cat);
+                              }}
+                              title="重命名分类"
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              className="btn btn--danger btn--xs"
+                              disabled={catBusy}
+                              onClick={() => void handleDeleteCategory(cat)}
+                              title="删除分类（卡组移回未分类）"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
