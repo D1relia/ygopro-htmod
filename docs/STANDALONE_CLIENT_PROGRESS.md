@@ -1,7 +1,7 @@
 # YGOPro-HTmod 独立客户端技术蓝图与开发进度
 
 > 更新时间：2026-12-25 23:38  
-> 当前阶段：**Phase 1–3 + 原生 BO3 战绩跟踪 + Windows 静默自更新 + 「卡组与录像」视口锁定与分类管理全部落地；线上 Release `1.24 (Latest)` 为已签名 `v0.2.6`，`v0.2.7`（`4022aff4`）正在云端构建（Run `51808172935`）**。
+> 当前阶段：**Phase 1–3 + 原生 BO3 战绩跟踪 + Windows 静默自更新 + 「卡组与录像」视口锁定与分类管理全部落地；线上 Release `1.24 (Latest)` 已签发上线 **`v0.2.7`**（`htmod-1.24-4022aff4`）**。
 
 ---
 
@@ -133,8 +133,8 @@ ygopro --workdir <resources/active/official> \
   - 补齐 `play-page--fit` 与 `.dr-split` `grid-template-rows: minmax(0, 1fr)`，小窗与全屏均无底边截断；
   - 新增 `卡组分类 → 卡组名` 联动筛选、安全批量删除（卡组/录像）；
   - `多选` 升级为 **`管理`**，新增卡组分类完整管理（新建/重命名/删除分类移回未分类、勾选卡组一键移动到分类）
-- **最新状态**：线上 Release `1.24 (Latest)` 为已签名 **`v0.2.6`**（`51804982475` / `51806216914`）；**`v0.2.7`**（`4022aff4`）纯 Windows 构建 [`51808172935`](https://github.com/D1relia/ygopro-htmod/actions/runs/51808172935) 正在后台运行中
-- [ ] 待完成：签发并实机验收 `v0.2.7` 卡组分类管理；按需继续优化「卡组与录像」/「社区大厅」；错峰补跑 macOS Universal DMG
+- **最新状态**：线上 Release `1.24 (Latest)` 已签发上线 **`v0.2.7`**（Build [`51808172935`](https://github.com/D1relia/ygopro-htmod/actions/runs/51808172935)，Publish [`51809358108`](https://github.com/D1relia/ygopro-htmod/actions/runs/51809358108)，`manifest.json.sig` 自验通过）
+- [ ] 待完成：实机验收 `v0.2.7` 卡组分类管理；按需继续优化「卡组与录像」/「社区大厅」；错峰补跑 macOS Universal DMG
 
 ---
 

@@ -20,11 +20,9 @@
   - 卡组管理模式支持勾选卡组一键 **移动到分类**（自动处理重名）以及 **`管理分类`** 弹窗（新建、重命名、删除分类并将卡组安全移回「未分类」）。
 
 ## 当前云编译与线上发布状态
-- **线上 GitHub Release `1.24 (Latest)`**：当前为已签名 **`v0.2.6`**（`htmod-1.24-c5d42468`）。
-- **`v0.2.7`（`4022aff4`）**：纯 Windows 构建 `release-standalone.yml` Run [`51808172935`](https://github.com/D1relia/ygopro-htmod/actions/runs/51808172935) 正在后台运行中，完成后若仍未签发，只需触发 `publish-update-bundle.yml`（`run_id=51808172935`, `release_tag=1.24`）并在店里（有私钥的机器）运行 `.\scripts\sign-release.ps1 -ReleaseTag 1.24` 即可。
+- **线上 GitHub Release `1.24 (Latest)`**：已签名上线 **`v0.2.7`**（`htmod-1.24-4022aff4`，Build [`51808172935`](https://github.com/D1relia/ygopro-htmod/actions/runs/51808172935)，Publish [`51809358108`](https://github.com/D1relia/ygopro-htmod/actions/runs/51809358108)，`manifest.json.sig` 自验通过）。
 
 ## 回家后待办
-1. 确认 `v0.2.7` 构建 `51808172935` 已成功（及是否已完成发布签发）；
-2. 实机验收 `v0.2.7`「卡组与录像」的 **`管理`** 模式（移动卡组到分类、新建/重命名/删除分类、多选删除卡组与录像）；
-3. 继续按需打磨「卡组与录像」后续体验（或回到「社区大厅」做视觉/交互统一）；
-4. 若需在非高峰时段补跑 macOS Universal DMG，可单独触发 `release-standalone.yml`（`target_platform=macos`）。
+1. 实机验收 `v0.2.7`「卡组与录像」的 **`管理`** 模式（移动卡组到分类、新建/重命名/删除分类、多选删除卡组与录像）；
+2. 继续按需打磨「卡组与录像」后续体验（或回到「社区大厅」做视觉/交互统一）；
+3. 若需在非高峰时段补跑 macOS Universal DMG，可单独触发 `release-standalone.yml`（`target_platform=macos`）。
