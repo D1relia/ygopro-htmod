@@ -1,7 +1,7 @@
 # YGOPro-HTmod 独立客户端技术蓝图与开发进度
 
-> 更新时间：2026-12-25 15:04  
-> 当前阶段：**Phase 1 + Phase 2 + Phase 3 + 原生 BO3 战绩跟踪模块（线上已签名 `v0.2.2`）已落地；`f630a2db`（NSIS 方案 A 权限校验、`cards.zip` 四级离线兜底、全月 D.P. 走势与赛后联动动效）已通过 Windows 云编译（Run `51646846962`），待到店实机验收后升至 `v0.2.3` 签发上线**。
+> 更新时间：2026-12-25 23:38  
+> 当前阶段：**Phase 1–3 + 原生 BO3 战绩跟踪 + Windows 静默自更新 + 「卡组与录像」视口锁定与分类管理全部落地；线上 Release `1.24 (Latest)` 为已签名 `v0.2.6`，`v0.2.7`（`4022aff4`）正在云端构建（Run `51808172935`）**。
 
 ---
 
@@ -123,13 +123,18 @@ ygopro --workdir <resources/active/official> \
 - [x] **NSIS 目录权限前置校验（方案 A）**（`a9909b96` / `9890a16e`）：新增 UTF-8 BOM [hooks.nsh](../launcher/src-tauri/windows/hooks.nsh)（`NSIS_HOOK_PREINSTALL` 写权限探测，不可写时中文弹窗提示改选普通目录并中止，静默更新 `/S` 自动回退交互提示），在 [tauri.conf.json](../launcher/src-tauri/tauri.conf.json) 注册 `installerHooks`
 - [x] **简中官译 `cards.zip` 预打包与四级离线兜底**（`a9909b96` / `9890a16e`）：[release-standalone.yml](../.github/workflows/release-standalone.yml) 在 Windows/macOS 安装包及共享 `assets.zip` 预下载 `cards.zip`；[sc_overlay.rs](../launcher/src-tauri/src/sc_overlay.rs) 与 [lib.rs](../launcher/src-tauri/src/lib.rs) 增加 2 次 MD5 探测、3 次独立连接重试及「本地缓存 → 活跃内核 `assets` → 安装包 `bundled/assets` → 本机萌卡 `expansions`」自动兜底 + 单测
 - [x] **决斗页 5 项界面与交互优化**（`fb0d9424`）：宽屏视口锁定消除默认/缩小窗口右侧多余滚动条；收紧子标签与标题行间距；重构当月单调三次平滑走势图（4 格统计摘要 + `ResizeObserver` 自适应）；卡组选择改为「分类 → 卡组」两联；[tokens.css](../launcher/src/styles/tokens.css) 与 [components.css](../launcher/src/styles/components.css) 强制 `font-family: inherit` + `color-scheme: dark` + 自绘下拉箭头根治宋体
-- [x] **卡组记忆、全月 D.P. 分页走势、`PT → D.P.` 规范与赛后联动动效**（`4626b81f` / `f630a2db`）：
+- [x] **卡组记忆、全月 D.P. 分页走势、`PT → D.P.` 规范与赛后联动动效**（`4626b81f` / `f630a2db` / `e9048871`，已签发 **`v0.2.3`**）：
   - 新增 `set_last_arena_deck_cmd` 持久化并同步内存态，切分类/切页签/重启不重置；
   - [mycard_arena.rs](../launcher/src-tauri/src/mycard_arena.rs) 自动分页拉取当月全部对局（上限 20 页 / 2000 场），[match_tracker.rs](../launcher/src-tauri/src/match_tracker.rs) 仅按最近 20 场解压 `.yrp`；大样本（`>60` 场）自动隐藏普通圆点并改用全区十字准星最近点吸附；
   - 主子标签改「匹配对战」、模式按钮改「竞技匹配」、全 UI 展示文本 `PT` 统一改为 `D.P.`；
   - 监听子进程退出发出 `game-exited` 并温和聚焦主窗，自动阶梯轮询结算并联动触发：资料卡四项数字滚动 + 差值飘字脉冲、最新战报卡片置顶滑入扫光、走势图新线段延伸绘制 + 终点双层扩散光环
-- **最新 Windows 云编译状态（`f630a2db`）**：`release-standalone.yml` (Windows) Run `51646846962` **success（8m56s）**；`Build Launcher Check` (`windows-2022`) Run `51646844484` **success（1m59s）**（`macos-15-intel` 因托管 Runner 池排队满 15m 超时，非代码问题）
-- [ ] 待完成（到店 PC）：实机验收 Run `51646846962` → 升版本号至 **`0.2.3`** → 重跑打包并 `publish-update-bundle.yml` + 本机私钥 `sign-release.ps1 -ReleaseTag 1.24` 正式签发，实测 `v0.2.2 → v0.2.3` 无弹窗静默自更新
+- [x] **登录态跨页签保持 + 配置与安装目录同夹**（`3ae1d28f`，已签发 **`v0.2.4`**）：`mycard_restore_session_cmd` 优先返回内存会话、`App.tsx` 使用 `display: contents / none` 保持 `PlayPage` 常驻；Windows 下 `config.rs` 在安装目录可写时默认将 `launcher_config.json` 与数据目录放在安装文件夹内（老用户自动迁出配置并保留原 `data_root`）
+- [x] **「卡组与录像」视口锁定、分类筛选与管理**（`5d314e93` / `c5d42468` / `4022aff4`，**`v0.2.5 → v0.2.7`**）：
+  - 补齐 `play-page--fit` 与 `.dr-split` `grid-template-rows: minmax(0, 1fr)`，小窗与全屏均无底边截断；
+  - 新增 `卡组分类 → 卡组名` 联动筛选、安全批量删除（卡组/录像）；
+  - `多选` 升级为 **`管理`**，新增卡组分类完整管理（新建/重命名/删除分类移回未分类、勾选卡组一键移动到分类）
+- **最新状态**：线上 Release `1.24 (Latest)` 为已签名 **`v0.2.6`**（`51804982475` / `51806216914`）；**`v0.2.7`**（`4022aff4`）纯 Windows 构建 [`51808172935`](https://github.com/D1relia/ygopro-htmod/actions/runs/51808172935) 正在后台运行中
+- [ ] 待完成：签发并实机验收 `v0.2.7` 卡组分类管理；按需继续优化「卡组与录像」/「社区大厅」；错峰补跑 macOS Universal DMG
 
 ---
 
