@@ -379,7 +379,11 @@ export function PlayPage({
       : "";
 
   return (
-    <div className={`page page--wide ${subTab === "arena" ? "play-page--fit" : ""}`}>
+    <div
+      className={`page page--wide ${
+        subTab === "arena" || subTab === "decks" ? "play-page--fit" : ""
+      }`}
+    >
       <div className="play-top-grid">
         <div className="play-top-left">
           <div className="play-title-row">

@@ -1291,6 +1291,8 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
   gap: 12px;
   overflow: hidden;
 }
@@ -1301,6 +1303,7 @@
   gap: 8px;
   min-width: 0;
   min-height: 0;
+  height: 100%;
   padding: 12px 14px;
   overflow: hidden;
 }
@@ -1362,10 +1365,12 @@
   .dr-split {
     flex: none;
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
     overflow: visible;
   }
 
   .dr-panel {
+    height: auto;
     max-height: 440px;
   }
 }
