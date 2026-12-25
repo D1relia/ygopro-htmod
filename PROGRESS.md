@@ -1,37 +1,34 @@
 # 开发进度交接（PROGRESS）
 
-更新时间：2026-12-24 23:39
+更新时间：2026-12-25 15:04
 
-## 今日已完成
-- **Phase 1 / 1.1 / 1.2 / 2 / 3 全部在 Windows 实机验收通过**（含 MyCard 资源 + 超先行卡增量同步、Ed25519 签名热更闭环、简中官译/高清卡图覆写、MyCard 竞技匹配与社区大厅、卡组禁卡表校验与录像）。
-- **卡图断点续传修复**（`59d66afd`）：`pics_overlay.rs` 合并 `_cache/` 与 `.ypk` ID、8 位正式卡缺失签名时回填跳过、`all_meta_ok` 无图直跳并补齐单测。
-- **「决斗」页重构与窗口排版加固**（`61768e93` / `699f6938` / `b678921d`）：
-  - 页面与侧边栏定名为「决斗」，移除冗余版本角标，移除查询其他 ID 功能；
-  - 右上角独立常驻 MyCard 资料卡（头像、昵称、PT、排名、胜率、胜/负/平），切换子页签不消失；
-  - 竞技匹配双栏等宽对齐（`1.02fr / 0.98fr`），消除顶部错缝与空隙；
-  - 默认窗口调整为 `1120 × 700`（动态工作区 `0.88` 钳位，`960px` 单栏断点），修复子标签折行、战绩时间列裁切与小窗 PT 走势图纵向裁切。
-- **Windows 启动器静默自更新 + 云端秒传发布**（`b678921d` / `144c6f20` / `b676192a`）：
-  - 验签通过后隐藏调用 PowerShell 等待退出 → `Setup.exe /S` 无弹窗覆盖 → 自动重启（`v0.2.0` 起生效），启动时自动检测更新并在「控制台」显示 `新版本` 徽标；
-  - 新增 `.github/workflows/publish-update-bundle.yml` 实现云端同区秒传 Release 资产（8s 完成），并修复 `scripts/sign-release.ps1` 的 `openssl` stdout 污染返回值问题。
-- **原生 BO3 战绩跟踪模块（`v0.2.1`）**（`1f144117`）：
-  - C++14 内核直采 `gframe/match_telemetry.h/.cpp` + `Replay::LoadFromMemory` + `duelclient.cpp` 5 个只读观察点，零观战/不开自动录像也毫秒级写出 `userdata/match_telemetry.jsonl`（G1/G2/G3 先后攻、胜负、双方 5 张起手、完整主/额外卡组）；
-  - Rust `match_tracker.rs`（`lzma-rs`）实现历史 `.yrp`/`.yrp2` 回溯解析与 `MT19937` 起手还原、离线 `cards.cdb` + `curated_setnames.txt` 泛用过滤与单/双轴系列识别、`match_overrides.json` 手动覆盖、本地高清卡图 Base64 预览与对手卡组 `.ydk` 导出；
-  - 前端 `ArenaTab.tsx` 升级为 BO3 战绩卡片流，新增 `MatchDetailModal.tsx`（起手卡图、完整卡组折叠、录像回放、导出对手卡组）与 `MatchEditModal.tsx`。
-- **`v0.2.2` 修复与打磨**（`cb15c60b` / `d8fa211c`）：
-  - 修复 `launcher/src-tauri/data/curated_setnames.txt` 中全部 574 处字面量 `\t` 污染（替换为真实 Tab `0x09`）；
-  - `sc_overlay.rs` 加固解析并新增启动自愈 `repair_polluted_sc_overlay_if_needed`，启动时自动修复已有 `sc_official/strings.conf` 与 `sc_official.cdb` 描述残留；
-  - `match_tracker.rs` 解析兼容 `\t` / `\\t` / `|` 并补单测；
-  - 移除战绩卡「隐藏」按钮，重构为统一深色边框 + `2.5px` 左侧胜负条 + 低饱和信息层（仅 D.P. 着红/绿）。
-  - 修复 `cb15c60b` 的 Rust `E0597`（`sc_overlay.rs:706` 补齐分号）。
+## 本次已完成（家里 PC）
+- **NSIS 目录权限前置校验（方案 A）**（`a9909b96` / `9890a16e`）：
+  - 新增 UTF-8 BOM `launcher/src-tauri/windows/hooks.nsh`（`NSIS_HOOK_PREINSTALL` 写权限探测，不可写时中文弹窗提醒改选普通目录并中止；静默更新 `/S` 自动中止并回退交互提示）；
+  - 在 `launcher/src-tauri/tauri.conf.json` 注册 `installerHooks`。
+- **简中官译 `cards.zip` 下载重试 + 四级离线兜底**（`a9909b96` / `9890a16e`）：
+  - `.github/workflows/release-standalone.yml` 在 Windows/macOS 安装包及共享 `assets.zip` 三个阶段预下载 `cards.zip`（3 次重试）；
+  - `sc_overlay.rs` 与 `lib.rs` 新增 2 次 MD5 探测、3 次独立连接重试（附错误链日志），联网失败按「本地缓存 → 活跃内核 `assets` → 安装包 `bundled/assets` → 本机萌卡 `expansions`」自动跳过损坏文件优雅回退，并补充单测。
+- **决斗页 5 项界面与交互优化**（`fb0d9424`）：
+  - 宽屏双栏启用视口锁定，消除默认/缩小窗口右侧多余滚动条；
+  - 收紧「匹配对战 / 社区大厅 / 卡组与录像」与上方标题行间距；
+  - 走势图重构为当月单调三次平滑曲线 + 4 格统计摘要 + `ResizeObserver` 自适应；
+  - MyCard 匹配卡组升级为「卡组分类 → 卡组」两联选择；
+  - `tokens.css` / `components.css` 补充 `color-scheme: dark`、`font-family: inherit` 与自绘下拉箭头，根治下拉框回落宋体。
+- **卡组持久化、全月 D.P. 分页走势、全 UI `PT → D.P.` 规范与赛后联动动效**（`4626b81f` / `f630a2db`）：
+  - 新增 `set_last_arena_deck_cmd` 与内存态同步，切分类/切页签/切侧边栏/重启均记住选中卡组；
+  - `mycard_arena.rs` 通过 `page` + `page_num=100` 自动分页拉完当月全部对局（跨月或达 `total` 即停，安全上限 20 页 / 2000 场），`match_tracker.rs` 仅按最近 20 场解压 `.yrp` 保持流畅；大样本（`>60` 场）自动隐藏普通圆点并改用全区十字准星最近点吸附；
+  - 主子标签改为「匹配对战」、模式切换改为「竞技匹配」、全 UI 展示文本 `PT` 统一改为 `D.P.`；
+  - `locks.rs` / `kernel.rs` / `lib.rs` 监听子进程退出发出 `game-exited` 并温和恢复聚焦主窗；前端自动阶梯轮询结算并联动触发：资料卡四项数字滚动 + 差值飘字脉冲、最新战报卡片置顶滑入扫光、走势图新线段延伸绘制 + 终点双层扩散光环。
 
 ## 当前云编译与线上发布状态
-- **线上 GitHub Release `1.24 (Latest)`**：当前为已签名 **`v0.2.1`**（`build_id: htmod-1.24-1f144117`，已实机验通）。
-- **`v0.2.2`（`d8fa211c`）**：Fast CI（`windows-2022`）与 `release-standalone.yml` 正在运行中（由当前会话的 `Gemini Helium (Medium)` 子 Agent 盯盘）。若回家拉取时还未发布 `v0.2.2`，只需用产出的 `release-standalone.yml` Run ID 触发 `publish-update-bundle.yml` + 本机运行 `.\scripts\sign-release.ps1 -ReleaseTag 1.24` 即可完成签发。
+- **最新提交 `f630a2db`**：
+  - `release-standalone.yml` (Windows)：Run `51646846962` **通过（success，8m56s）**，已产出新版 Windows NSIS 安装包与热更组件包；
+  - `Build Launcher Check (Fast CI)`：Run `51646844484` `windows-2022` **通过（success，1m59s）**；`macos-15-intel` 因 GitHub 托管 Runner 池排队满 15m 超时未分配机器（非代码问题）。
+- **GitHub Release `1.24 (Latest)`**：当前线上已签名包仍为 **`v0.2.2`（`6038bc4c`）**（因家里 PC 无 Ed25519 私钥，本次 `f630a2db` 尚未升版本号并签发上线）。
 
-## 回家后待办（换机后）
-1. 确认/完成 `v0.2.2` 云端发布与签名，实机测试 **`v0.2.1 → v0.2.2` 无弹窗静默自更新重启**；
-2. 验证游戏内卡片/字段与启动器战绩卡组识别中不再出现 `\t + 原日文`，验收新战绩卡片配色与去除「隐藏」按钮后的观感；
-3. 用新内核实打一场 BO3 竞技匹配，验证 `HT自动` 精确采集 `G1/G2/G3` 先后攻、胜负与双方起手；
+## 到店里 PC 后的待办计划
+1. 换机后 `git pull` 拉取最新代码；
+2. 实机验收最新 Windows 安装包（Run `51646846962`）：NSIS 权限提示、简中官译离线兜底、卡组记忆、当月全量 D.P. 走势（140 场）、`D.P.` 文案与实打一场 BO3 退回主界面的联动入场动效；
+3. 确认无问题后，将启动器版本号从 `0.2.2` 升至 **`0.2.3`**（`launcher/package.json`、`launcher/src-tauri/Cargo.toml`、`launcher/src-tauri/tauri.conf.json`），重新运行 `release-standalone.yml` → `publish-update-bundle.yml` → 在店里用 `%USERPROFILE%\.htmod-release\ed25519_private.pem` 运行 `.\scripts\sign-release.ps1 -ReleaseTag 1.24` 正式签发，实测 `v0.2.2 → v0.2.3` 无弹窗静默自更新；
 4. 错峰触发 `release-standalone.yml`（`target_platform=macos`）完成 macOS Universal DMG 构建与验收。
-
-> **双机签名提示**：Ed25519 私钥位于仓库外的 `%USERPROFILE%\.htmod-release\ed25519_private.pem`（严禁提交 Git）；如需在家里 PC 签署 Release，请通过安全方式同步该私钥文件。
