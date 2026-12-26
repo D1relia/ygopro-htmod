@@ -800,7 +800,7 @@ mod tests {
     fn encode_mycard_room_password_roundtrips_with_srvpro_logic() {
         let u16_secret = "123456";
         let secret = ((123456u64 % 65535) + 1) as u16;
-        let decode_header = |encoded: &str| -> ([u8; 6], &str) {
+        fn decode_header(encoded: &str, secret: u16) -> ([u8; 6], &str) {
             assert!(encoded.len() > 8);
             let raw = base64::engine::general_purpose::STANDARD
                 .decode(&encoded[..8])
@@ -816,11 +816,11 @@ mod tests {
             let sum = dec.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
             assert_eq!(sum, 0, "checksum must be 0 mod 256");
             (dec, &encoded[8..])
-        };
+        }
 
         // action = 3 (watch / join by WS room id)
         let watch_pw = encode_mycard_room_password(u16_secret, 3, "M#eTSXHMwn", None).unwrap();
-        let (dec3, payload3) = decode_header(&watch_pw);
+        let (dec3, payload3) = decode_header(&watch_pw, secret);
         assert_eq!(dec3[1] >> 4, 3);
         assert_eq!(payload3, "M#eTSXHMwn");
 
@@ -837,7 +837,7 @@ mod tests {
         };
         let create_pw =
             encode_mycard_room_password(u16_secret, 1, "BLG Knight的房间", Some(&opts)).unwrap();
-        let (dec1, payload1) = decode_header(&create_pw);
+        let (dec1, payload1) = decode_header(&create_pw, secret);
         assert_eq!(dec1[1] >> 4, 1);
         assert_eq!((dec1[1] & 0x0f) >> 1, 5);
         assert_eq!((dec1[2] >> 5) & 0x07, 2); // OT
