@@ -32,6 +32,92 @@ pub struct MatchRoomInfo {
     pub password: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct MyCardCreateRoomOpts {
+    pub mode: u8,       // 0=Single, 1=Match, 2=Tag
+    pub rule: u8,       // 0=OCG, 1=TCG, 2=OT, 3=SC
+    pub duel_rule: u8,  // default 5
+    pub no_check_deck: bool,
+    pub no_shuffle_deck: bool,
+    pub start_lp: u16,
+    pub start_hand: u8,
+    pub draw_count: u8,
+}
+
+impl Default for MyCardCreateRoomOpts {
+    fn default() -> Self {
+        Self {
+            mode: 0,
+            rule: 0,
+            duel_rule: 5,
+            no_check_deck: false,
+            no_shuffle_deck: false,
+            start_lp: 8000,
+            start_hand: 5,
+            draw_count: 1,
+        }
+    }
+}
+
+pub fn is_mycard_auth_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    h == "tiramisu.moenext.com" || h == "tiramisu.moecube.com"
+}
+
+/// Encodes a MyCard SRVPro room password matching `mycard/srvpro/ygopro-server.coffee`:
+/// `Base64(XOR_u16LE(6_byte_header, (u16Secret % 65535) + 1)) + payload`
+/// where byte[0] makes the 6-byte sum ≡ 0 (mod 256).
+pub fn encode_mycard_room_password(
+    u16_secret: &str,
+    action: u8,
+    payload: &str,
+    create_opts: Option<&MyCardCreateRoomOpts>,
+) -> Result<String, String> {
+    let id: u64 = u16_secret
+        .trim()
+        .parse()
+        .map_err(|_| "MyCard 密钥格式无效，请重新登录。".to_string())?;
+    let secret: u16 = ((id % 65535) + 1) as u16;
+    if payload.is_empty() {
+        return Err("MyCard 房间标识不能为空。".to_string());
+    }
+
+    let mut plain = [0u8; 6];
+    if action == 1 || action == 2 {
+        let default_opts = MyCardCreateRoomOpts::default();
+        let opts = create_opts.unwrap_or(&default_opts);
+        let opt0 = ((opts.duel_rule & 0x07) << 1) & 0x0f;
+        plain[1] = ((action & 0x0f) << 4) | opt0;
+        plain[2] = ((opts.rule & 0x07) << 5)
+            | ((opts.mode & 0x03) << 3)
+            | ((opts.no_check_deck as u8) << 1)
+            | (opts.no_shuffle_deck as u8);
+        let lp = opts.start_lp.to_le_bytes();
+        plain[3] = lp[0];
+        plain[4] = lp[1];
+        plain[5] = ((opts.start_hand & 0x0f) << 4) | (opts.draw_count & 0x0f);
+    } else {
+        plain[1] = (action & 0x0f) << 4;
+    }
+
+    let sum: u8 = plain[1]
+        .wrapping_add(plain[2])
+        .wrapping_add(plain[3])
+        .wrapping_add(plain[4])
+        .wrapping_add(plain[5]);
+    plain[0] = 0u8.wrapping_sub(sum);
+
+    let mut enc = [0u8; 6];
+    for i in [0usize, 2, 4] {
+        let word = u16::from_le_bytes([plain[i], plain[i + 1]]) ^ secret;
+        let b = word.to_le_bytes();
+        enc[i] = b[0];
+        enc[i + 1] = b[1];
+    }
+    let header_b64 = base64::engine::general_purpose::STANDARD.encode(enc);
+    Ok(format!("{header_b64}{payload}"))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ArenaStats {
     pub username: String,
@@ -708,5 +794,58 @@ mod tests {
             serde_json::json!({ "start_time": "2026-11-30T10:00:00Z" }),
         ];
         assert!(!should_fetch_next_month_page(&crossed, 2, 2, 10, "2026-12"));
+    }
+
+    #[test]
+    fn encode_mycard_room_password_roundtrips_with_srvpro_logic() {
+        let u16_secret = "123456";
+        let secret = ((123456u64 % 65535) + 1) as u16;
+        let decode_header = |encoded: &str| -> ([u8; 6], &str) {
+            assert!(encoded.len() > 8);
+            let raw = base64::engine::general_purpose::STANDARD
+                .decode(&encoded[..8])
+                .expect("valid base64 header");
+            assert_eq!(raw.len(), 6);
+            let mut dec = [0u8; 6];
+            for i in [0usize, 2, 4] {
+                let word = u16::from_le_bytes([raw[i], raw[i + 1]]) ^ secret;
+                let b = word.to_le_bytes();
+                dec[i] = b[0];
+                dec[i + 1] = b[1];
+            }
+            let sum = dec.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
+            assert_eq!(sum, 0, "checksum must be 0 mod 256");
+            (dec, &encoded[8..])
+        };
+
+        // action = 3 (watch / join by WS room id)
+        let watch_pw = encode_mycard_room_password(u16_secret, 3, "M#eTSXHMwn", None).unwrap();
+        let (dec3, payload3) = decode_header(&watch_pw);
+        assert_eq!(dec3[1] >> 4, 3);
+        assert_eq!(payload3, "M#eTSXHMwn");
+
+        // action = 1 (create public room: BO3, OT, LP 8000, NS)
+        let opts = MyCardCreateRoomOpts {
+            mode: 1,
+            rule: 2,
+            duel_rule: 5,
+            no_check_deck: false,
+            no_shuffle_deck: true,
+            start_lp: 8000,
+            start_hand: 5,
+            draw_count: 1,
+        };
+        let create_pw =
+            encode_mycard_room_password(u16_secret, 1, "BLG Knight的房间", Some(&opts)).unwrap();
+        let (dec1, payload1) = decode_header(&create_pw);
+        assert_eq!(dec1[1] >> 4, 1);
+        assert_eq!((dec1[1] & 0x0f) >> 1, 5);
+        assert_eq!((dec1[2] >> 5) & 0x07, 2); // OT
+        assert_eq!((dec1[2] >> 3) & 0x03, 1); // Match
+        assert_eq!(dec1[2] & 1, 1); // no_shuffle_deck
+        assert_eq!(u16::from_le_bytes([dec1[3], dec1[4]]), 8000);
+        assert_eq!(dec1[5] >> 4, 5);
+        assert_eq!(dec1[5] & 0x0f, 1);
+        assert_eq!(payload1, "BLG Knight的房间");
     }
 }

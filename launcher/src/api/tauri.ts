@@ -148,6 +148,7 @@ export const api = {
     nickname?: string;
     deckRelPath?: string;
     autoWatch?: boolean;
+    mycardAction?: 1 | 2 | 3 | 5;
   }) =>
     invoke<number>("launch_server_room_cmd", {
       host: params.host,
@@ -157,6 +158,7 @@ export const api = {
       nickname: params.nickname ?? null,
       deckRelPath: params.deckRelPath ?? null,
       autoWatch: params.autoWatch ?? false,
+      mycardAction: params.mycardAction ?? null,
     }),
   launchDeckFile: (relPath?: string) =>
     invoke<number>("launch_deck_file_cmd", { relPath: relPath || null }),

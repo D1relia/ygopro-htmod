@@ -868,8 +868,39 @@ pub fn snapshot_root_replay_names(userdata_dir: &Path) -> std::collections::Hash
     set
 }
 
+const MYCARD_DEFAULT_WINDBOTS: &[&str] = &[
+    "琪露诺",
+    "悠悠",
+    "永远之魂",
+    "艾克莉西娅",
+    "谜之剑士LV4",
+    "玻璃女巫",
+    "MAX龍果",
+    "幻煌果",
+];
+
+/// MyCard servers bypass auth ONLY when password starts with literal `"AI#"`
+/// followed by a valid bot name (empty `"AI#"` triggers `windbot_deck_not_found`).
+pub fn build_mycard_ai_password(raw_bot: &str) -> String {
+    let bot = raw_bot.trim();
+    if bot.is_empty() || bot.eq_ignore_ascii_case("random") {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as usize)
+            .unwrap_or(0);
+        let picked = MYCARD_DEFAULT_WINDBOTS[secs % MYCARD_DEFAULT_WINDBOTS.len()];
+        return format!("AI#{picked}");
+    }
+    format!("AI#{bot}")
+}
+
 pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     let mut flags: Vec<String> = Vec::new();
+    let ai_bot_opt = opts.ai_bot.as_deref().map(str::trim);
+    if ai_bot_opt.is_some() {
+        // Standard SRVPro checks `uname[0...2] == "AI"`, so AI must lead the flags list.
+        flags.push("AI".to_string());
+    }
     let mode = match opts.mode.to_ascii_uppercase().as_str() {
         "M" => "M",
         "T" => "T",
@@ -914,9 +945,7 @@ pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     if opts.no_watch {
         flags.push("NW".to_string());
     }
-    if let Some(raw_bot) = opts.ai_bot.as_deref() {
-        let bot = raw_bot.trim();
-        flags.push("AI".to_string());
+    if let Some(bot) = ai_bot_opt {
         if bot.is_empty() || bot.eq_ignore_ascii_case("random") {
             return flags.join(",");
         }
@@ -1019,7 +1048,7 @@ $whitelist
             room_name: String::new(),
             ai_bot: Some("琪露诺".to_string()),
         });
-        assert_eq!(ai_combo_pw, "M,NS,AI#琪露诺");
+        assert_eq!(ai_combo_pw, "AI,M,NS#琪露诺");
 
         let ai_random_ns = build_srvpro_password(&SrvproRoomOptions {
             mode: "S".to_string(),
@@ -1034,7 +1063,7 @@ $whitelist
             room_name: String::new(),
             ai_bot: Some("random".to_string()),
         });
-        assert_eq!(ai_random_ns, "NS,AI");
+        assert_eq!(ai_random_ns, "AI,NS");
 
         let ai_empty = build_srvpro_password(&SrvproRoomOptions {
             mode: "S".to_string(),
@@ -1050,6 +1079,10 @@ $whitelist
             ai_bot: Some(String::new()),
         });
         assert_eq!(ai_empty, "AI");
+
+        let mc_ai = build_mycard_ai_password("random");
+        assert!(mc_ai.starts_with("AI#") && mc_ai.len() > 3);
+        assert_eq!(build_mycard_ai_password("琪露诺"), "AI#琪露诺");
     }
 
     #[test]

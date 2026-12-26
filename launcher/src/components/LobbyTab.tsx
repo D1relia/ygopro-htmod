@@ -259,8 +259,8 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
   const [rooms, setRooms] = useState<WsRoom[]>([]);
   const [wsState, setWsState] = useState<"idle" | "connecting" | "open" | "error">("idle");
 
-  // Bot Practice state
-  const [botServerKey, setBotServerKey] = useState("mc-entertain");
+  // Bot Practice state (default 233服 supports full AI,M,NS combos)
+  const [botServerKey, setBotServerKey] = useState("ygo233");
   const [botCat, setBotCat] = useState(ALL_CAT);
   const [botDeck, setBotDeck] = useState("");
   const [botAi, setBotAi] = useState("random");
@@ -275,6 +275,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
       return "ygo233";
     }
   });
+  const [mycardDuelAction, setMycardDuelAction] = useState<1 | 5>(1);
   const [duelCat, setDuelCat] = useState(ALL_CAT);
   const [duelDeck, setDuelDeck] = useState("");
   const [customNickname, setCustomNickname] = useState(accountUsername || "Player");
@@ -314,6 +315,14 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
     () => allServers.find((s) => s.key === botServerKey) ?? allServers[0],
     [allServers, botServerKey]
   );
+
+  const isMyCardHost = (host?: string) => {
+    const h = (host ?? "").trim().toLowerCase();
+    return h === "tiramisu.moenext.com" || h === "tiramisu.moecube.com";
+  };
+
+  const isMyCardDuelServer = isMyCardHost(duelTarget?.host);
+  const isMyCardBotServer = isMyCardHost(botTarget?.host);
 
   const activeWatchServer = useMemo(
     () => WATCH_SERVERS.find((s) => s.id === watchServerId) ?? WATCH_SERVERS[0],
@@ -525,7 +534,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
     setRecentHistory((prev) => {
       const next: RecentPasswordEntry[] = [
         { serverKey: srv.key, serverLabel: srv.shortLabel, password: trimmed, ts: Date.now() },
-        ...prev.filter((item) => !(item.serverKey === srv.key && item.password === trimmed)),
+        ...prev.filter((item) => item.password !== trimmed),
       ].slice(0, 4);
       saveRecentHistory(next);
       return next;
@@ -558,6 +567,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
         nickname: customNickname.trim() || undefined,
         deckRelPath: duelDeck || undefined,
         autoWatch,
+        mycardAction: 3,
       });
       setNotice({
         kind: "ok",
@@ -608,20 +618,56 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
     setNotice(null);
     const pw = roomPassword.trim();
     try {
-      const pid = await api.launchServerRoom({
-        host: duelTarget.host,
-        port: duelTarget.port,
-        password: pw,
-        nickname: customNickname.trim() || undefined,
-        deckRelPath: duelDeck || undefined,
-      });
-      if (pw) pushRecentHistory(duelTarget, pw);
-      setNotice({
-        kind: "ok",
-        text: pw
-          ? `已连接 ${duelTarget.shortLabel} 房间「${pw}」（PID: ${pid}）`
-          : `已连接 ${duelTarget.shortLabel}（PID: ${pid}）`,
-      });
+      if (isMyCardDuelServer) {
+        const pid =
+          mycardDuelAction === 1
+            ? await api.launchServerRoom({
+                host: duelTarget.host,
+                port: duelTarget.port,
+                password: pw || undefined,
+                deckRelPath: duelDeck || undefined,
+                mycardAction: 1,
+                roomOptions: {
+                  mode: rules.mode,
+                  rule_ot: rules.pool || undefined,
+                  start_lp: rules.startLp,
+                  no_check_deck: rules.noCheck,
+                  no_shuffle_deck: rules.noShuffle,
+                  no_watch: rules.noWatch,
+                  room_name: pw,
+                },
+              })
+            : await api.launchServerRoom({
+                host: duelTarget.host,
+                port: duelTarget.port,
+                password: pw,
+                deckRelPath: duelDeck || undefined,
+                mycardAction: 5,
+              });
+        if (pw) pushRecentHistory(duelTarget, pw);
+        setNotice({
+          kind: "ok",
+          text:
+            mycardDuelAction === 1
+              ? `已在 ${duelTarget.shortLabel} 创建房间（PID: ${pid}）`
+              : `已按房名加入 ${duelTarget.shortLabel}「${pw}」（PID: ${pid}）`,
+        });
+      } else {
+        const pid = await api.launchServerRoom({
+          host: duelTarget.host,
+          port: duelTarget.port,
+          password: pw,
+          nickname: customNickname.trim() || undefined,
+          deckRelPath: duelDeck || undefined,
+        });
+        if (pw) pushRecentHistory(duelTarget, pw);
+        setNotice({
+          kind: "ok",
+          text: pw
+            ? `已连接 ${duelTarget.shortLabel} 房间「${pw}」（PID: ${pid}）`
+            : `已连接 ${duelTarget.shortLabel}（PID: ${pid}）`,
+        });
+      }
       await onRefreshOverview();
     } catch (e) {
       setNotice({ kind: "error", text: String(e) });
@@ -839,15 +885,17 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                 className="select"
                 style={{ width: 92, minHeight: 32, padding: "3px 22px 3px 8px", fontSize: 12, flexShrink: 0 }}
                 value={botMode}
+                disabled={isMyCardBotServer}
                 onChange={(e) => setBotMode(e.target.value as "S" | "M")}
               >
                 <option value="S">单局 (S)</option>
                 <option value="M">比赛 (M)</option>
               </select>
-              <label className="checkbox-label" style={{ fontSize: 12, flexShrink: 0 }}>
+              <label className="checkbox-label" style={{ fontSize: 12, flexShrink: 0, opacity: isMyCardBotServer ? 0.55 : 1 }}>
                 <input
                   type="checkbox"
                   checked={botNoShuffle}
+                  disabled={isMyCardBotServer}
                   onChange={(e) => setBotNoShuffle(e.target.checked)}
                 />
                 不洗切 (NS)
@@ -856,7 +904,9 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
 
             <div className="row-between" style={{ marginTop: "auto", gap: 8, flexShrink: 0 }}>
               <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                跨平台在线 WindBot · 支持超先行练牌
+                {isMyCardBotServer
+                  ? "MyCard 仅支持单局 AI# · 切 233服 可用 BO3/NS"
+                  : "跨平台在线 WindBot · 支持 BO3 与不洗切"}
               </span>
               <button
                 className="btn btn--primary"
@@ -965,19 +1015,46 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
             <div className="field">
               <div className="row-between">
                 <label className="field__label" style={{ margin: 0 }}>
-                  房间密码
+                  {isMyCardDuelServer ? "房间名称" : "房间密码"}
                 </label>
-                <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  双方输入相同密码即可进入同一房间
-                </span>
+                {isMyCardDuelServer ? (
+                  <div className="tabs">
+                    <button
+                      type="button"
+                      className={`tab-btn ${mycardDuelAction === 1 ? "tab-btn--active" : ""}`}
+                      style={{ padding: "1px 7px", fontSize: 11 }}
+                      onClick={() => setMycardDuelAction(1)}
+                    >
+                      创建房间
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab-btn ${mycardDuelAction === 5 ? "tab-btn--active" : ""}`}
+                      style={{ padding: "1px 7px", fontSize: 11 }}
+                      onClick={() => setMycardDuelAction(5)}
+                    >
+                      按房名加入
+                    </button>
+                  </div>
+                ) : (
+                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                    双方输入相同密码即可进入同一房间
+                  </span>
+                )}
               </div>
               <div className="row-gap" style={{ flexWrap: "nowrap", gap: 6 }}>
                 <input
                   className="input"
-                  style={{ flex: 1, minWidth: 0, minHeight: 36, padding: "5px 10px", fontSize: 13 }}
+                  style={{ flex: 1, minWidth: 0, minHeight: 33, padding: "4px 10px", fontSize: 12.5 }}
                   value={roomPassword}
                   onChange={(e) => handlePasswordChange(e.target.value)}
-                  placeholder="如 M,TIME999#1234（留空随机）"
+                  placeholder={
+                    isMyCardDuelServer
+                      ? mycardDuelAction === 1
+                        ? "输入公开房名（留空默认昵称的房间）"
+                        : "输入要加入的 MyCard 房名"
+                      : "如 M,TIME999#1234（留空随机）"
+                  }
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && canPlay && duelTarget?.host) {
                       void handleJoinCustomRoom();
@@ -986,23 +1063,25 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                 />
                 <button
                   className="btn btn--xs"
-                  style={{ minHeight: 36, padding: "0 10px", flexShrink: 0 }}
+                  style={{ minHeight: 33, padding: "0 9px", flexShrink: 0 }}
                   disabled={!roomPassword.trim()}
                   onClick={() => void handleCopyPassword()}
                   title="复制房间密码发给对手"
                 >
-                  {copiedPw ? <Check size={13} color="#34D399" /> : <Copy size={13} />}
+                  {copiedPw ? <Check size={12} color="#34D399" /> : <Copy size={12} />}
                   {copiedPw ? "已复制" : "复制"}
                 </button>
-                <button
-                  className="btn btn--xs"
-                  style={{ minHeight: 36, padding: "0 10px", flexShrink: 0 }}
-                  onClick={handleRandomSuffix}
-                  title="生成随机房间号（保留规则前缀）"
-                >
-                  <Dices size={13} />
-                  随机
-                </button>
+                {!isMyCardDuelServer && (
+                  <button
+                    className="btn btn--xs"
+                    style={{ minHeight: 33, padding: "0 9px", flexShrink: 0 }}
+                    onClick={handleRandomSuffix}
+                    title="生成随机房间号（保留规则前缀）"
+                  >
+                    <Dices size={12} />
+                    随机
+                  </button>
+                )}
               </div>
 
               {recentHistory.length > 0 && (
@@ -1174,12 +1253,16 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
             </span>
             <button
               className="btn btn--primary"
-              style={{ padding: "8px 18px", fontSize: 13 }}
+              style={{ padding: "7px 16px", fontSize: 12.5 }}
               disabled={!canPlay || !duelTarget?.host}
               onClick={() => void handleJoinCustomRoom()}
             >
               <LogIn size={14} />
-              进入自定义房间
+              {isMyCardDuelServer
+                ? mycardDuelAction === 1
+                  ? "创建 MyCard 房间"
+                  : "按房名加入"
+                : "进入自定义房间"}
             </button>
           </div>
         </section>

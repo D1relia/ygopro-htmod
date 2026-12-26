@@ -15,12 +15,12 @@ pub mod system_conf;
 
 use config::{CustomServerEntry, LauncherConfig};
 use decks_replays::{
-    build_srvpro_password, create_deck_category, create_replay_category, delete_deck_category,
-    delete_local_decks, delete_local_replays, delete_replay_category, list_deck_categories,
-    list_local_decks, list_local_replays, list_replay_categories, move_decks_to_category,
-    move_replays_to_category, rename_deck_category, rename_replay_category,
-    snapshot_root_replay_names, validate_deck_legality, DeckSummary, DeckValidationResult,
-    ReplaySummary, SrvproRoomOptions,
+    build_mycard_ai_password, build_srvpro_password, create_deck_category, create_replay_category,
+    delete_deck_category, delete_local_decks, delete_local_replays, delete_replay_category,
+    list_deck_categories, list_local_decks, list_local_replays, list_replay_categories,
+    move_decks_to_category, move_replays_to_category, rename_deck_category,
+    rename_replay_category, snapshot_root_replay_names, validate_deck_legality, DeckSummary,
+    DeckValidationResult, ReplaySummary, SrvproRoomOptions,
 };
 use kernel::{
     bootstrap_bundled_kernel, launch_game_advanced_with_exit, load_current_kernel,
@@ -36,9 +36,10 @@ use match_tracker::{
 };
 use migration::{cleanup_old_data_directories, migrate_data_directories};
 use mycard_arena::{
-    clear_session_keyring, fetch_arena_profile, login as arena_login,
-    restore_session as arena_restore_session, start_match as arena_start_match, ArenaProfile,
-    MyCardAccountInfo, MyCardSession,
+    clear_session_keyring, encode_mycard_room_password, fetch_arena_profile, is_mycard_auth_host,
+    login as arena_login, restore_session as arena_restore_session,
+    start_match as arena_start_match, ArenaProfile, MyCardAccountInfo, MyCardCreateRoomOpts,
+    MyCardSession,
 };
 use mycard_compat::{
     detect_mycard_dirs, import_mycard_userdata, sync_htmod_to_mycard, CompatSyncReport,
@@ -1331,26 +1332,115 @@ fn launch_server_room_cmd(
     nickname: Option<String>,
     deck_rel_path: Option<String>,
     auto_watch: Option<bool>,
+    mycard_action: Option<u8>,
 ) -> Result<u32, String> {
     let cfg = snapshot_config(&state)?;
-    let session_name = state
+    let session = state
         .mycard_session
         .lock()
         .ok()
-        .and_then(|g| g.as_ref().map(|s| s.username.clone()));
+        .and_then(|g| g.clone());
     let sys_name = load_system_conf(&cfg.userdata_dir()).nickname;
-    let username = nickname
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .or(session_name)
-        .unwrap_or(sys_name);
+    let is_mycard = is_mycard_auth_host(&host);
+    let ai_bot_opt = room_options
+        .as_ref()
+        .and_then(|o| o.ai_bot.as_deref())
+        .map(str::to_string);
 
-    let final_password = if let Some(opts) = room_options {
-        build_srvpro_password(&opts)
+    let (username, final_password) = if is_mycard && ai_bot_opt.is_some() {
+        let name = nickname
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| session.as_ref().map(|s| s.username.clone()))
+            .unwrap_or(sys_name);
+        let pw = build_mycard_ai_password(ai_bot_opt.as_deref().unwrap_or(""));
+        (name, pw)
+    } else if is_mycard {
+        let sess = session
+            .ok_or_else(|| "连接 MyCard 服务器需要先在右上角登录 MyCard 账号。".to_string())?;
+        let action = mycard_action.unwrap_or_else(|| {
+            if auto_watch.unwrap_or(false) {
+                3
+            } else if room_options.is_some() {
+                1
+            } else {
+                3
+            }
+        });
+        let pw = if action == 1 || action == 2 {
+            let opts_ref = room_options.as_ref();
+            let mode = match opts_ref
+                .map(|o| o.mode.to_ascii_uppercase())
+                .as_deref()
+            {
+                Some("M") => 1u8,
+                Some("T") => 2u8,
+                _ => 0u8,
+            };
+            let rule = match opts_ref
+                .and_then(|o| o.rule_ot.as_deref())
+                .map(|s| s.trim().to_ascii_uppercase())
+                .as_deref()
+            {
+                Some("TCG") => 1u8,
+                Some("OT") => 2u8,
+                Some("SC") => 3u8,
+                _ => 0u8,
+            };
+            let default_lp = if mode == 2 { 16000u16 } else { 8000u16 };
+            let start_lp = opts_ref
+                .and_then(|o| o.start_lp)
+                .map(|v| v.clamp(100, 65000) as u16)
+                .unwrap_or(default_lp);
+            let mc_opts = MyCardCreateRoomOpts {
+                mode,
+                rule,
+                duel_rule: 5,
+                no_check_deck: opts_ref.map(|o| o.no_check_deck).unwrap_or(false),
+                no_shuffle_deck: opts_ref.map(|o| o.no_shuffle_deck).unwrap_or(false),
+                start_lp,
+                start_hand: opts_ref.and_then(|o| o.start_hand).unwrap_or(5),
+                draw_count: opts_ref.and_then(|o| o.draw_count).unwrap_or(1),
+            };
+            let raw_title = opts_ref
+                .map(|o| o.room_name.trim())
+                .filter(|s| !s.is_empty())
+                .or_else(|| password.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{}的房间", sess.username));
+            encode_mycard_room_password(&sess.secret, action, &raw_title, Some(&mc_opts))?
+        } else {
+            let payload = password
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    room_options
+                        .as_ref()
+                        .map(|o| o.room_name.trim())
+                        .filter(|s| !s.is_empty())
+                })
+                .ok_or_else(|| "请输入要加入的 MyCard 房间名或房间号。".to_string())?;
+            encode_mycard_room_password(&sess.secret, action, payload, None)?
+        };
+        // MyCard srvpro resolves u16Secret strictly by client.name == account username.
+        (sess.username, pw)
     } else {
-        password.unwrap_or_default()
+        let name = nickname
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| session.as_ref().map(|s| s.username.clone()))
+            .unwrap_or(sys_name);
+        let pw = if let Some(opts) = room_options {
+            build_srvpro_password(&opts)
+        } else {
+            password.unwrap_or_default()
+        };
+        (name, pw)
     };
 
     let (deck_category, deck) = deck_rel_path
