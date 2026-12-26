@@ -1530,9 +1530,9 @@ fn launch_practice_duel_cmd(
         .unwrap_or_else(|| "Player".to_string());
 
     let bot_name = if handtrap_mode {
-        "手坑抗压木桩".to_string()
+        "自动手坑木桩".to_string()
     } else {
-        "空过演牌木桩".to_string()
+        "无手坑木桩".to_string()
     };
     let bot_cfg = practice_bot::PracticeBotConfig {
         port,

@@ -14,11 +14,11 @@ interface CustomHandPracticeModalProps {
 const HANDTRAP_OPTIONS: { id: number; name: string; defaultOn: boolean }[] = [
   { id: 14558127, name: "灰流丽", defaultOn: true },
   { id: 10045474, name: "无限泡影", defaultOn: true },
-  { id: 23434538, name: "增殖的G", defaultOn: false },
-  { id: 24224830, name: "墓穴的指名者", defaultOn: false },
   { id: 27204311, name: "尼比鲁", defaultOn: false },
-  { id: 97268402, name: "效果遮蒙者", defaultOn: false },
-  { id: 94145021, name: "锁鸟", defaultOn: false },
+  { id: 23434538, name: "增殖的Z", defaultOn: false },
+  { id: 42141493, name: "多多迷宝软绵雀精", defaultOn: false },
+  { id: 84192580, name: "多多迷宝噗噜海月", defaultOn: false },
+  { id: 87126721, name: "多多迷宝喵噜猫咪", defaultOn: false },
 ];
 
 export function CustomHandPracticeModal({
@@ -351,7 +351,7 @@ export function CustomHandPracticeModal({
                 className={`practice-seg__btn ${!handtrapMode ? "is-active" : ""}`}
                 onClick={() => setHandtrapMode(false)}
               >
-                纯空过木桩
+                无手坑模式
               </button>
               <button
                 type="button"
@@ -359,12 +359,9 @@ export function CustomHandPracticeModal({
                 onClick={() => setHandtrapMode(true)}
               >
                 <ShieldAlert size={12} />
-                手坑抗压（亮就给）
+                自动手坑模式
               </button>
             </div>
-            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-              无限思考时间 · 结束后手动决定是否保存录像
-            </span>
           </div>
 
           {handtrapMode && (
@@ -392,24 +389,19 @@ export function CustomHandPracticeModal({
           </div>
         )}
 
-        <div className="row-between" style={{ gap: 8, flexShrink: 0 }}>
-          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-            本地内置 NetServer 驱动，Windows / macOS 均可用
-          </span>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn btn--ghost" onClick={onClose}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn btn--crimson"
-              disabled={launching || !deckRel}
-              onClick={() => void handleLaunch()}
-            >
-              <Play size={14} />
-              {launching ? "正在启动…" : "开始自选起手练习"}
-            </button>
-          </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn--crimson"
+            disabled={launching || !deckRel}
+            onClick={() => void handleLaunch()}
+          >
+            <Play size={14} />
+            {launching ? "正在启动…" : "开始自选起手练习"}
+          </button>
         </div>
       </div>
     </div>

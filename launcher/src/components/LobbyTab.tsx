@@ -942,7 +942,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                 style={{ padding: "7px 14px", fontSize: 12.5, flexShrink: 0 }}
                 disabled={!canPlay || decks.length === 0}
                 onClick={() => setShowPracticeModal(true)}
-                title="离线自选起手练习，支持手坑抗压木桩"
+                title="离线自选起手练习，支持无手坑 / 自动手坑模式"
               >
                 <Sparkles size={14} />
                 自选起手练习
@@ -1414,7 +1414,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
           onLaunched={(pid, htMode) => {
             setNotice({
               kind: "ok",
-              text: `已启动离线自选起手练习（${htMode ? "手坑抗压木桩" : "空过演牌木桩"}，PID: ${pid}）`,
+              text: `已启动离线自选起手练习（${htMode ? "自动手坑模式" : "无手坑模式"}，PID: ${pid}）`,
             });
           }}
         />

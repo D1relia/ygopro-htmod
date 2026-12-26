@@ -43,6 +43,7 @@ pub const MSG_ANNOUNCE_NUMBER: u8 = 143;
 
 /// Classic vanilla normal monster with zero effects (guaranteed in cards.cdb).
 const DUMMY_FILLER_CARD: u32 = 46986414; // 黑魔术师
+const BOT_DECK_SIZE: usize = 60;
 const DEFAULT_PRO_VERSION: u16 = 0x1362;
 
 #[derive(Debug, Clone)]
@@ -57,26 +58,22 @@ pub struct PracticeBotConfig {
     pub pro_version: u16,
 }
 
-/// Build a 40-card main deck for the practice bot.
+/// Build a 60-card main deck for the practice bot (1 copy per selected handtrap + vanilla fillers).
+/// Using 60 cards ensures draw-based handtraps (e.g. 增殖的Z / 多多迷宝) always have plenty of cards to draw.
 pub fn build_bot_deck(handtrap_mode: bool, handtraps: &[u32]) -> Vec<u32> {
-    let mut deck = Vec::with_capacity(40);
+    let mut deck = Vec::with_capacity(BOT_DECK_SIZE);
     if handtrap_mode {
         for &code in handtraps {
-            if code == 0 {
+            if code == 0 || deck.contains(&code) {
                 continue;
             }
-            for _ in 0..3 {
-                if deck.len() >= 40 {
-                    break;
-                }
-                deck.push(code);
-            }
-            if deck.len() >= 40 {
+            if deck.len() >= BOT_DECK_SIZE {
                 break;
             }
+            deck.push(code);
         }
     }
-    while deck.len() < 40 {
+    while deck.len() < BOT_DECK_SIZE {
         deck.push(DUMMY_FILLER_CARD);
     }
     deck
@@ -407,14 +404,14 @@ mod tests {
     #[test]
     fn test_build_bot_deck_dummy_and_handtraps() {
         let dummy = build_bot_deck(false, &[14558127]);
-        assert_eq!(dummy.len(), 40);
+        assert_eq!(dummy.len(), 60);
         assert!(dummy.iter().all(|&c| c == DUMMY_FILLER_CARD));
 
-        let ht = build_bot_deck(true, &[14558127, 10045474]);
-        assert_eq!(ht.len(), 40);
-        assert_eq!(ht.iter().filter(|&&c| c == 14558127).count(), 3);
-        assert_eq!(ht.iter().filter(|&&c| c == 10045474).count(), 3);
-        assert_eq!(ht.iter().filter(|&&c| c == DUMMY_FILLER_CARD).count(), 34);
+        let ht = build_bot_deck(true, &[14558127, 10045474, 14558127]);
+        assert_eq!(ht.len(), 60);
+        assert_eq!(ht.iter().filter(|&&c| c == 14558127).count(), 1);
+        assert_eq!(ht.iter().filter(|&&c| c == 10045474).count(), 1);
+        assert_eq!(ht.iter().filter(|&&c| c == DUMMY_FILLER_CARD).count(), 58);
     }
 
     #[test]
