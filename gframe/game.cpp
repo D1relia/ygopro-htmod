@@ -1522,7 +1522,7 @@ void Game::MainLoop() {
 	DuelClient::StopClient(CLIENT_CLOSE_REASON_EXIT);
 	if(dInfo.isSingleMode)
 		SingleMode::StopPlay(true);
-	std::this_thread::sleep_for(std::chrono::milliseconds(500));
+	std::this_thread::sleep_for(std::chrono::milliseconds(practice_mode ? 80 : 500));
 	SaveConfig();
 	device->drop();
 }

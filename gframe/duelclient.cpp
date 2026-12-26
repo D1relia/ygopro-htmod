@@ -616,7 +616,8 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		STOC_JoinGame packet;
 		std::memcpy(&packet, pdata, sizeof packet);
 		const auto* pkt = &packet;
-		match_telemetry.OnJoinGame(pkt->info.mode == 1, pkt->info.mode == 2, temp_ip, temp_port);
+		if (!mainGame->practice_mode)
+			match_telemetry.OnJoinGame(pkt->info.mode == 1, pkt->info.mode == 2, temp_ip, temp_port);
 		std::wstring str;
 		wchar_t msgbuf[256];
 		myswprintf(msgbuf, L"%ls%ls\n", dataManager.GetSysString(1226), deckManager.GetLFListName(pkt->info.lflist));
@@ -897,6 +898,21 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		break;
 	}
 	case STOC_DUEL_END: {
+		if (mainGame->practice_mode && mainGame->exit_on_return) {
+			mainGame->gMutex.lock();
+			if (mainGame->dInfo.player_type < 7)
+				mainGame->btnLeaveGame->setVisible(false);
+			mainGame->CloseGameButtons();
+			mainGame->dInfo.isStarted = false;
+			mainGame->dInfo.isInDuel = false;
+			mainGame->dInfo.isFinished = true;
+			mainGame->dInfo.announce_cache.clear();
+			mainGame->is_building = false;
+			mainGame->gMutex.unlock();
+			event_base_loopbreak(client_base);
+			mainGame->device->closeDevice();
+			break;
+		}
 		mainGame->gMutex.lock();
 		if(mainGame->dInfo.player_type < 7)
 			mainGame->btnLeaveGame->setVisible(false);
@@ -1001,7 +1017,8 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 			else
 				new_replay.SaveReplay(L"_LastReplay");
 		}
-		match_telemetry.OnReplayPacket(new_replay.pheader, prep, data_size, saved_replay_file.c_str());
+		if (!mainGame->practice_mode)
+			match_telemetry.OnReplayPacket(new_replay.pheader, prep, data_size, saved_replay_file.c_str());
 		break;
 	}
 	case STOC_TIME_LIMIT: {
@@ -1505,7 +1522,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		}
 		int player = BufferIO::Read<uint8_t>(pbuf);
 		int type = BufferIO::Read<uint8_t>(pbuf);
-		if (!mainGame->dInfo.isReplay && mainGame->dInfo.player_type < 7) {
+		if (!mainGame->dInfo.isReplay && !mainGame->practice_mode && mainGame->dInfo.player_type < 7) {
 			int res_code = (player == 2) ? 2 : (mainGame->LocalPlayer(player) == 0 ? 1 : 0);
 			match_telemetry.OnDuelWin(res_code, type);
 		}
@@ -1565,7 +1582,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		mainGame->dInfo.isFirst =  (playertype & 0xf) ? false : true;
 		if(playertype & 0xf0)
 			mainGame->dInfo.player_type = 7;
-		if (!mainGame->dInfo.isReplay) {
+		if (!mainGame->dInfo.isReplay && !mainGame->practice_mode) {
 			match_telemetry.OnDuelStart(
 				mainGame->dInfo.player_type < 7,
 				mainGame->dInfo.isFirst,
@@ -3559,7 +3576,7 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 			if(!mainGame->dField.deck_reversed || code)
 				pcard->SetCode(code & 0x7fffffff);
 		}
-		if (!drawn_codes.empty()) {
+		if (!drawn_codes.empty() && !mainGame->practice_mode) {
 			match_telemetry.OnInitialDraw(drawn_codes);
 		}
 		if(mainGame->dInfo.isReplaySkiping) {

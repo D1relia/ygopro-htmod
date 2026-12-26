@@ -4,7 +4,7 @@
 #include "data_manager.h"
 #include "file_system.h"
 #include "network.h"
-#include "../ocgcore/ocgapi.h"
+#include "../ocgcore/mtrandom.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -87,38 +87,7 @@ void AppendUintArray(std::ostringstream& oss, const std::vector<uint32_t>& arr) 
 	oss << ']';
 }
 
-unsigned char* TelemetryNullScriptReader(const char* /*script_name*/, int* slen) {
-	if (slen)
-		*slen = 0;
-	return nullptr;
-}
-
-uint32_t TelemetrySilentMessageHandler(intptr_t /*fduel*/, uint32_t /*type*/) {
-	return 0;
-}
-
-void ReadHandFromDuel(intptr_t pduel, int player, std::vector<uint32_t>& out_hand) {
-	out_hand.clear();
-	int count = query_field_count(pduel, player, LOCATION_HAND);
-	if (count <= 0 || count > 20)
-		return;
-	unsigned char qbuf[256]{};
-	for (int seq = 0; seq < count; ++seq) {
-		int len = query_card(pduel, player, LOCATION_HAND, seq, QUERY_CODE, qbuf, 0);
-		if (len < 12)
-			continue;
-		unsigned char* p = qbuf;
-		int32_t block_len = BufferIO::Read<int32_t>(p);
-		if (block_len <= 8)
-			continue;
-		int32_t flag = BufferIO::Read<int32_t>(p);
-		if (flag & QUERY_CODE) {
-			uint32_t code = static_cast<uint32_t>(BufferIO::Read<int32_t>(p)) & 0x7fffffffu;
-			if (code > 0)
-				out_hand.push_back(code);
-		}
-	}
-}
+constexpr uint32_t TELEMETRY_DUEL_PSEUDO_SHUFFLE = 0x10;
 
 } // namespace
 
@@ -198,50 +167,44 @@ void MatchTelemetry::OnDuelWin(int result_code, int win_reason_code) {
 }
 
 bool MatchTelemetry::ExtractOpeningHands(const Replay& rep, std::vector<uint32_t>& p0_hand, std::vector<uint32_t>& p1_hand) {
+	p0_hand.clear();
+	p1_hand.clear();
 	const auto& rh = rep.pheader.base;
 	if ((rh.flag & REPLAY_TAG) || (rh.flag & REPLAY_SINGLE_MODE))
 		return false;
 	if (rep.decks.size() < 2)
 		return false;
 
-	set_script_reader(TelemetryNullScriptReader);
-	set_card_reader(DataManager::CardReader);
-	set_message_handler(TelemetrySilentMessageHandler);
+	size_t start_hand = (rep.params.start_hand > 0) ? static_cast<size_t>(rep.params.start_hand) : 5;
+	if (start_hand > 10)
+		start_hand = 10;
 
-	intptr_t pduel = 0;
-	if (rh.id == REPLAY_ID_YRP1) {
-		std::mt19937 rgen(rh.seed);
-		pduel = create_duel(rgen());
-	} else {
-		uint32_t seed_copy[SEED_COUNT]{};
-		std::memcpy(seed_copy, rep.pheader.seed_sequence, sizeof(seed_copy));
-		pduel = create_duel_v2(seed_copy);
-	}
-	if (!pduel) {
-		set_script_reader(DataManager::ScriptReaderEx);
-		return false;
-	}
+	std::vector<uint32_t> sim_p0 = rep.decks[0].main;
+	std::vector<uint32_t> sim_p1 = rep.decks[1].main;
 
-	int start_lp = rep.params.start_lp > 0 ? rep.params.start_lp : 8000;
-	int start_hand = rep.params.start_hand > 0 ? rep.params.start_hand : 5;
-	int draw_count = rep.params.draw_count > 0 ? rep.params.draw_count : 1;
-	set_player_info(pduel, 0, start_lp, start_hand, draw_count);
-	set_player_info(pduel, 1, start_lp, start_hand, draw_count);
-
-	for (int p = 0; p < 2; ++p) {
-		for (size_t i = 0; i < rep.decks[p].main.size(); ++i)
-			new_card(pduel, rep.decks[p].main[i], p, p, LOCATION_DECK, 0, POS_FACEDOWN_DEFENSE);
-		for (size_t i = 0; i < rep.decks[p].extra.size(); ++i)
-			new_card(pduel, rep.decks[p].extra[i], p, p, LOCATION_EXTRA, 0, POS_FACEDOWN_DEFENSE);
+	if (!(rh.flag & REPLAY_UNIFORM) && !(rep.params.duel_flag & TELEMETRY_DUEL_PSEUDO_SHUFFLE)) {
+		if (rh.id == REPLAY_ID_YRP1) {
+			uint32_t s[1] = { std::mt19937(rh.seed)() };
+			mtrandom rnd(s, 1);
+			rnd.shuffle_vector(sim_p0);
+			rnd.shuffle_vector(sim_p1);
+		} else {
+			uint32_t seed_copy[SEED_COUNT]{};
+			std::memcpy(seed_copy, rep.pheader.seed_sequence, sizeof(seed_copy));
+			mtrandom rnd(seed_copy, SEED_COUNT);
+			rnd.shuffle_vector(sim_p0);
+			rnd.shuffle_vector(sim_p1);
+		}
 	}
 
-	start_duel(pduel, rep.params.duel_flag);
-	ReadHandFromDuel(pduel, 0, p0_hand);
-	ReadHandFromDuel(pduel, 1, p1_hand);
-	end_duel(pduel);
-
-	set_script_reader(DataManager::ScriptReaderEx);
-	set_card_reader(DataManager::CardReader);
+	auto draw_top = [start_hand](const std::vector<uint32_t>& deck, std::vector<uint32_t>& out) {
+		size_t take = std::min(start_hand, deck.size());
+		out.reserve(take);
+		for (size_t i = 0; i < take; ++i)
+			out.push_back(deck[deck.size() - 1 - i]);
+	};
+	draw_top(sim_p0, p0_hand);
+	draw_top(sim_p1, p1_hand);
 	return !p0_hand.empty() || !p1_hand.empty();
 }
 
