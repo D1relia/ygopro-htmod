@@ -7,6 +7,7 @@ import type {
   CardPreviewInfo,
   CompatSyncReport,
   CustomServerEntry,
+  DeckCardsDetail,
   DeckSummary,
   DeckValidationResult,
   DiagnosticsInfo,
@@ -162,6 +163,24 @@ export const api = {
     }),
   launchDeckFile: (relPath?: string) =>
     invoke<number>("launch_deck_file_cmd", { relPath: relPath || null }),
+  getDeckCards: (relPath: string) =>
+    invoke<DeckCardsDetail>("get_deck_cards_cmd", { relPath }),
+  launchPracticeDuel: (params: {
+    deckRel: string;
+    turn: 0 | 1 | 2;
+    p0Hand: number[];
+    handtrapMode: boolean;
+    handtraps: number[];
+    username?: string;
+  }) =>
+    invoke<number>("launch_practice_duel_cmd", {
+      deckRel: params.deckRel,
+      turn: params.turn,
+      p0Hand: params.p0Hand,
+      handtrapMode: params.handtrapMode,
+      handtraps: params.handtraps,
+      username: params.username ?? null,
+    }),
   launchReplayFile: (fileName?: string) =>
     invoke<number>("launch_replay_file_cmd", { fileName: fileName || null }),
   saveCustomServers: (servers: CustomServerEntry[]) =>

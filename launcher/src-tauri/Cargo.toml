@@ -1,6 +1,6 @@
 [package]
 name = "ygopro-htmod-launcher"
-version = "0.2.12"
+version = "0.2.13"
 description = "YGOPro-HTmod Standalone Cross-Platform Launcher"
 edition = "2021"
 

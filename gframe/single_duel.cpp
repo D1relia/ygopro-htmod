@@ -351,6 +351,14 @@ void SingleDuel::StartDuel(DuelPlayer* dp) {
 	std::memcpy(deckbuff, deckbuff + 6, 6);
 	std::memcpy(deckbuff + 6, tempbuff, 6);
 	NetServer::SendBufferToPlayer(players[1], STOC_DECK_COUNT, deckbuff, 12);
+	if(mainGame->practice_mode && (mainGame->practice_turn == 0 || mainGame->practice_turn == 1)) {
+		tp_player = 0;
+		players[0]->state = CTOS_TP_RESULT;
+		players[1]->state = 0xff;
+		duel_stage = DUEL_STAGE_FIRSTGO;
+		TPResult(players[0], mainGame->practice_turn == 0 ? 1 : 0);
+		return;
+	}
 	NetServer::SendPacketToPlayer(players[0], STOC_SELECT_HAND);
 	NetServer::ReSendToPlayer(players[1]);
 	hand_result[0] = 0;
@@ -435,6 +443,29 @@ void SingleDuel::TPResult(DuelPlayer* dp, unsigned char tp) {
 	if(!host_info.no_shuffle_deck) {
 		rnd.shuffle_vector(pdeck[0].main);
 		rnd.shuffle_vector(pdeck[1].main);
+	}
+	if(mainGame->practice_mode) {
+		auto pin_opening_hand = [](std::vector<const CardDataC*>& main_deck, const std::vector<uint32_t>& wanted) {
+			if(wanted.empty() || main_deck.empty())
+				return;
+			size_t pinned = 0;
+			for(uint32_t code : wanted) {
+				if(pinned >= main_deck.size())
+					break;
+				for(size_t j = pinned; j < main_deck.size(); ++j) {
+					if(main_deck[j]->code == code) {
+						if(j != pinned)
+							std::swap(main_deck[pinned], main_deck[j]);
+						++pinned;
+						break;
+					}
+				}
+			}
+		};
+		int human_idx = swapped ? 1 : 0;
+		int bot_idx = swapped ? 0 : 1;
+		pin_opening_hand(pdeck[human_idx].main, mainGame->practice_p0_hand);
+		pin_opening_hand(pdeck[bot_idx].main, mainGame->practice_p1_hand);
 	}
 	time_limit[0] = host_info.time_limit;
 	time_limit[1] = host_info.time_limit;

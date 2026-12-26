@@ -14,9 +14,11 @@ import {
   X,
   Clock,
   Swords,
+  Sparkles,
 } from "lucide-react";
 import { api } from "../api/tauri";
 import type { AppOverview, CustomServerEntry, DeckSummary } from "../types/api";
+import { CustomHandPracticeModal } from "./CustomHandPracticeModal";
 
 interface LobbyTabProps {
   overview: AppOverview;
@@ -306,6 +308,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
 
   // Custom server manager modal
   const [showServerModal, setShowServerModal] = useState(false);
+  const [showPracticeModal, setShowPracticeModal] = useState(false);
   const [newSrvName, setNewSrvName] = useState("");
   const [newSrvHost, setNewSrvHost] = useState("");
   const [newSrvPort, setNewSrvPort] = useState("7911");
@@ -934,11 +937,16 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
             </div>
 
             <div className="row-between" style={{ marginTop: "auto", gap: 8, flexShrink: 0 }}>
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                {isMyCardBotServer
-                  ? "MyCard 在线 WindBot（单局）· 支持超先行练牌"
-                  : "在线 WindBot 对练 · 支持 BO3 与不洗切"}
-              </span>
+              <button
+                className="btn btn--ghost"
+                style={{ padding: "6px 10px", fontSize: 12, flexShrink: 0 }}
+                disabled={!canPlay || decks.length === 0}
+                onClick={() => setShowPracticeModal(true)}
+                title="离线自选起手演牌，支持手坑抗压木桩"
+              >
+                <Sparkles size={13} color="#38BDF8" />
+                自选起手
+              </button>
               <button
                 className="btn btn--primary"
                 style={{ padding: "7px 14px", fontSize: 12.5, flexShrink: 0 }}
@@ -1396,6 +1404,20 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
             </div>
           </div>
         </div>
+      )}
+      {showPracticeModal && (
+        <CustomHandPracticeModal
+          decks={decks}
+          initialDeckRel={botDeck || duelDeck}
+          username={customNickname || accountUsername || "Player"}
+          onClose={() => setShowPracticeModal(false)}
+          onLaunched={(pid, htMode) => {
+            setNotice({
+              kind: "ok",
+              text: `已启动离线自选起手演牌（${htMode ? "手坑抗压木桩" : "空过演牌木桩"}，PID: ${pid}）`,
+            });
+          }}
+        />
       )}
     </div>
   );

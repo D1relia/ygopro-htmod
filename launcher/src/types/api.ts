@@ -416,6 +416,20 @@ export interface EnrichedReplaySummary {
   opp_extra: number[];
 }
 
+export interface DeckCardEntry {
+  id: number;
+  name: string;
+  count: number;
+}
+
+export interface DeckCardsDetail {
+  rel_path: string;
+  main_count: number;
+  extra_count: number;
+  side_count: number;
+  main_cards: DeckCardEntry[];
+}
+
 export interface SrvproRoomOptions {
   mode: "M" | "S" | "T";
   rule_ot?: string;

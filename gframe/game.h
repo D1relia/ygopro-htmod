@@ -711,6 +711,11 @@ irr::gui::IGUIButton* btnSetcodeDrawer{ nullptr };
 	bool open_file{ false };
 	wchar_t open_file_name[256]{};
 	bool bot_mode{ false };
+	bool practice_mode{ false };
+	unsigned short practice_port{ 0 };
+	int practice_turn{ 2 }; // 0=first, 1=second, 2=random RPS
+	std::vector<uint32_t> practice_p0_hand;
+	std::vector<uint32_t> practice_p1_hand;
 	std::wstring pending_bot_executable;
 	std::vector<std::wstring> pending_bot_args;
 

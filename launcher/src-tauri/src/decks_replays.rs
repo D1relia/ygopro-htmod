@@ -17,6 +17,22 @@ pub struct DeckSummary {
     pub modified_at: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DeckCardEntry {
+    pub id: u32,
+    pub name: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DeckCardsDetail {
+    pub rel_path: String,
+    pub main_count: usize,
+    pub extra_count: usize,
+    pub side_count: usize,
+    pub main_cards: Vec<DeckCardEntry>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Banlist {
     pub title: String,
@@ -345,6 +361,75 @@ pub fn validate_deck_legality(
         &aliases,
         &names,
     )
+}
+
+pub fn get_deck_cards(
+    userdata_dir: &Path,
+    official_snapshot: &Path,
+    prerelease_snapshot: Option<&Path>,
+    overlays_dir: &Path,
+    enable_sc_official: bool,
+    rel_path: &str,
+) -> Result<DeckCardsDetail, String> {
+    if !is_safe_rel_file(rel_path) {
+        return Err("非法的卡组路径。".to_string());
+    }
+    let deck_path = userdata_dir.join("deck").join(rel_path);
+    let content = fs::read_to_string(&deck_path)
+        .map_err(|e| format!("读取卡组文件失败 {}: {e}", deck_path.display()))?;
+    let (main, extra, side) = parse_ydk_sections(&content);
+
+    let mut cdb_paths = vec![official_snapshot.join("cards.cdb")];
+    if let Some(pre) = prerelease_snapshot {
+        if pre.is_dir() {
+            for e in fs::read_dir(pre).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.extension()
+                    .and_then(|x| x.to_str())
+                    .map(|x| x.eq_ignore_ascii_case("cdb"))
+                    .unwrap_or(false)
+                {
+                    cdb_paths.push(p);
+                }
+            }
+        }
+    }
+    if enable_sc_official {
+        let sc = overlays_dir.join("sc_official").join("sc_official.cdb");
+        if sc.is_file() {
+            cdb_paths.push(sc);
+        }
+    }
+    let (_aliases, names) = load_card_alias_and_names(&cdb_paths);
+
+    let mut order: Vec<u32> = Vec::new();
+    let mut counts: HashMap<u32, usize> = HashMap::new();
+    for &id in &main {
+        let entry = counts.entry(id).or_insert_with(|| {
+            order.push(id);
+            0
+        });
+        *entry += 1;
+    }
+    let main_cards = order
+        .into_iter()
+        .map(|id| DeckCardEntry {
+            id,
+            name: names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("#{id}")),
+            count: *counts.get(&id).unwrap_or(&1),
+        })
+        .collect();
+
+    Ok(DeckCardsDetail {
+        rel_path: rel_path.to_string(),
+        main_count: main.len(),
+        extra_count: extra.len(),
+        side_count: side.len(),
+        main_cards,
+    })
 }
 
 fn validate_parsed_deck(

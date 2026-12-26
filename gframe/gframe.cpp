@@ -2,6 +2,8 @@
 #include "game.h"
 #include "data_manager.h"
 #include "file_system.h"
+#include "netserver.h"
+#include "duelclient.h"
 #include <event2/thread.h>
 #include <clocale>
 #include <cstdlib>
@@ -29,6 +31,26 @@ std::vector<std::wstring> extra_script_list;
 std::wstring custom_workdir;
 std::wstring custom_userdata_dir;
 std::wstring custom_assets_dir;
+
+static void ParsePracticeHandArg(const wchar_t* arg, std::vector<uint32_t>& out) {
+	out.clear();
+	if(!arg)
+		return;
+	const wchar_t* p = arg;
+	while(*p) {
+		while(*p == L',' || *p == L' ' || *p == L';')
+			++p;
+		if(!*p)
+			break;
+		wchar_t* end = nullptr;
+		unsigned long code = std::wcstoul(p, &end, 10);
+		if(end == p)
+			break;
+		if(code > 0)
+			out.push_back(static_cast<uint32_t>(code));
+		p = end;
+	}
+}
 
 static void PrintVersionJson() {
 #if defined(_WIN32)
@@ -152,7 +174,8 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 		STARTUP_CREATE_HOST,
 		STARTUP_JOIN_HOST,
 		STARTUP_REPLAY,
-		STARTUP_SINGLE
+		STARTUP_SINGLE,
+		STARTUP_PRACTICE
 	};
 	StartupAction startup_action = STARTUP_NONE;
 	expansions_list.push_back(L"./expansions");
@@ -292,6 +315,36 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 				extra_script_list.push_back(wargv[i]);
 			}
 			continue;
+		} else if(!std::wcscmp(wargv[i], L"--practice-port")) {
+			++i;
+			if(i < wargc) {
+				auto port = _wtoi(wargv[i]);
+				if(port > 0 && port <= 65535) {
+					ygo::mainGame->practice_mode = true;
+					ygo::mainGame->practice_port = static_cast<unsigned short>(port);
+					ygo::mainGame->exit_on_return = !keep_on_return;
+					startup_action = STARTUP_PRACTICE;
+				}
+			}
+			continue;
+		} else if(!std::wcscmp(wargv[i], L"--practice-turn")) {
+			++i;
+			if(i < wargc) {
+				int turn = _wtoi(wargv[i]);
+				if(turn >= 0 && turn <= 2)
+					ygo::mainGame->practice_turn = turn;
+			}
+			continue;
+		} else if(!std::wcscmp(wargv[i], L"--practice-p0-hand")) {
+			++i;
+			if(i < wargc)
+				ParsePracticeHandArg(wargv[i], ygo::mainGame->practice_p0_hand);
+			continue;
+		} else if(!std::wcscmp(wargv[i], L"--practice-p1-hand")) {
+			++i;
+			if(i < wargc)
+				ParsePracticeHandArg(wargv[i], ygo::mainGame->practice_p1_hand);
+			continue;
 		} else if(!std::wcscmp(wargv[i], L"--workdir") || !std::wcscmp(wargv[i], L"--userdata") || !std::wcscmp(wargv[i], L"--assets")) {
 			++i;
 			continue;
@@ -322,6 +375,14 @@ static int mymain(int wargc, const wchar_t* const wargv[]) {
 		if(ygo::mainGame->open_file)
 			ClickButton(ygo::mainGame->btnLoadSinglePlay);
 		break;
+	case STARTUP_PRACTICE: {
+		ygo::mainGame->HideElement(ygo::mainGame->wMainMenu);
+		unsigned short actual_port = 0;
+		if(ygo::NetServer::StartServer(ygo::mainGame->practice_port, 0x7f000001u, &actual_port, false)) {
+			ygo::DuelClient::StartClient(0x7f000001u, actual_port ? actual_port : ygo::mainGame->practice_port, true);
+		}
+		break;
+	}
 	case STARTUP_NONE:
 	default:
 		break;

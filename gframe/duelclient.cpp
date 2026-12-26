@@ -176,7 +176,21 @@ void DuelClient::ClientEvent(bufferevent* bev, short events, void* ctx) {
 		SendPacketToServer(CTOS_PLAYER_INFO, cspi);
 		if(create_game) {
 			CTOS_CreateGame cscg;
-			if(mainGame->bot_mode) {
+			if(mainGame->practice_mode) {
+				BufferIO::CopyCharArray(L"Practice Game", cscg.name);
+				BufferIO::CopyCharArray(L"", cscg.pass);
+				cscg.info.rule = 5;
+				cscg.info.mode = 0;
+				cscg.info.start_hand = 5;
+				cscg.info.start_lp = 8000;
+				cscg.info.draw_count = 1;
+				cscg.info.time_limit = 0;
+				cscg.info.lflist = 0;
+				cscg.info.duel_rule = 5;
+				cscg.info.no_check_deck = 1;
+				cscg.info.no_shuffle_deck = 0;
+			}
+			else if(mainGame->bot_mode) {
 				BufferIO::CopyCharArray(L"Bot Game", cscg.name);
 				BufferIO::CopyCharArray(L"", cscg.pass);
 				cscg.info.rule = 5;
@@ -681,6 +695,26 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		watching = 0;
 		connect_state |= CONNECT_STATE_JOINED;
 		CancelConnectTimeout();
+		if(mainGame->practice_mode) {
+			bool loaded = false;
+			if(mainGame->cbCategorySelect->getSelected() != -1 && mainGame->cbDeckSelect->getSelected() != -1) {
+				loaded = deckManager.LoadCurrentDeck(
+					mainGame->cbCategorySelect->getSelected(),
+					mainGame->cbCategorySelect->getText(),
+					mainGame->cbDeckSelect->getText());
+			}
+			if(!loaded && mainGame->gameConf.lastdeck[0]) {
+				loaded = deckManager.LoadCurrentDeck(mainGame->gameConf.lastdeck);
+			}
+			if(loaded) {
+				SendUpdateDeck(deckManager.current_deck);
+				SendPacketToServer(CTOS_HS_READY);
+				mainGame->gMutex.lock();
+				mainGame->cbCategorySelect->setEnabled(false);
+				mainGame->cbDeckSelect->setEnabled(false);
+				mainGame->gMutex.unlock();
+			}
+		}
 		break;
 	}
 	case STOC_TYPE_CHANGE: {
@@ -931,7 +965,7 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		wchar_t timetext[40];
 		std::wcsftime(timetext, sizeof timetext / sizeof timetext[0], L"%Y-%m-%d %H-%M-%S", std::localtime(&starttime));
 		mainGame->ebRSName->setText(timetext);
-		if(!mainGame->chkAutoSaveReplay->isChecked()) {
+		if(!mainGame->chkAutoSaveReplay->isChecked() || mainGame->practice_mode) {
 			if (!auto_watch_mode) {
 				mainGame->wReplaySave->setText(dataManager.GetSysString(1340));
 				mainGame->PopupElement(mainGame->wReplaySave);
@@ -1119,13 +1153,19 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 			mainGame->chkHostPrepReady[pos]->setChecked(false);
 			mainGame->stHostPrepOB->setText(watchbuf);
 		}
+		bool auto_start_practice = false;
 		if(mainGame->chkHostPrepReady[0]->isChecked() && mainGame->chkHostPrepReady[1]->isChecked()
 			&& (!mainGame->dInfo.isTag || (mainGame->chkHostPrepReady[2]->isChecked() && mainGame->chkHostPrepReady[3]->isChecked()))) {
 			mainGame->btnHostPrepStart->setEnabled(true);
+			if(mainGame->practice_mode && selftype == 0)
+				auto_start_practice = true;
 		} else {
 			mainGame->btnHostPrepStart->setEnabled(false);
 		}
 		mainGame->gMutex.unlock();
+		if(auto_start_practice) {
+			SendPacketToServer(CTOS_HS_START);
+		}
 		break;
 	}
 	case STOC_HS_WATCH_CHANGE: {

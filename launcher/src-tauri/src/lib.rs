@@ -9,6 +9,7 @@ pub mod mycard_arena;
 pub mod mycard_compat;
 pub mod mycard_sync;
 pub mod pics_overlay;
+pub mod practice_bot;
 pub mod sc_overlay;
 pub mod self_update;
 pub mod system_conf;
@@ -1477,6 +1478,98 @@ fn launch_server_room_cmd(
 }
 
 #[tauri::command]
+fn get_deck_cards_cmd(
+    state: State<'_, AppState>,
+    rel_path: String,
+) -> Result<decks_replays::DeckCardsDetail, String> {
+    let cfg = snapshot_config(&state)?;
+    let (official_snapshot, prerelease_snapshot) = resolve_active_snapshots(&cfg)?;
+    decks_replays::get_deck_cards(
+        &cfg.userdata_dir(),
+        &official_snapshot,
+        prerelease_snapshot.as_deref(),
+        &cfg.overlays_dir(),
+        cfg.enable_sc_official,
+        &rel_path,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+fn launch_practice_duel_cmd(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    deck_rel: String,
+    turn: u8,
+    p0_hand: Vec<u32>,
+    handtrap_mode: bool,
+    handtraps: Vec<u32>,
+    username: Option<String>,
+) -> Result<u32, String> {
+    let cfg = snapshot_config(&state)?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("分配本地演牌端口失败: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("获取本地演牌端口失败: {e}"))?
+        .port();
+    drop(listener);
+
+    let (deck_category, deck) = split_deck_rel(&deck_rel);
+    let p1_hand: Vec<u32> = if handtrap_mode {
+        handtraps.iter().copied().filter(|&c| c > 0).take(5).collect()
+    } else {
+        Vec::new()
+    };
+    let pro_version = kernel::load_current_kernel(&cfg.versions_dir())
+        .map(|k| k.meta.pro_version as u16)
+        .unwrap_or(0);
+    let display_name = username
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Player".to_string());
+
+    let bot_name = if handtrap_mode {
+        "手坑抗压木桩".to_string()
+    } else {
+        "空过演牌木桩".to_string()
+    };
+    let bot_cfg = practice_bot::PracticeBotConfig {
+        port,
+        bot_name,
+        handtrap_mode,
+        handtraps,
+        pro_version,
+    };
+
+    let on_exit = make_game_exit_callback(app, "practice", false, None);
+    let pid = launch_game_advanced_with_exit(
+        &cfg.versions_dir(),
+        &cfg.resources_dir(),
+        &cfg.overlays_dir(),
+        &cfg.userdata_dir(),
+        cfg.enable_prerelease,
+        &cfg.pics_mode,
+        cfg.enable_sc_official,
+        &LaunchMode::Practice {
+            port,
+            turn: turn.min(2),
+            p0_hand,
+            p1_hand,
+            username: display_name,
+            deck_category,
+            deck,
+        },
+        &state.tracker,
+        &state.logger,
+        Some(on_exit),
+    )?;
+
+    practice_bot::spawn_practice_bot(bot_cfg);
+    Ok(pid)
+}
+
+#[tauri::command]
 fn launch_deck_file_cmd(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1660,6 +1753,8 @@ pub fn run() {
             set_auto_classify_mycard_replays_cmd,
             organize_existing_mycard_replays_cmd,
             launch_server_room_cmd,
+            get_deck_cards_cmd,
+            launch_practice_duel_cmd,
             launch_deck_file_cmd,
             launch_replay_file_cmd,
             save_custom_servers_cmd,

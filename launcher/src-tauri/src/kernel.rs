@@ -299,6 +299,15 @@ pub enum LaunchMode {
         deck: Option<String>,
         auto_watch: bool,
     },
+    Practice {
+        port: u16,
+        turn: u8,
+        p0_hand: Vec<u32>,
+        p1_hand: Vec<u32>,
+        username: String,
+        deck_category: Option<String>,
+        deck: Option<String>,
+    },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -426,6 +435,52 @@ pub fn build_launch_args_v2(
                 args.push(d.to_string());
             }
             args.push("-j".to_string());
+        }
+        LaunchMode::Practice {
+            port,
+            turn,
+            p0_hand,
+            p1_hand,
+            username,
+            deck_category,
+            deck,
+        } => {
+            if !username.trim().is_empty() {
+                args.push("-n".to_string());
+                args.push(username.trim().to_string());
+            }
+            if let Some(cat) = deck_category.as_deref().filter(|s| !s.is_empty()) {
+                args.push("--deck-category".to_string());
+                args.push(cat.to_string());
+            }
+            // IMPORTANT: `-d <deck>` MUST come BEFORE `--practice-port` so gframe.cpp only sets
+            // lastdeck instead of breaking into STARTUP_DECK_EDIT!
+            if let Some(d) = deck.as_deref().filter(|s| !s.is_empty()) {
+                args.push("-d".to_string());
+                args.push(d.to_string());
+            }
+            args.push("--practice-port".to_string());
+            args.push(port.to_string());
+            args.push("--practice-turn".to_string());
+            args.push(turn.min(&2).to_string());
+            if !p0_hand.is_empty() {
+                let s = p0_hand
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                args.push("--practice-p0-hand".to_string());
+                args.push(s);
+            }
+            if !p1_hand.is_empty() {
+                let s = p1_hand
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                args.push("--practice-p1-hand".to_string());
+                args.push(s);
+            }
         }
     }
 
@@ -722,6 +777,34 @@ mod tests {
         assert!(join_args.windows(2).any(|w| w == ["-h", "tiramisu.moenext.com"]));
         assert!(join_args.windows(2).any(|w| w == ["-p", "8911"]));
         assert!(join_args.windows(2).any(|w| w == ["-d", "BlueEyes"]));
+
+        let practice_args = build_launch_args_v2(
+            &official,
+            &userdata,
+            Some(&assets),
+            Some(&pre),
+            Some(&overlays),
+            true,
+            "jp",
+            true,
+            &LaunchMode::Practice {
+                port: 19999,
+                turn: 0,
+                p0_hand: vec![14558127, 23434538],
+                p1_hand: vec![10045474],
+                username: "Tester".to_string(),
+                deck_category: Some("meta".to_string()),
+                deck: Some("BlueEyes".to_string()),
+            },
+        )
+        .unwrap();
+        let d_pos = practice_args.iter().position(|x| x == "-d").unwrap();
+        let p_pos = practice_args.iter().position(|x| x == "--practice-port").unwrap();
+        assert!(d_pos < p_pos);
+        assert!(practice_args.windows(2).any(|w| w == ["--practice-port", "19999"]));
+        assert!(practice_args.windows(2).any(|w| w == ["--practice-turn", "0"]));
+        assert!(practice_args.windows(2).any(|w| w == ["--practice-p0-hand", "14558127,23434538"]));
+        assert!(practice_args.windows(2).any(|w| w == ["--practice-p1-hand", "10045474"]));
 
         let _ = fs::remove_dir_all(&dir);
     }
