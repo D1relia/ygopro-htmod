@@ -1,28 +1,16 @@
 # 开发进度交接（PROGRESS）
 
-更新时间：2026-12-25 23:38
+更新时间：2026-12-27
 
-## 本次已完成（店里 PC：`v0.2.3 → v0.2.7`）
-- **`v0.2.3` 正式签发上线**（`e9048871`，Build `51786778441`，Publish `51787939078`）：将家里 PC 的 NSIS 权限前置校验、`cards.zip` 四级离线兜底、决斗页视口锁定、卡组记忆、全月 D.P. 分页走势、`D.P.` 文案与赛后联动动效正式打包并签名上线。
-- **`v0.2.4` 登录态保持 + 配置/数据目录同安装目录**（`3ae1d28f`，Build `51801295066`，Publish `51802458020`）：
-  - `lib.rs` `mycard_restore_session_cmd` 优先返回内存 `state.mycard_session`，`App.tsx` 使用 `display: contents / none` 保持 `PlayPage` 常驻挂载，切换左侧标签不再重登钥匙串或重载数据；
-  - `config.rs` 在 Windows 下安装目录可写时（排除 Cargo `deps` 测试目录），自动以安装目录作为 `bootstrap_dir()`，`launcher_config.json` 与 `versions/ resources/ overlays/ userdata/ logs/` 放在一起；老用户升级自动迁移配置文件并保留原 `data_root`；macOS 仍维持 `~/Library/Application Support/HTmod` 保护 `.app` 签名。
-- **`v0.2.5`「卡组与录像」重构**（`5d314e93`，Build `51803127101`，Publish `51804330856`）：
-  - 改为视口锁定双栏（`dr-root` / `dr-split` / `dr-panel` / `dr-scroll`）；
-  - 左侧「本地卡组」新增 **卡组分类 → 卡组名** 联动筛选；
-  - 后端 `decks_replays.rs` / `lib.rs` 新增带路径穿越与后缀校验的批量删除命令 `delete_local_decks_cmd` / `delete_local_replays_cmd`。
-- **`v0.2.6` 修复「卡组与录像」底边截断**（`c5d42468`，Build `51804982475`，Publish `51806216914`）：
-  - `PlayPage.tsx` 在 `subTab === "arena" || subTab === "decks"` 时挂上 `play-page--fit`；
-  - `components.css` 给 `.dr-split` 补齐 `grid-template-rows: minmax(0, 1fr); align-items: stretch;`，给 `.dr-panel` 补齐 `height: 100%`（窄屏 `< 960px` 重置为 `auto`）；已实机截图验收通过！
-- **`v0.2.7`「多选」升级为「管理」+ 卡组分类完整管理**（`4022aff4`）：
-  - 左右两侧按钮统一改为 **`管理`** / **`退出管理`**；
-  - 新增 `list_deck_categories_cmd` / `create_deck_category_cmd` / `rename_deck_category_cmd` / `delete_deck_category_cmd` / `move_decks_to_category_cmd`；
-  - 卡组管理模式支持勾选卡组一键 **移动到分类**（自动处理重名）以及 **`管理分类`** 弹窗（新建、重命名、删除分类并将卡组安全移回「未分类」）。
+## 当前版本：HTmod `v1.25` / 独立启动器 `v1.0.0`
+- 已将独立启动器（原 `v0.1.0 → v0.2.16` 全部迭代）正式整合为 **`Update 1.25`**（Release tag: `1.25`），详细变更见 [HTMOD_CONTEXT.md](HTMOD_CONTEXT.md)。
+- 本阶段已完成并实机验收的核心里程碑：
+  - **独立跨平台启动器 v1.0.0**：Tauri v2（Rust + React/TS）暗色毛玻璃界面，支持三轨独立增量更新、Ed25519 签名热更、Windows 静默自更新、游戏设置推荐值与数据目录隔离；
+  - **MyCard 竞技与 BO3 战绩跟踪**：登录态常驻保持、全月 D.P. 平滑走势、赛后联动动效、双方起手与系列识别、对手卡组导出；
+  - **卡组与录像增强**：视口锁定双栏、卡组分类管理、录像双侧起手迷你图与搜索、子目录分类与 `MyCard匹配` 自动归类、编辑卡组/单录像退出直返桌面；
+  - **社区大厅与自选起手练习**：默认服务器与双向规则助手（含 `NF`）、MyCard 房间密码编码修复、平滑观战退出、离线跨平台「自选起手练习」（无手坑模式 / 自动手坑模式、60 张卡组、含多多迷宝三兄弟与增殖的Z 等 7 种手坑开关）；
+  - **内核稳定性修复**：`ExtractOpeningHands()` 改纯内存 `mtrandom` 根除 `0xc0000409` 崩溃，练习模式秒退并隔离战绩遥测。
 
-## 当前云编译与线上发布状态
-- **线上 GitHub Release `1.24 (Latest)`**：已签名上线 **`v0.2.7`**（`htmod-1.24-4022aff4`，Build [`51808172935`](https://github.com/D1relia/ygopro-htmod/actions/runs/51808172935)，Publish [`51809358108`](https://github.com/D1relia/ygopro-htmod/actions/runs/51809358108)，`manifest.json.sig` 自验通过）。
-
-## 回家后待办
-1. 实机验收 `v0.2.7`「卡组与录像」的 **`管理`** 模式（移动卡组到分类、新建/重命名/删除分类、多选删除卡组与录像）；
-2. 继续按需打磨「卡组与录像」后续体验（或回到「社区大厅」做视觉/交互统一）；
-3. 若需在非高峰时段补跑 macOS Universal DMG，可单独触发 `release-standalone.yml`（`target_platform=macos`）。
+## 构建与发布状态
+- 正在执行 **Windows + macOS Universal** 双平台 CI 与 `release-standalone.yml` 合包（`target_platform=both`, `release_version=1.25`, `macos_runner_os=macos-15`）。
+- 合包通过后将发布至 GitHub Release **`1.25`（`Update 1.25`）** 并执行离线签名（`.\scripts\sign-release.ps1 -ReleaseTag 1.25`）。

@@ -1,5 +1,57 @@
 # YGOPro-HTmod 上下文与更新记录
 
+## v1.25 — 独立跨平台启动器正式上线（Launcher v1.0.0）
+
+- **发布日期**：2026-12-27
+- **版本号**：HTmod 内核 **`v1.25`**（`HTMOD_VERSION = "1.25"`） / 独立启动器 **`v1.0.0`**（`launcher/package.json`、`Cargo.toml`、`tauri.conf.json`）
+- **目标平台**：Windows x64（`sse2`，NSIS 安装包） + macOS Universal（`arm64 + x86_64`，DMG 安装包）
+- **分发标签**：GitHub Release **`1.25`**（标题：`Update 1.25`，Ed25519 签名热更清单 `manifest.json` + `manifest.json.sig`）
+
+### 1. 总体架构与目录隔离
+- **Launcher 层（Tauri v2：Rust + React/TS + Vite）**：无边框自绘暗色毛玻璃标题栏 + 左侧 4 项主导航（**决斗 / 游戏设置 / 控制台 / 日志诊断**，首次启动默认打开控制台），`PlayPage` 通过 `display: contents / none` 常驻挂载以保持登录态与页面状态。
+- **Kernel 层（解耦 C++14 `ygopro`）**：新增 `--version-json`、`--workdir`、`--userdata`、`--assets`、`--expansions`、`--practice-port` / `--practice-turn` / `--practice-p0-hand` / `--practice-p1-hand` 参数，不传新参数时 100% 保持原版 `./` 兼容行为。
+- **双平台目录策略**：
+  - **Windows**：安装目录可写时默认将 `launcher_config.json` 与 `versions/ resources/ overlays/ userdata/ logs/` 放在同一目录（便携自洽）；NSIS 安装器前置写权限校验（`windows/hooks.nsh`），不可写时弹窗提示改选普通目录。
+  - **macOS**：动态数据隔离在 `~/Library/Application Support/HTmod/` 下，绝不修改 `/Applications/YGOPro-HTmod.app` 包体以保护签名与 Gatekeeper。
+
+### 2. 三轨独立增量更新与 Ed25519 签名热更
+- **轨道 A（MyCard 游戏资源）**：直连 `sapi.moecube.com:444` 官方资源协议（Metalink v4 + HTTP 206 断点续传 + Zstd/Tar 安全白名单解包），支持正式包与默认开启的超先行卡（`ygopro-super-pre`），支持本机萌卡只读复用与快照原子切换。
+- **轨道 B（HTmod 本体与启动器自更新）**：拆分为 `core-windows-x64.zip`、`core-macos-universal.zip`、`assets.zip` 及双平台安装包，客户端内置 Ed25519 公钥强制验签；内核切换前自动执行 `--version-json` 隔离自检并支持一键回滚；Windows 支持启动器静默自更新（`Setup.exe /S` + 后台交接重启）。
+- **轨道 C（HTmod 特色覆写层）**：Rust 原生实现 `sc_overlay.rs`（简中官方译名，`cards.zip` 四级离线兜底 + `curated_setnames.txt` 自动自愈）与 `pics_overlay.rs`（OCG / 简中高清卡图，断点续传与去重）。
+- **游戏设置与迁移**：可视化 `system.conf` 保序增量编辑（1:1 对齐 HTmod 推荐值，默认 `field_spell_alpha = 45`、新增 `ask_mset` 盖放二次确认默认开启），老用户一键导入 `deck/` 与 `replay/`，并保留轻量同步到已有 MyCard 目录的兼容入口。
+
+### 3. MyCard 竞技对战与原生 BO3 战绩跟踪
+- **登录态保持**：MyCard 账号通过 `keyring`（Windows DPAPI / macOS Keychain）加密存储，内存会话跨页签常驻，右上角独立常驻资料卡（头像、昵称、D.P.、排名、胜率、胜/负/平）。
+- **匹配与走势**：支持竞技/娱乐长轮询匹配与 `-j` 自动拉起内核进房；自动记忆上次使用卡组并支持「分类 → 卡组」两联筛选；自动分页拉取当月全部对局绘制单调三次平滑 D.P. 走势图（大样本十字准星吸附）；赛后监听 `game-exited` 触发数值滚动、差值飘字、战报置顶滑入与走势光环联动。
+- **BO3 战绩跟踪与详情**：`match_telemetry`（C++）+ `match_tracker.rs`（Rust，`lzma-rs`）支持近期 20 场胜负详情、G1/G2/G3 先后攻与双方 5 张起手、卡组系列自动识别、行内编辑备注/覆盖结果与对手卡组一键导出 `.ydk`。
+
+### 4. 卡组与录像管理
+- **视口锁定双栏**：小窗与全屏下均完整显示无底边截断，卡组与录像两侧统一提供 **`管理`** 模式。
+- **卡组分类管理**：支持新建/重命名/删除分类（删除后卡组安全移回「未分类」）、勾选卡组一键移动分类、批量删除与 `lflist.conf` 别名感知禁卡表实时校验。
+- **本地录像增强与真目录分类**：
+  - 展示双方玩家名、双方卡组名与双侧 5 张起手迷你卡图（`IntersectionObserver` 懒加载），支持按对手名/卡组名/录像名搜索与起手详情弹窗；
+  - 支持 `userdata/replay/<分类>/` 一级子目录分类（同步支持 C++ 端 `Game::RefreshReplay()` 扫描）、MyCard 匹配录像自动归入 `MyCard匹配` 及一键整理历史录像；
+  - **直接退出优化**：从启动器打开「编辑卡组」或「单个录像回放」后，退出编辑/回放直接关闭窗口返回桌面（保留「录像模式」返回列表）。
+
+### 5. 社区大厅与离线跨平台「自选起手练习」
+- **三模块双栏重构**：左上 **MyCard 观战**（实时 WebSocket 房间流，平滑观战退出）、左下 **人机对练**（默认 `MyCard 超先行` 在线 WindBot，支持不洗切 `NS`）、右侧 **自定义对战**（默认 `超先行服`，内置 `超先行服` / `超先行服2区` / `决斗编年史` / `MyCard 娱乐服` / `MyCard 超先行` 并移除停维 233 服，支持管理自定义服务器、房间密码历史快捷芯片、双向规则快捷助手含 `比赛(M) → 单局(S) → 双打(T)` 与 **`无禁限(NF)`**，以及完整实现 MyCard SRVPro 房间密码编码）。
+- **离线跨平台「自选起手练习」**（Windows / macOS 均可用，无 `Bot.exe` / `.NET` 依赖）：
+  - 启动本地回环 `NetServer`（`127.0.0.1`，关闭广播），配合内置 Tokio TCP 机器人 `practice_bot.rs`；
+  - 支持 5 卡位精确指定起手（洗牌后置顶、局中正常洗牌、未填满卡位随机抽取）、先攻/后攻/随机猜拳、无限思考时间、结束后手动决定是否保存录像；
+  - 支持 **【无手坑模式】** 与 **【自动手坑模式】**（60 张卡组：每种已选手坑投入 1 张 + 无效果白板补满，保证抽牌系手坑有充足卡组余量；提供 7 种手坑开关：**灰流丽、无限泡影、尼比鲁、增殖的Z、多多迷宝软绵雀精、多多迷宝噗噜海月、多多迷宝喵噜猫咪**，默认开启灰流丽与无限泡影）。
+
+### 6. 内核稳定性与退出修复
+- **根除 `0xc0000409`（`FAST_FAIL_FATAL_APP_EXIT`）崩溃**：`MatchTelemetry::ExtractOpeningHands()`（`gframe/match_telemetry.cpp`）改为纯内存 `mtrandom` 提取起手牌，彻底移除同进程重入 `ocgcore` / 覆盖全局回调导致的 `abort()` 崩溃，同时保护正式 MyCard 匹配。
+- **练习模式隔离与秒退**：在 `gframe/duelclient.cpp` 中排除练习模式的 5 处 `match_telemetry` 调用；`STOC_DUEL_END` 在 `practice_mode && exit_on_return` 下跳过多余的「决斗已结束」弹窗与 `ClearTextures()`，并将 `game.cpp` 退出前等待缩短为 `80ms`。
+
+### 7. 核心代码索引
+- **C++ 内核**：`gframe/config.h`（`HTMOD_VERSION`）、`gframe/gframe.cpp`（CLI 启动模式与 `--practice-*`）、`gframe/game.h` / `gframe/game.cpp`、`gframe/duelclient.cpp`、`gframe/single_duel.cpp`、`gframe/match_telemetry.cpp`、`gframe/replay_mode.cpp`
+- **Rust 后端**（`launcher/src-tauri/src/`）：`config.rs`、`kernel.rs`、`self_update.rs`、`mycard_sync.rs`、`sc_overlay.rs`、`pics_overlay.rs`、`mycard_arena.rs`、`match_tracker.rs`、`decks_replays.rs`、`practice_bot.rs`、`lib.rs`
+- **React 前端**（`launcher/src/`）：`pages/PlayPage.tsx`、`pages/SettingsPage.tsx`、`pages/ConsolePage.tsx`、`pages/DiagnosticsPage.tsx`、`components/LobbyTab.tsx`、`components/CustomHandPracticeModal.tsx`、`components/DecksReplaysTab.tsx`、`components/MatchDetailModal.tsx`、`styles/components.css`
+- **CI / 签名**：`.github/workflows/build-launcher-check.yml`、`.github/workflows/release-standalone.yml`、`.github/workflows/publish-update-bundle.yml`、`scripts/sign-release.ps1` / `scripts/sign-release.sh`
+
+---
+
 ## v1.24 — 修复 MC 匹配进房时「决斗准备」弹窗错位裁剪 BUG
 
 - **登记日期**：2026-12-23

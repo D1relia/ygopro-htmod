@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'HTmod release version label (e.g. 1.24)'
+        description: 'HTmod release version label (e.g. 1.25)'
         required: false
-        default: '1.24'
+        default: '1.25'
       target_platform:
         description: 'Target platform(s) to build'
         required: false
@@ -27,10 +27,10 @@ on:
         description: 'macOS runner pool for Universal kernel & DMG'
         required: false
         type: choice
-        default: 'macos-15-intel'
+        default: 'macos-15'
         options:
-          - 'macos-15-intel'
           - 'macos-15'
+          - 'macos-15-intel'
   push:
     tags:
       - 'standalone-*'
@@ -387,7 +387,7 @@ jobs:
   build-kernel-macos:
     needs: [prepare-sources, prepare-static-deps]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target_platform != 'windows' }}
-    runs-on: ${{ inputs.macos_runner_os || 'macos-15-intel' }}
+    runs-on: ${{ inputs.macos_runner_os || 'macos-15' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -543,7 +543,7 @@ jobs:
             if (Test-Path $cardsZipDst) { Remove-Item $cardsZipDst -Force }
           }
 
-          $ver = "${{ inputs.release_version || '1.24' }}"
+          $ver = "${{ inputs.release_version || '1.25' }}"
           $shortSha = $env:GITHUB_SHA.Substring(0, 8)
           $manifest = @{
             bundled = $true
@@ -584,7 +584,7 @@ jobs:
   bundle-macos:
     needs: [build-kernel-macos]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target_platform != 'windows' }}
-    runs-on: ${{ inputs.macos_runner_os || 'macos-15-intel' }}
+    runs-on: ${{ inputs.macos_runner_os || 'macos-15' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -611,7 +611,7 @@ jobs:
             rm -f "launcher/src-tauri/bundled/assets/cards.zip"
           }
 
-          VER="${{ inputs.release_version || '1.24' }}"
+          VER="${{ inputs.release_version || '1.25' }}"
           SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
           cat << EOF > launcher/src-tauri/bundled/bundle_manifest.json
           {
@@ -713,7 +713,7 @@ jobs:
           fi
 
           # 4. Generate unsigned manifest.json (sign locally via scripts/sign-release.ps1/.sh)
-          VER="${{ inputs.release_version || '1.24' }}"
+          VER="${{ inputs.release_version || '1.25' }}"
           SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
           LAUNCHER_VER="$(python3 -c 'import json; print(json.load(open("launcher/src-tauri/tauri.conf.json"))["version"])')"
 
