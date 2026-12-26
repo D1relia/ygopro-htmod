@@ -43,10 +43,14 @@ pub struct DeckValidationResult {
     pub issues: Vec<DeckValidationIssue>,
 }
 
+pub const MYCARD_REPLAY_CATEGORY: &str = "MyCard匹配";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ReplaySummary {
     pub name: String,
     pub file_name: String,
+    pub category: String,
+    pub rel_path: String,
     pub size_bytes: u64,
     pub modified_ms: u64,
     pub modified_at: String,
@@ -439,11 +443,11 @@ pub fn list_local_replays(userdata_dir: &Path) -> Vec<ReplaySummary> {
         return Vec::new();
     }
     let mut list = Vec::new();
-    for entry in fs::read_dir(&replay_dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if !path.is_file() {
+    for entry in WalkDir::new(&replay_dir).max_depth(2).into_iter().flatten() {
+        if !entry.file_type().is_file() {
             continue;
         }
+        let path = entry.path();
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
@@ -452,6 +456,21 @@ pub fn list_local_replays(userdata_dir: &Path) -> Vec<ReplaySummary> {
         if ext != "yrp" && ext != "yrp2" {
             continue;
         }
+        let Ok(rel) = path.strip_prefix(&replay_dir) else {
+            continue;
+        };
+        let rel_path = rel.to_string_lossy().replace('\\', "/");
+        let category = rel
+            .parent()
+            .and_then(|p| {
+                let s = p.to_string_lossy().replace('\\', "/");
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s)
+                }
+            })
+            .unwrap_or_default();
         let file_name = entry.file_name().to_string_lossy().to_string();
         let name = path
             .file_stem()
@@ -467,6 +486,8 @@ pub fn list_local_replays(userdata_dir: &Path) -> Vec<ReplaySummary> {
         list.push(ReplaySummary {
             name,
             file_name,
+            category,
+            rel_path,
             size_bytes,
             modified_ms,
             modified_at,
@@ -501,25 +522,24 @@ pub fn delete_local_decks(userdata_dir: &Path, rel_paths: &[String]) -> Result<u
     Ok(deleted)
 }
 
-pub fn delete_local_replays(userdata_dir: &Path, file_names: &[String]) -> Result<usize, String> {
+pub fn delete_local_replays(userdata_dir: &Path, rel_paths: &[String]) -> Result<usize, String> {
     let replay_root = userdata_dir.join("replay");
     let mut deleted = 0usize;
-    for name in file_names {
-        if name.contains('/') || name.contains('\\') || !is_safe_rel_file(name) {
-            return Err(format!("非法的录像文件名: {name}"));
+    for rel in rel_paths {
+        if !is_safe_rel_file(rel) {
+            return Err(format!("非法的录像路径: {rel}"));
         }
-        let path = replay_root.join(name);
+        let path = replay_root.join(rel);
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
         if ext != "yrp" && ext != "yrp2" {
-            return Err(format!("仅允许删除 .yrp/.yrp2 录像文件: {name}"));
+            return Err(format!("仅允许删除 .yrp/.yrp2 录像文件: {rel}"));
         }
         if path.is_file() {
-            fs::remove_file(&path)
-                .map_err(|e| format!("删除录像失败 {name}: {e}"))?;
+            fs::remove_file(&path).map_err(|e| format!("删除录像失败 {rel}: {e}"))?;
             deleted += 1;
         }
     }
@@ -687,6 +707,167 @@ pub fn move_decks_to_category(
     Ok(moved)
 }
 
+fn is_replay_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("yrp") || e.eq_ignore_ascii_case("yrp2"))
+        .unwrap_or(false)
+}
+
+fn is_last_replay_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("_LastReplay.yrp") || name.eq_ignore_ascii_case("_LastReplay.yrp2")
+}
+
+fn unique_replay_dest(dest_dir: &Path, file_name: &str) -> PathBuf {
+    let candidate = dest_dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let stem = Path::new(file_name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "replay".to_string());
+    let ext = Path::new(file_name)
+        .extension()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "yrp".to_string());
+    let mut i = 2usize;
+    loop {
+        let next = dest_dir.join(format!("{stem}_{i}.{ext}"));
+        if !next.exists() {
+            return next;
+        }
+        i += 1;
+    }
+}
+
+pub fn list_replay_categories(userdata_dir: &Path) -> Vec<String> {
+    let replay_root = userdata_dir.join("replay");
+    if !replay_root.is_dir() {
+        return Vec::new();
+    }
+    let mut cats = Vec::new();
+    for entry in fs::read_dir(&replay_root).into_iter().flatten().flatten() {
+        if entry.path().is_dir() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.is_empty() {
+                cats.push(name);
+            }
+        }
+    }
+    cats.sort_by_key(|a| a.to_lowercase());
+    cats
+}
+
+pub fn create_replay_category(userdata_dir: &Path, raw_name: &str) -> Result<String, String> {
+    let name = validate_category_name(raw_name)?;
+    let dir = userdata_dir.join("replay").join(&name);
+    fs::create_dir_all(&dir).map_err(|e| format!("创建录像分类目录失败: {e}"))?;
+    Ok(name)
+}
+
+pub fn rename_replay_category(
+    userdata_dir: &Path,
+    old_name: &str,
+    new_raw_name: &str,
+) -> Result<String, String> {
+    let old_clean = validate_category_name(old_name)?;
+    let new_clean = validate_category_name(new_raw_name)?;
+    if old_clean == new_clean {
+        return Ok(new_clean);
+    }
+    let replay_root = userdata_dir.join("replay");
+    let src = replay_root.join(&old_clean);
+    let dst = replay_root.join(&new_clean);
+    if !src.is_dir() {
+        return Err(format!("录像分类不存在: {old_clean}"));
+    }
+    if dst.exists() {
+        return Err(format!("目标录像分类已存在: {new_clean}"));
+    }
+    fs::rename(&src, &dst).map_err(|e| format!("重命名录像分类失败: {e}"))?;
+    Ok(new_clean)
+}
+
+/// Removes a replay category folder. Any .yrp/.yrp2 files inside are safely moved to root (未分类).
+pub fn delete_replay_category(userdata_dir: &Path, raw_name: &str) -> Result<usize, String> {
+    let name = validate_category_name(raw_name)?;
+    let replay_root = userdata_dir.join("replay");
+    let dir = replay_root.join(&name);
+    if !dir.is_dir() {
+        return Err(format!("录像分类不存在: {name}"));
+    }
+    let mut moved = 0usize;
+    for entry in WalkDir::new(&dir).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let p = entry.path();
+        if is_replay_ext(p) {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let dst = unique_replay_dest(&replay_root, &fname);
+            fs::rename(p, &dst).map_err(|e| format!("迁出录像失败 {fname}: {e}"))?;
+            moved += 1;
+        }
+    }
+    fs::remove_dir_all(&dir).map_err(|e| format!("删除录像分类目录失败 {name}: {e}"))?;
+    Ok(moved)
+}
+
+pub fn move_replays_to_category(
+    userdata_dir: &Path,
+    rel_paths: &[String],
+    target_category: Option<&str>,
+) -> Result<usize, String> {
+    let replay_root = userdata_dir.join("replay");
+    let target_dir = match target_category.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(cat) => {
+            let clean = validate_category_name(cat)?;
+            let dir = replay_root.join(&clean);
+            fs::create_dir_all(&dir).map_err(|e| format!("创建目标录像分类失败: {e}"))?;
+            dir
+        }
+        None => replay_root.clone(),
+    };
+
+    let mut moved = 0usize;
+    for rel in rel_paths {
+        if !is_safe_rel_file(rel) {
+            return Err(format!("非法的录像路径: {rel}"));
+        }
+        let src = replay_root.join(rel);
+        if !is_replay_ext(&src) || !src.is_file() {
+            continue;
+        }
+        let fname = src
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if is_last_replay_name(&fname) {
+            continue;
+        }
+        if src.parent() == Some(target_dir.as_path()) {
+            continue;
+        }
+        let dst = unique_replay_dest(&target_dir, &fname);
+        fs::rename(&src, &dst).map_err(|e| format!("移动录像失败 {rel}: {e}"))?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
+pub fn snapshot_root_replay_names(userdata_dir: &Path) -> std::collections::HashSet<String> {
+    let replay_root = userdata_dir.join("replay");
+    let mut set = std::collections::HashSet::new();
+    for entry in fs::read_dir(&replay_root).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if p.is_file() && is_replay_ext(&p) {
+            set.insert(entry.file_name().to_string_lossy().to_ascii_lowercase());
+        }
+    }
+    set
+}
+
 pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     if let Some(bot) = opts.ai_bot.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         return format!("AI#{bot}");
@@ -834,6 +1015,48 @@ $whitelist
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].file_name, "new.yrp2");
         assert_eq!(list[1].file_name, "old.yrp");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn replay_category_crud_and_last_replay_protection() {
+        let base = std::env::temp_dir().join(format!("htmod_replay_cat_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let rdir = base.join("replay");
+        fs::create_dir_all(&rdir).unwrap();
+        fs::write(rdir.join("a.yrp"), b"aaa").unwrap();
+        fs::write(rdir.join("_LastReplay.yrp"), b"last").unwrap();
+
+        let created = create_replay_category(&base, MYCARD_REPLAY_CATEGORY).unwrap();
+        assert_eq!(created, MYCARD_REPLAY_CATEGORY);
+        assert_eq!(list_replay_categories(&base), vec![MYCARD_REPLAY_CATEGORY.to_string()]);
+
+        let moved = move_replays_to_category(
+            &base,
+            &["a.yrp".to_string(), "_LastReplay.yrp".to_string()],
+            Some(MYCARD_REPLAY_CATEGORY),
+        )
+        .unwrap();
+        assert_eq!(moved, 1);
+        assert!(rdir.join("_LastReplay.yrp").is_file());
+        assert!(rdir.join(MYCARD_REPLAY_CATEGORY).join("a.yrp").is_file());
+
+        let renamed = rename_replay_category(&base, MYCARD_REPLAY_CATEGORY, "精选复盘").unwrap();
+        assert_eq!(renamed, "精选复盘");
+        let list = list_local_replays(&base);
+        let found = list.iter().find(|r| r.file_name == "a.yrp").unwrap();
+        assert_eq!(found.category, "精选复盘");
+        assert_eq!(found.rel_path, "精选复盘/a.yrp");
+
+        let moved_back = delete_replay_category(&base, "精选复盘").unwrap();
+        assert_eq!(moved_back, 1);
+        assert!(rdir.join("a.yrp").is_file());
+        assert!(list_replay_categories(&base).is_empty());
+
+        let deleted = delete_local_replays(&base, &["a.yrp".to_string()]).unwrap();
+        assert_eq!(deleted, 1);
+        assert!(!rdir.join("a.yrp").exists());
+
         let _ = fs::remove_dir_all(&base);
     }
 }

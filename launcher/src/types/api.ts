@@ -40,6 +40,7 @@ export interface AppOverview {
   last_arena_deck: string | null;
   last_mycard_dir: string | null;
   onboarding_dismissed: boolean;
+  auto_classify_mycard_replays: boolean;
   kernel_ready: boolean;
   kernel_build_id: string | null;
   kernel_meta: KernelVersionMeta | null;
@@ -383,6 +384,8 @@ export interface DeckValidationResult {
 export interface ReplaySummary {
   name: string;
   file_name: string;
+  category: string;
+  rel_path: string;
   size_bytes: number;
   modified_ms: number;
   modified_at: string;
@@ -391,6 +394,8 @@ export interface ReplaySummary {
 export interface EnrichedReplaySummary {
   name: string;
   file_name: string;
+  category: string;
+  rel_path: string;
   size_bytes: number;
   modified_ms: number;
   modified_at: string;

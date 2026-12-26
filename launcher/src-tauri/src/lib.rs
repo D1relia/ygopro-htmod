@@ -15,10 +15,12 @@ pub mod system_conf;
 
 use config::{CustomServerEntry, LauncherConfig};
 use decks_replays::{
-    build_srvpro_password, create_deck_category, delete_deck_category, delete_local_decks,
-    delete_local_replays, list_deck_categories, list_local_decks, list_local_replays,
-    move_decks_to_category, rename_deck_category, validate_deck_legality, DeckSummary,
-    DeckValidationResult, ReplaySummary, SrvproRoomOptions,
+    build_srvpro_password, create_deck_category, create_replay_category, delete_deck_category,
+    delete_local_decks, delete_local_replays, delete_replay_category, list_deck_categories,
+    list_local_decks, list_local_replays, list_replay_categories, move_decks_to_category,
+    move_replays_to_category, rename_deck_category, rename_replay_category,
+    snapshot_root_replay_names, validate_deck_legality, DeckSummary, DeckValidationResult,
+    ReplaySummary, SrvproRoomOptions,
 };
 use kernel::{
     bootstrap_bundled_kernel, launch_game_advanced_with_exit, load_current_kernel,
@@ -27,9 +29,10 @@ use kernel::{
 use locks::ProcessTracker;
 use logger::{read_tail_lines, AppLogger, LogEntry};
 use match_tracker::{
-    build_enriched_arena_profile, export_match_deck_to_ydk, list_enriched_replays,
-    resolve_card_previews, save_match_override, CardPreviewInfo, EnrichedArenaProfile,
-    EnrichedReplaySummary, MatchOverride,
+    auto_classify_new_mycard_replays, build_enriched_arena_profile, export_match_deck_to_ydk,
+    list_enriched_replays, organize_existing_mycard_replays, resolve_card_previews,
+    save_match_override, CardPreviewInfo, EnrichedArenaProfile, EnrichedReplaySummary,
+    MatchOverride,
 };
 use migration::{cleanup_old_data_directories, migrate_data_directories};
 use mycard_arena::{
@@ -128,6 +131,7 @@ pub struct AppOverview {
     pub last_arena_deck: Option<String>,
     pub last_mycard_dir: Option<String>,
     pub onboarding_dismissed: bool,
+    pub auto_classify_mycard_replays: bool,
     pub kernel_ready: bool,
     pub kernel_build_id: Option<String>,
     pub kernel_meta: Option<KernelVersionMeta>,
@@ -228,6 +232,7 @@ fn get_app_overview(state: State<'_, AppState>) -> Result<AppOverview, String> {
         last_arena_deck: cfg.last_arena_deck.clone(),
         last_mycard_dir: cfg.last_mycard_dir.clone(),
         onboarding_dismissed: cfg.onboarding_dismissed,
+        auto_classify_mycard_replays: cfg.auto_classify_mycard_replays,
         kernel_ready: kernel.is_some(),
         kernel_build_id: kernel.as_ref().map(|k| k.build_id.clone()),
         kernel_meta: kernel.map(|k| k.meta),
@@ -1006,7 +1011,48 @@ async fn mycard_start_match_cmd(
         },
     );
 
-    let on_exit = make_game_exit_callback(app.clone(), "arena", true, Some(arena.clone()));
+    let auto_classify = cfg.auto_classify_mycard_replays;
+    let userdata_for_exit = cfg.userdata_dir();
+    let pre_snapshot = snapshot_root_replay_names(&userdata_for_exit);
+    let match_started_sec = chrono::Utc::now().timestamp();
+    let match_host = room.address.clone();
+    let match_user = session.username.clone();
+    let exit_logger = Arc::clone(&state.logger);
+    let arena_for_exit = arena.clone();
+    let app_for_exit = app.clone();
+    let on_exit: Box<dyn FnOnce(u32, Option<i32>) + Send> = Box::new(move |pid, exit_code| {
+        if auto_classify {
+            match auto_classify_new_mycard_replays(
+                &userdata_for_exit,
+                &pre_snapshot,
+                match_started_sec,
+                &match_host,
+                &match_user,
+            ) {
+                Ok(n) if n > 0 => {
+                    exit_logger.info(format!("已自动将 {n} 个 MyCard 匹配录像归类至「MyCard匹配」"));
+                }
+                Err(e) => {
+                    exit_logger.warn(format!("自动归类 MyCard 录像失败: {e}"));
+                }
+                _ => {}
+            }
+        }
+        if let Some(win) = app_for_exit.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.set_focus();
+        }
+        let _ = app_for_exit.emit(
+            "game-exited",
+            GameExitedEvent {
+                pid,
+                mode: "arena".to_string(),
+                is_arena: true,
+                arena: Some(arena_for_exit),
+                exit_code,
+            },
+        );
+    });
     let pid = launch_game_advanced_with_exit(
         &cfg.versions_dir(),
         &cfg.resources_dir(),
@@ -1184,6 +1230,92 @@ fn move_decks_to_category_cmd(
         "已移动 {moved} 套卡组至分类 {:?}",
         target_category.as_deref().unwrap_or("未分类")
     ));
+    Ok(moved)
+}
+
+#[tauri::command]
+fn list_replay_categories_cmd(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let cfg = snapshot_config(&state)?;
+    Ok(list_replay_categories(&cfg.userdata_dir()))
+}
+
+#[tauri::command]
+fn create_replay_category_cmd(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let created = create_replay_category(&cfg.userdata_dir(), &name)?;
+    state.logger.info(format!("已新建录像分类: {created}"));
+    Ok(created)
+}
+
+#[tauri::command]
+fn rename_replay_category_cmd(
+    state: State<'_, AppState>,
+    old_name: String,
+    new_name: String,
+) -> Result<String, String> {
+    let cfg = snapshot_config(&state)?;
+    let renamed = rename_replay_category(&cfg.userdata_dir(), &old_name, &new_name)?;
+    state.logger.info(format!("已重命名录像分类: {old_name} -> {renamed}"));
+    Ok(renamed)
+}
+
+#[tauri::command]
+fn delete_replay_category_cmd(state: State<'_, AppState>, name: String) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let moved = delete_replay_category(&cfg.userdata_dir(), &name)?;
+    state
+        .logger
+        .info(format!("已删除录像分类 {name}（{moved} 个录像已移回未分类）"));
+    Ok(moved)
+}
+
+#[tauri::command]
+fn move_replays_to_category_cmd(
+    state: State<'_, AppState>,
+    rel_paths: Vec<String>,
+    target_category: Option<String>,
+) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let moved = move_replays_to_category(
+        &cfg.userdata_dir(),
+        &rel_paths,
+        target_category.as_deref(),
+    )?;
+    state.logger.info(format!(
+        "已移动 {moved} 个录像至分类 {:?}",
+        target_category.as_deref().unwrap_or("未分类")
+    ));
+    Ok(moved)
+}
+
+#[tauri::command]
+fn set_auto_classify_mycard_replays_cmd(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut cfg = state.config.lock().map_err(|_| "配置锁异常".to_string())?;
+    cfg.auto_classify_mycard_replays = enabled;
+    cfg.save()?;
+    state.logger.info(format!(
+        "MyCard 匹配录像自动归类已{}",
+        if enabled { "开启" } else { "关闭" }
+    ));
+    Ok(())
+}
+
+#[tauri::command]
+async fn organize_existing_mycard_replays_cmd(
+    state: State<'_, AppState>,
+    my_username: Option<String>,
+) -> Result<usize, String> {
+    let cfg = snapshot_config(&state)?;
+    let userdata = cfg.userdata_dir();
+    let moved = tokio::task::spawn_blocking(move || {
+        organize_existing_mycard_replays(&userdata, my_username.as_deref())
+    })
+    .await
+    .map_err(|e| format!("整理历史录像线程异常: {e}"))??;
+    state.logger.info(format!("已一键归类 {moved} 个历史 MyCard 录像至「MyCard匹配」"));
     Ok(moved)
 }
 
@@ -1426,6 +1558,13 @@ pub fn run() {
             rename_deck_category_cmd,
             delete_deck_category_cmd,
             move_decks_to_category_cmd,
+            list_replay_categories_cmd,
+            create_replay_category_cmd,
+            rename_replay_category_cmd,
+            delete_replay_category_cmd,
+            move_replays_to_category_cmd,
+            set_auto_classify_mycard_replays_cmd,
+            organize_existing_mycard_replays_cmd,
             launch_server_room_cmd,
             launch_deck_file_cmd,
             launch_replay_file_cmd,

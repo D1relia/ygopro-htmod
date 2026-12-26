@@ -289,9 +289,19 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					BufferIO::CopyWideString(replay.players[Replay::GetDeckPlayer(i)].c_str(), namebuf[i]);
 					FileSystem::SafeFileName(namebuf[i]);
 				}
+				wchar_t export_prefix[256]{};
+				const wchar_t* base_ptr = replay_filename;
+				const wchar_t* last_slash = std::wcsrchr(replay_filename, L'/');
+				const wchar_t* last_backslash = std::wcsrchr(replay_filename, L'\\');
+				if (last_slash && (!last_backslash || last_slash > last_backslash))
+					base_ptr = last_slash + 1;
+				else if (last_backslash)
+					base_ptr = last_backslash + 1;
+				BufferIO::CopyWideString(base_ptr, export_prefix);
+				FileSystem::SafeFileName(export_prefix);
 				for (size_t i = 0; i < replay.decks.size(); ++i) {
 					wchar_t relbuf[512];
-					myswprintf(relbuf, L"deck/%ls-%d %ls.ydk", replay_filename, i + 1, namebuf[i]);
+					myswprintf(relbuf, L"deck/%ls-%d %ls.ydk", export_prefix, i + 1, namebuf[i]);
 					std::wstring filename = FileSystem::UserDataPathW(relbuf);
 					replay.SaveDeck(i, filename.c_str());
 				}

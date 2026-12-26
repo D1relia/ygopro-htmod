@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
 use zip::ZipArchive;
 
 const CURATED_SETNAMES_TXT: &str = include_str!("../data/curated_setnames.txt");
@@ -199,6 +200,8 @@ pub struct CardPreviewInfo {
 pub struct EnrichedReplaySummary {
     pub name: String,
     pub file_name: String,
+    pub category: String,
+    pub rel_path: String,
     pub size_bytes: u64,
     pub modified_ms: u64,
     pub modified_at: String,
@@ -219,7 +222,7 @@ pub struct EnrichedReplaySummary {
     pub opp_extra: Vec<u32>,
 }
 
-const REPLAY_INDEX_CACHE_VERSION: u32 = 1;
+const REPLAY_INDEX_CACHE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct CachedReplayEntry {
@@ -844,13 +847,13 @@ fn load_recent_replays(userdata_dir: &Path, min_ts_sec: i64) -> Vec<ParsedReplay
         return Vec::new();
     }
     let mut files: Vec<(u64, PathBuf, String)> = Vec::new();
-    for entry in fs::read_dir(&replay_dir).into_iter().flatten().flatten() {
-        let p = entry.path();
-        if !p.is_file() {
+    for entry in WalkDir::new(&replay_dir).max_depth(2).into_iter().flatten() {
+        if !entry.file_type().is_file() {
             continue;
         }
+        let p = entry.path().to_path_buf();
         let fname = entry.file_name().to_string_lossy().to_string();
-        if fname.eq_ignore_ascii_case("_LastReplay.yrp") {
+        if fname.eq_ignore_ascii_case("_LastReplay.yrp") || fname.eq_ignore_ascii_case("_LastReplay.yrp2") {
             continue;
         }
         let ext = p
@@ -861,6 +864,10 @@ fn load_recent_replays(userdata_dir: &Path, min_ts_sec: i64) -> Vec<ParsedReplay
         if ext != "yrp" && ext != "yrp2" {
             continue;
         }
+        let Ok(rel) = p.strip_prefix(&replay_dir) else {
+            continue;
+        };
+        let rel_path = rel.to_string_lossy().replace('\\', "/");
         let mtime = entry
             .metadata()
             .ok()
@@ -871,15 +878,15 @@ fn load_recent_replays(userdata_dir: &Path, min_ts_sec: i64) -> Vec<ParsedReplay
         if min_ts_sec > 0 && (mtime as i64) < min_ts_sec - 86_400 {
             continue;
         }
-        files.push((mtime, p, fname));
+        files.push((mtime, p, rel_path));
     }
     files.sort_by(|a, b| b.0.cmp(&a.0));
     files.truncate(120);
 
     let mut parsed = Vec::new();
-    for (_, path, fname) in files {
+    for (_, path, rel_path) in files {
         if let Ok(bytes) = fs::read(&path) {
-            if let Some(info) = parse_yrp_bytes(&fname, &bytes) {
+            if let Some(info) = parse_yrp_bytes(&rel_path, &bytes) {
                 parsed.push(info);
             }
         }
@@ -992,6 +999,19 @@ fn merge_matches_core(
     used_tele_ids: &mut HashSet<String>,
     used_replays: &mut HashSet<String>,
 ) -> Vec<EnrichedMatchRecord> {
+    let mut replay_rel_by_basename: HashMap<String, String> = HashMap::new();
+    for r in local_replays {
+        let base = r
+            .file_name
+            .rsplit('/')
+            .next()
+            .unwrap_or(&r.file_name)
+            .to_ascii_lowercase();
+        replay_rel_by_basename
+            .entry(base)
+            .or_insert_with(|| r.file_name.clone());
+    }
+
     let mut out = Vec::new();
 
     for rec in history.iter().take(20) {
@@ -1060,7 +1080,19 @@ fn merge_matches_core(
                     replay_file: if r.replay_file.is_empty() {
                         None
                     } else {
-                        Some(r.replay_file.clone())
+                        let base = r
+                            .replay_file
+                            .replace('\\', "/")
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or(&r.replay_file)
+                            .to_ascii_lowercase();
+                        Some(
+                            replay_rel_by_basename
+                                .get(&base)
+                                .cloned()
+                                .unwrap_or_else(|| r.replay_file.clone()),
+                        )
                     },
                 });
             }
@@ -1391,19 +1423,38 @@ pub fn list_enriched_replays(
             entries: HashMap::new(),
         });
 
+    // Reuse entries by (basename, size_bytes, modified_ms) so moving replays across categories skips LZMA re-parse.
+    let mut reusable_by_sig: HashMap<(String, u64, u64), CachedReplayEntry> = HashMap::new();
+    for (k, v) in &cache.entries {
+        let base = k.rsplit('/').next().unwrap_or(k).to_ascii_lowercase();
+        reusable_by_sig
+            .entry((base, v.size_bytes, v.modified_ms))
+            .or_insert_with(|| v.clone());
+    }
+
+    let mut dirty = false;
     let mut missed_indices: Vec<usize> = Vec::new();
     for (idx, r) in raw_replays.iter().enumerate() {
         let hit = cache
             .entries
-            .get(&r.file_name)
+            .get(&r.rel_path)
             .map(|e| e.size_bytes == r.size_bytes && e.modified_ms == r.modified_ms)
             .unwrap_or(false);
         if !hit {
-            missed_indices.push(idx);
+            let sig = (
+                r.file_name.to_ascii_lowercase(),
+                r.size_bytes,
+                r.modified_ms,
+            );
+            if let Some(reused) = reusable_by_sig.get(&sig) {
+                cache.entries.insert(r.rel_path.clone(), reused.clone());
+                dirty = true;
+            } else {
+                missed_indices.push(idx);
+            }
         }
     }
 
-    let mut dirty = false;
     if !missed_indices.is_empty() {
         let catalog = official_snapshot.map(|off| {
             CardCatalog::load(off, prerelease_snapshot, overlays_dir, enable_sc_official)
@@ -1411,10 +1462,10 @@ pub fn list_enriched_replays(
         let replay_dir = userdata_dir.join("replay");
         for idx in missed_indices {
             let r = &raw_replays[idx];
-            let path = replay_dir.join(&r.file_name);
+            let path = replay_dir.join(&r.rel_path);
             let entry = match fs::read(&path)
                 .ok()
-                .and_then(|bytes| parse_yrp_bytes(&r.file_name, &bytes))
+                .and_then(|bytes| parse_yrp_bytes(&r.rel_path, &bytes))
             {
                 Some(info) => {
                     let detected_decks: Vec<String> = (0..2)
@@ -1446,12 +1497,12 @@ pub fn list_enriched_replays(
                     ..CachedReplayEntry::default()
                 },
             };
-            cache.entries.insert(r.file_name.clone(), entry);
+            cache.entries.insert(r.rel_path.clone(), entry);
             dirty = true;
         }
     }
 
-    let valid_files: HashSet<&str> = raw_replays.iter().map(|r| r.file_name.as_str()).collect();
+    let valid_files: HashSet<&str> = raw_replays.iter().map(|r| r.rel_path.as_str()).collect();
     let before_len = cache.entries.len();
     cache.entries.retain(|k, _| valid_files.contains(k.as_str()));
     if cache.entries.len() != before_len {
@@ -1486,7 +1537,7 @@ pub fn list_enriched_replays(
 
     let mut out = Vec::with_capacity(raw_replays.len());
     for r in raw_replays {
-        let cached = cache.entries.get(&r.file_name);
+        let cached = cache.entries.get(&r.rel_path);
         let tele = tele_by_file.get(&r.file_name.to_ascii_lowercase());
 
         if let Some(t) = tele {
@@ -1558,6 +1609,8 @@ pub fn list_enriched_replays(
             out.push(EnrichedReplaySummary {
                 name: r.name,
                 file_name: r.file_name,
+                category: r.category,
+                rel_path: r.rel_path,
                 size_bytes: r.size_bytes,
                 modified_ms: r.modified_ms,
                 modified_at: r.modified_at,
@@ -1603,6 +1656,8 @@ pub fn list_enriched_replays(
             out.push(EnrichedReplaySummary {
                 name: r.name,
                 file_name: r.file_name,
+                category: r.category,
+                rel_path: r.rel_path,
                 size_bytes: r.size_bytes,
                 modified_ms: r.modified_ms,
                 modified_at: r.modified_at,
@@ -1634,6 +1689,8 @@ pub fn list_enriched_replays(
             out.push(EnrichedReplaySummary {
                 name: r.name,
                 file_name: r.file_name,
+                category: r.category,
+                rel_path: r.rel_path,
                 size_bytes: r.size_bytes,
                 modified_ms: r.modified_ms,
                 modified_at: r.modified_at,
@@ -1657,6 +1714,202 @@ pub fn list_enriched_replays(
     }
 
     out
+}
+
+pub fn auto_classify_new_mycard_replays(
+    userdata_dir: &Path,
+    pre_snapshot: &HashSet<String>,
+    match_started_sec: i64,
+    match_host: &str,
+    username: &str,
+) -> Result<usize, String> {
+    let replay_root = userdata_dir.join("replay");
+    if !replay_root.is_dir() {
+        return Ok(0);
+    }
+
+    let mut candidates: Vec<String> = Vec::new();
+    let mut seen_lower: HashSet<String> = HashSet::new();
+    let user_lower = username.trim().to_ascii_lowercase();
+
+    // 1. Primary: exact telemetry records from this match session
+    for rec in load_telemetry_records(userdata_dir) {
+        let base = rec
+            .replay_file
+            .replace('\\', "/")
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if base.is_empty()
+            || base.eq_ignore_ascii_case("_LastReplay.yrp")
+            || base.eq_ignore_ascii_case("_LastReplay.yrp2")
+        {
+            continue;
+        }
+        if rec.start_time >= match_started_sec - 15
+            && rec.host.trim().eq_ignore_ascii_case(match_host.trim())
+            && replay_root.join(&base).is_file()
+            && seen_lower.insert(base.to_ascii_lowercase())
+        {
+            candidates.push(base);
+        }
+    }
+
+    // 2. Fallback: new root replay files created during this match whose players include `username`
+    for entry in fs::read_dir(&replay_root).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "yrp" && ext != "yrp2" {
+            continue;
+        }
+        let fname = entry.file_name().to_string_lossy().to_string();
+        let lower = fname.to_ascii_lowercase();
+        if lower == "_lastreplay.yrp"
+            || lower == "_lastreplay.yrp2"
+            || pre_snapshot.contains(&lower)
+            || seen_lower.contains(&lower)
+        {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        if mtime < match_started_sec - 10 {
+            continue;
+        }
+        if let Ok(bytes) = fs::read(&p) {
+            if let Some(info) = parse_yrp_bytes(&fname, &bytes) {
+                let player_match = !user_lower.is_empty()
+                    && info
+                        .players
+                        .iter()
+                        .any(|pl| pl.trim().to_ascii_lowercase() == user_lower);
+                if player_match && seen_lower.insert(lower) {
+                    candidates.push(fname);
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Ok(0);
+    }
+    crate::decks_replays::move_replays_to_category(
+        userdata_dir,
+        &candidates,
+        Some(crate::decks_replays::MYCARD_REPLAY_CATEGORY),
+    )
+}
+
+pub fn organize_existing_mycard_replays(
+    userdata_dir: &Path,
+    my_username: Option<&str>,
+) -> Result<usize, String> {
+    let replay_root = userdata_dir.join("replay");
+    if !replay_root.is_dir() {
+        return Ok(0);
+    }
+
+    let mut tele_mycard_files: HashSet<String> = HashSet::new();
+    for rec in load_telemetry_records(userdata_dir) {
+        let host_l = rec.host.trim().to_ascii_lowercase();
+        if host_l.contains("moenext") || host_l.contains("mycard") {
+            let base = rec
+                .replay_file
+                .replace('\\', "/")
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if !base.is_empty() {
+                tele_mycard_files.insert(base);
+            }
+        }
+    }
+
+    let mut my_names: Vec<String> = Vec::new();
+    if let Some(u) = my_username.map(str::trim).filter(|s| !s.is_empty()) {
+        my_names.push(u.to_ascii_lowercase());
+    }
+    let sys_nick = crate::system_conf::load_system_conf(userdata_dir).nickname;
+    let trimmed_nick = sys_nick.trim();
+    if !trimmed_nick.is_empty() && !trimmed_nick.eq_ignore_ascii_case("player") {
+        let lower = trimmed_nick.to_ascii_lowercase();
+        if !my_names.contains(&lower) {
+            my_names.push(lower);
+        }
+    }
+
+    let ts_re = regex::Regex::new(r"^\d{4}-\d{2}-\d{2}[ _]\d{2}-\d{2}-\d{2}").ok();
+    let mut to_move: Vec<String> = Vec::new();
+
+    for entry in fs::read_dir(&replay_root).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "yrp" && ext != "yrp2" {
+            continue;
+        }
+        let fname = entry.file_name().to_string_lossy().to_string();
+        let lower = fname.to_ascii_lowercase();
+        if lower == "_lastreplay.yrp" || lower == "_lastreplay.yrp2" {
+            continue;
+        }
+
+        if tele_mycard_files.contains(&lower) {
+            to_move.push(fname);
+            continue;
+        }
+
+        let is_ts_named = ts_re
+            .as_ref()
+            .map(|re| re.is_match(&fname))
+            .unwrap_or(false);
+        if !is_ts_named || my_names.is_empty() {
+            continue;
+        }
+
+        if let Ok(bytes) = fs::read(&p) {
+            if let Some(info) = parse_yrp_bytes(&fname, &bytes) {
+                let matches_me = info
+                    .players
+                    .iter()
+                    .any(|pl| my_names.iter().any(|m| m == &pl.trim().to_ascii_lowercase()));
+                if matches_me {
+                    to_move.push(fname);
+                }
+            }
+        }
+    }
+
+    if to_move.is_empty() {
+        return Ok(0);
+    }
+    crate::decks_replays::move_replays_to_category(
+        userdata_dir,
+        &to_move,
+        Some(crate::decks_replays::MYCARD_REPLAY_CATEGORY),
+    )
 }
 
 #[cfg(test)]
@@ -1913,6 +2166,69 @@ mod tests {
         assert!(list2[0].went_first);
         assert_eq!(list2[0].my_name, "BLG Knight");
         assert_eq!(list2[0].opp_name, "红裤衩靓仔");
+        assert_eq!(list2[0].category, "");
+        assert_eq!(list2[0].rel_path, "sample.yrp");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn organize_existing_mycard_replays_preserves_custom_and_last_replay() {
+        let dir = std::env::temp_dir().join(format!(
+            "htmod_replay_org_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let replay_dir = dir.join("replay");
+        fs::create_dir_all(&replay_dir).unwrap();
+
+        let make_yrp = |p0: &str, p1: &str| -> Vec<u8> {
+            let mut payload = Vec::new();
+            payload.extend_from_slice(&encode_utf16_40(p0));
+            payload.extend_from_slice(&encode_utf16_40(p1));
+            payload.extend_from_slice(&8000u32.to_le_bytes());
+            payload.extend_from_slice(&5u32.to_le_bytes());
+            payload.extend_from_slice(&1u32.to_le_bytes());
+            payload.extend_from_slice(&0u32.to_le_bytes());
+            for base in [10000u32, 20000u32] {
+                payload.extend_from_slice(&40u32.to_le_bytes());
+                for i in 0..40u32 {
+                    payload.extend_from_slice(&(base + i).to_le_bytes());
+                }
+                payload.extend_from_slice(&0u32.to_le_bytes());
+            }
+            let mut comp_full = Vec::new();
+            lzma_rs::lzma_compress(&mut Cursor::new(&payload), &mut comp_full).unwrap();
+            let mut raw = Vec::new();
+            raw.extend_from_slice(&REPLAY_ID_YRP2.to_le_bytes());
+            raw.extend_from_slice(&0x1362u32.to_le_bytes());
+            raw.extend_from_slice(&(REPLAY_COMPRESSED | REPLAY_UNIFORM).to_le_bytes());
+            raw.extend_from_slice(&0u32.to_le_bytes());
+            raw.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            raw.extend_from_slice(&1_735_000_000u32.to_le_bytes());
+            raw.extend_from_slice(&comp_full[0..5]);
+            raw.extend_from_slice(&[0u8; 3]);
+            for i in 1..=8u32 {
+                raw.extend_from_slice(&(i * 111111).to_le_bytes());
+            }
+            raw.extend_from_slice(&[1u8; 16]);
+            raw.extend_from_slice(&comp_full[13..]);
+            raw
+        };
+
+        let sample = make_yrp("BLG Knight", "OpponentA");
+        fs::write(replay_dir.join("2026-12-20 01-50-52.yrp"), &sample).unwrap();
+        fs::write(replay_dir.join("打法1.yrp"), &sample).unwrap();
+        fs::write(replay_dir.join("_LastReplay.yrp"), &sample).unwrap();
+
+        let moved = organize_existing_mycard_replays(&dir, Some("BLG Knight")).unwrap();
+        assert_eq!(moved, 1);
+        assert!(replay_dir
+            .join(crate::decks_replays::MYCARD_REPLAY_CATEGORY)
+            .join("2026-12-20 01-50-52.yrp")
+            .is_file());
+        assert!(replay_dir.join("打法1.yrp").is_file());
+        assert!(replay_dir.join("_LastReplay.yrp").is_file());
 
         let _ = fs::remove_dir_all(&dir);
     }

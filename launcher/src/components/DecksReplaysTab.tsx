@@ -44,7 +44,7 @@ function replayToMatchRecord(r: EnrichedReplaySummary): EnrichedMatchRecord {
       ? "平局"
       : "未知";
   return {
-    match_key: `replay:${r.file_name}`,
+    match_key: `replay:${r.rel_path}`,
     time: r.modified_at,
     timestamp_ms: r.modified_ms,
     end_timestamp_ms: r.modified_ms,
@@ -72,7 +72,7 @@ function replayToMatchRecord(r: EnrichedReplaySummary): EnrichedMatchRecord {
         my_extra: r.my_extra,
         opp_main: r.opp_main,
         opp_extra: r.opp_extra,
-        replay_file: r.file_name,
+        replay_file: r.rel_path,
       },
     ],
   };
@@ -103,9 +103,21 @@ export function DecksReplaysTab({
   const [catNotice, setCatNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const [replays, setReplays] = useState<EnrichedReplaySummary[]>([]);
+  const [replayDirCategories, setReplayDirCategories] = useState<string[]>([]);
+  const [selectedReplayCategory, setSelectedReplayCategory] = useState<string>(ALL_CAT);
   const [replayFilter, setReplayFilter] = useState("");
   const [replayManageMode, setReplayManageMode] = useState(false);
   const [checkedReplays, setCheckedReplays] = useState<Set<string>>(new Set());
+  const [moveReplayTargetCat, setMoveReplayTargetCat] = useState<string>(UNCATEGORIZED);
+  const [showReplayCatModal, setShowReplayCatModal] = useState(false);
+  const [newReplayCatName, setNewReplayCatName] = useState("");
+  const [editingReplayCat, setEditingReplayCat] = useState<string | null>(null);
+  const [editingReplayCatValue, setEditingReplayCatValue] = useState("");
+  const [replayCatBusy, setReplayCatBusy] = useState(false);
+  const [replayCatNotice, setReplayCatNotice] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
   const [detailReplay, setDetailReplay] = useState<EnrichedReplaySummary | null>(null);
   const [cardPreviews, setCardPreviews] = useState<Map<number, CardPreviewInfo>>(new Map());
 
@@ -171,14 +183,16 @@ export function DecksReplaysTab({
 
   const loadAll = useCallback(async () => {
     try {
-      const [dList, rList, cList] = await Promise.all([
+      const [dList, rList, cList, rcList] = await Promise.all([
         api.listLocalDecks(),
         api.listEnrichedReplays(myUsername),
         api.listDeckCategories(),
+        api.listReplayCategories(),
       ]);
       setDecks(dList);
       setReplays(rList);
       setDirCategories(cList);
+      setReplayDirCategories(rcList);
       setSelectedDeck((prev) => {
         if (prev && dList.some((d) => d.rel_path === prev)) return prev;
         return dList[0]?.rel_path ?? "";
@@ -188,7 +202,7 @@ export function DecksReplaysTab({
         return new Set(Array.from(prev).filter((k) => valid.has(k)));
       });
       setCheckedReplays((prev) => {
-        const valid = new Set(rList.map((r) => r.file_name));
+        const valid = new Set(rList.map((r) => r.rel_path));
         return new Set(Array.from(prev).filter((k) => valid.has(k)));
       });
     } catch (e) {
@@ -204,7 +218,7 @@ export function DecksReplaysTab({
     let unlisten: (() => void) | undefined;
     api
       .onGameExited((evt) => {
-        if (evt.mode === "deck" || evt.mode === "replay") {
+        if (evt.mode === "deck" || evt.mode === "replay" || evt.mode === "arena") {
           void loadAll();
         }
       })
@@ -282,23 +296,66 @@ export function DecksReplaysTab({
     });
   }, [decks, selectedCategory, deckFilter]);
 
+  const replayCategories = useMemo(() => {
+    const set = new Set<string>(replayDirCategories);
+    let hasUncategorized = false;
+    const counts = new Map<string, number>();
+    for (const r of replays) {
+      if (r.category) {
+        set.add(r.category);
+        counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
+      } else {
+        hasUncategorized = true;
+      }
+    }
+    return {
+      list: Array.from(set).sort((a, b) => a.localeCompare(b, "zh-CN")),
+      hasUncategorized,
+      counts,
+    };
+  }, [replays, replayDirCategories]);
+
+  useEffect(() => {
+    if (selectedReplayCategory === ALL_CAT) return;
+    if (selectedReplayCategory === UNCATEGORIZED && !replayCategories.hasUncategorized) {
+      setSelectedReplayCategory(ALL_CAT);
+      return;
+    }
+    if (
+      selectedReplayCategory !== UNCATEGORIZED &&
+      !replayCategories.list.includes(selectedReplayCategory)
+    ) {
+      setSelectedReplayCategory(ALL_CAT);
+    }
+  }, [replayCategories, selectedReplayCategory]);
+
   const filteredReplays = useMemo(() => {
     const q = replayFilter.trim().toLowerCase();
-    if (!q) return replays;
-    return replays.filter(
-      (r) =>
+    return replays.filter((r) => {
+      if (selectedReplayCategory === UNCATEGORIZED && r.category) return false;
+      if (
+        selectedReplayCategory !== ALL_CAT &&
+        selectedReplayCategory !== UNCATEGORIZED &&
+        r.category !== selectedReplayCategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         r.name.toLowerCase().includes(q) ||
         r.file_name.toLowerCase().includes(q) ||
+        r.category.toLowerCase().includes(q) ||
         r.opp_name.toLowerCase().includes(q) ||
         r.my_name.toLowerCase().includes(q) ||
         r.opp_deck_name.toLowerCase().includes(q) ||
         r.my_deck_name.toLowerCase().includes(q)
-    );
-  }, [replays, replayFilter]);
+      );
+    });
+  }, [replays, selectedReplayCategory, replayFilter]);
 
   const replayByFile = useMemo(() => {
     const map = new Map<string, EnrichedReplaySummary>();
-    for (const r of filteredReplays) map.set(r.file_name, r);
+    for (const r of filteredReplays) map.set(r.rel_path, r);
     return map;
   }, [filteredReplays]);
 
@@ -340,7 +397,7 @@ export function DecksReplaysTab({
   const allFilteredDecksChecked =
     filteredDecks.length > 0 && filteredDecks.every((d) => checkedDecks.has(d.rel_path));
   const allFilteredReplaysChecked =
-    filteredReplays.length > 0 && filteredReplays.every((r) => checkedReplays.has(r.file_name));
+    filteredReplays.length > 0 && filteredReplays.every((r) => checkedReplays.has(r.rel_path));
 
   const toggleDeckCheck = (relPath: string) => {
     setCheckedDecks((prev) => {
@@ -376,9 +433,9 @@ export function DecksReplaysTab({
     setCheckedReplays((prev) => {
       const next = new Set(prev);
       if (allFilteredReplaysChecked) {
-        for (const r of filteredReplays) next.delete(r.file_name);
+        for (const r of filteredReplays) next.delete(r.rel_path);
       } else {
-        for (const r of filteredReplays) next.add(r.file_name);
+        for (const r of filteredReplays) next.add(r.rel_path);
       }
       return next;
     });
@@ -507,6 +564,129 @@ export function DecksReplaysTab({
       setNotice({ kind: "error", text: String(e) });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleMoveSelectedReplays = async () => {
+    const targets = Array.from(checkedReplays);
+    if (targets.length === 0) return;
+    const cat = moveReplayTargetCat === UNCATEGORIZED ? null : moveReplayTargetCat;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const count = await api.moveReplaysToCategory(targets, cat);
+      setNotice({
+        kind: "ok",
+        text: `已将 ${count} 个录像移动至「${cat ?? "未分类"}」`,
+      });
+      setCheckedReplays(new Set());
+      await loadAll();
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateReplayCategory = async () => {
+    const trimmed = newReplayCatName.trim();
+    if (!trimmed) return;
+    setReplayCatBusy(true);
+    setReplayCatNotice(null);
+    try {
+      const created = await api.createReplayCategory(trimmed);
+      setNewReplayCatName("");
+      setReplayCatNotice({ kind: "ok", text: `已新建录像分类「${created}」` });
+      await loadAll();
+    } catch (e) {
+      setReplayCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setReplayCatBusy(false);
+    }
+  };
+
+  const handleRenameReplayCategory = async (oldName: string) => {
+    const next = editingReplayCatValue.trim();
+    if (!next) return;
+    setReplayCatBusy(true);
+    setReplayCatNotice(null);
+    try {
+      const renamed = await api.renameReplayCategory(oldName, next);
+      setEditingReplayCat(null);
+      setEditingReplayCatValue("");
+      if (selectedReplayCategory === oldName) setSelectedReplayCategory(renamed);
+      setReplayCatNotice({ kind: "ok", text: `已重命名为「${renamed}」` });
+      await loadAll();
+    } catch (e) {
+      setReplayCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setReplayCatBusy(false);
+    }
+  };
+
+  const handleDeleteReplayCategory = async (name: string) => {
+    const cnt = replayCategories.counts.get(name) ?? 0;
+    const tip =
+      cnt > 0
+        ? `确定删除录像分类「${name}」吗？其中的 ${cnt} 个录像将安全移回「未分类」。`
+        : `确定删除空录像分类「${name}」吗？`;
+    if (!window.confirm(tip)) return;
+    setReplayCatBusy(true);
+    setReplayCatNotice(null);
+    try {
+      const moved = await api.deleteReplayCategory(name);
+      if (selectedReplayCategory === name) setSelectedReplayCategory(ALL_CAT);
+      setReplayCatNotice({
+        kind: "ok",
+        text:
+          moved > 0
+            ? `已删除分类「${name}」，${moved} 个录像已移回未分类`
+            : `已删除空分类「${name}」`,
+      });
+      await loadAll();
+    } catch (e) {
+      setReplayCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setReplayCatBusy(false);
+    }
+  };
+
+  const handleToggleAutoClassifyReplays = async (enabled: boolean) => {
+    setReplayCatBusy(true);
+    setReplayCatNotice(null);
+    try {
+      await api.setAutoClassifyMycardReplays(enabled);
+      await onRefreshOverview();
+      setReplayCatNotice({
+        kind: "ok",
+        text: enabled
+          ? "已开启：MyCard 匹配录像将自动归类到「MyCard匹配」"
+          : "已关闭 MyCard 匹配录像自动归类",
+      });
+    } catch (e) {
+      setReplayCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setReplayCatBusy(false);
+    }
+  };
+
+  const handleOrganizeExistingMycardReplays = async () => {
+    setReplayCatBusy(true);
+    setReplayCatNotice(null);
+    try {
+      const count = await api.organizeExistingMycardReplays(myUsername);
+      setReplayCatNotice({
+        kind: "ok",
+        text:
+          count > 0
+            ? `已将 ${count} 个历史 MyCard 录像归类至「MyCard匹配」`
+            : "未分类目录中没有需要归类的历史 MyCard 录像",
+      });
+      await loadAll();
+    } catch (e) {
+      setReplayCatNotice({ kind: "error", text: String(e) });
+    } finally {
+      setReplayCatBusy(false);
     }
   };
 
@@ -776,6 +956,20 @@ export function DecksReplaysTab({
           </div>
 
           <div className="dr-filter-row">
+            <select
+              className="select"
+              style={{ width: 122, minHeight: 34, padding: "4px 26px 4px 8px", fontSize: 12, flexShrink: 0 }}
+              value={selectedReplayCategory}
+              onChange={(e) => setSelectedReplayCategory(e.target.value)}
+            >
+              <option value={ALL_CAT}>全部分类</option>
+              {replayCategories.hasUncategorized && <option value={UNCATEGORIZED}>未分类</option>}
+              {replayCategories.list.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
             <input
               className="input"
               style={{ minHeight: 34, padding: "4px 10px", fontSize: 12.5, flex: 1, minWidth: 0 }}
@@ -786,23 +980,63 @@ export function DecksReplaysTab({
           </div>
 
           {replayManageMode && (
-            <div className="dr-bulk-bar">
-              <label className="checkbox-label" style={{ fontSize: 12 }}>
-                <input
-                  type="checkbox"
-                  checked={allFilteredReplaysChecked}
-                  onChange={toggleSelectAllReplays}
-                />
-                全选 ({checkedReplays.size})
-              </label>
-              <button
-                className="btn btn--danger btn--xs"
-                disabled={checkedReplays.size === 0 || busy}
-                onClick={() => void handleDeleteSelectedReplays()}
-              >
-                <Trash2 size={12} />
-                删除所选 ({checkedReplays.size})
-              </button>
+            <div className="dr-bulk-col">
+              <div className="dr-bulk-bar">
+                <label className="checkbox-label" style={{ fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={allFilteredReplaysChecked}
+                    onChange={toggleSelectAllReplays}
+                  />
+                  全选 ({checkedReplays.size})
+                </label>
+                <div className="row-gap" style={{ gap: 5 }}>
+                  <button
+                    className="btn btn--xs"
+                    onClick={() => {
+                      setReplayCatNotice(null);
+                      setShowReplayCatModal(true);
+                    }}
+                  >
+                    <FolderCog size={12} />
+                    管理分类
+                  </button>
+                  <button
+                    className="btn btn--danger btn--xs"
+                    disabled={checkedReplays.size === 0 || busy}
+                    onClick={() => void handleDeleteSelectedReplays()}
+                  >
+                    <Trash2 size={12} />
+                    删除 ({checkedReplays.size})
+                  </button>
+                </div>
+              </div>
+
+              {checkedReplays.size > 0 && (
+                <div className="dr-bulk-bar">
+                  <select
+                    className="select"
+                    style={{ flex: 1, minWidth: 0, minHeight: 28, padding: "2px 24px 2px 8px", fontSize: 12 }}
+                    value={moveReplayTargetCat}
+                    onChange={(e) => setMoveReplayTargetCat(e.target.value)}
+                  >
+                    <option value={UNCATEGORIZED}>未分类</option>
+                    {replayCategories.list.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn--primary btn--xs"
+                    disabled={busy}
+                    onClick={() => void handleMoveSelectedReplays()}
+                  >
+                    <FolderInput size={12} />
+                    移动到分类
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -813,9 +1047,11 @@ export function DecksReplaysTab({
               </div>
             ) : (
               filteredReplays.map((r) => {
-                const isChecked = checkedReplays.has(r.file_name);
+                const isChecked = checkedReplays.has(r.rel_path);
                 const hasHands =
                   r.parsed && (r.my_hand.length > 0 || r.opp_hand.length > 0);
+                const catPrefix =
+                  selectedReplayCategory === ALL_CAT && r.category ? `[${r.category}] · ` : "";
                 const renderMiniCards = (ids: number[]) => (
                   <div className="replay-mini-cards">
                     {ids.slice(0, 5).map((cid, idx) => {
@@ -838,14 +1074,14 @@ export function DecksReplaysTab({
                 );
                 return (
                   <div
-                    key={r.file_name}
-                    data-replay-file={r.file_name}
+                    key={r.rel_path}
+                    data-replay-file={r.rel_path}
                     className={`list-item replay-card ${
                       replayManageMode && isChecked ? "list-item--active" : ""
                     }`}
                     style={{ cursor: replayManageMode ? "pointer" : "default" }}
                     onClick={() => {
-                      if (replayManageMode) toggleReplayCheck(r.file_name);
+                      if (replayManageMode) toggleReplayCheck(r.rel_path);
                     }}
                   >
                     <div className="replay-card__head">
@@ -855,7 +1091,7 @@ export function DecksReplaysTab({
                             type="checkbox"
                             className="dr-item__check"
                             checked={isChecked}
-                            onChange={() => toggleReplayCheck(r.file_name)}
+                            onChange={() => toggleReplayCheck(r.rel_path)}
                             onClick={(e) => e.stopPropagation()}
                           />
                         )}
@@ -885,6 +1121,7 @@ export function DecksReplaysTab({
                                 )}
                               </div>
                               <div className="replay-card__meta">
+                                {catPrefix}
                                 {r.perspective_known
                                   ? `对手：${r.opp_name}`
                                   : `${r.my_name} vs ${r.opp_name}`}
@@ -900,6 +1137,7 @@ export function DecksReplaysTab({
                             <>
                               <div className="list-item__title">{r.name}</div>
                               <div className="list-item__meta">
+                                {catPrefix}
                                 {r.modified_at} · {formatBytes(r.size_bytes)}
                               </div>
                             </>
@@ -926,7 +1164,7 @@ export function DecksReplaysTab({
                             disabled={!canPlay}
                             onClick={(e) => {
                               e.stopPropagation();
-                              void handlePlayReplay(r.file_name);
+                              void handlePlayReplay(r.rel_path);
                             }}
                           >
                             播放
@@ -1100,6 +1338,151 @@ export function DecksReplaysTab({
           </div>
         </div>
       )}
+      {showReplayCatModal && (
+        <div className="modal-backdrop" onClick={() => setShowReplayCatModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h3 className="card-title" style={{ margin: 0 }}>
+                <FolderCog size={16} color="#38BDF8" />
+                管理录像分类
+              </h3>
+              <button className="btn btn--xs" onClick={() => setShowReplayCatModal(false)}>
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="sub-panel" style={{ padding: "8px 10px", marginBottom: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+              <label className="checkbox-label" style={{ fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={overview.auto_classify_mycard_replays}
+                  disabled={replayCatBusy}
+                  onChange={(e) => void handleToggleAutoClassifyReplays(e.target.checked)}
+                />
+                MyCard 匹配录像自动归类到「MyCard匹配」
+              </label>
+              <div className="row-between" style={{ gap: 8 }}>
+                <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                  仅整理时间戳命名且含本人账号的历史录像
+                </span>
+                <button
+                  className="btn btn--xs"
+                  style={{ flexShrink: 0 }}
+                  disabled={replayCatBusy}
+                  onClick={() => void handleOrganizeExistingMycardReplays()}
+                >
+                  一键归类历史 MyCard 录像
+                </button>
+              </div>
+            </div>
+
+            <div className="row-gap" style={{ flexWrap: "nowrap", marginBottom: 10 }}>
+              <input
+                className="input"
+                style={{ flex: 1, minHeight: 34, padding: "4px 10px", fontSize: 12.5 }}
+                value={newReplayCatName}
+                onChange={(e) => setNewReplayCatName(e.target.value)}
+                placeholder="输入新分类名称（如 精选复盘）"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleCreateReplayCategory();
+                }}
+              />
+              <button
+                className="btn btn--primary btn--xs"
+                style={{ minHeight: 34, padding: "0 12px", flexShrink: 0 }}
+                disabled={!newReplayCatName.trim() || replayCatBusy}
+                onClick={() => void handleCreateReplayCategory()}
+              >
+                <FolderPlus size={13} />
+                新建
+              </button>
+            </div>
+
+            {replayCatNotice && (
+              <div
+                className={`banner banner--${replayCatNotice.kind}`}
+                style={{ marginBottom: 10, padding: "6px 10px", fontSize: 12 }}
+              >
+                {replayCatNotice.text}
+              </div>
+            )}
+
+            <div className="scroll-list" style={{ maxHeight: 220 }}>
+              {replayCategories.list.length === 0 ? (
+                <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "12px 0", textAlign: "center" }}>
+                  暂无录像分类，可在上方新建或点击一键归类
+                </div>
+              ) : (
+                replayCategories.list.map((cat) => {
+                  const cnt = replayCategories.counts.get(cat) ?? 0;
+                  const isEditing = editingReplayCat === cat;
+                  return (
+                    <div key={cat} className="list-item dr-item">
+                      {isEditing ? (
+                        <div className="row-gap" style={{ flex: 1, flexWrap: "nowrap", gap: 6 }}>
+                          <input
+                            className="input"
+                            style={{ flex: 1, minHeight: 28, padding: "2px 8px", fontSize: 12 }}
+                            value={editingReplayCatValue}
+                            onChange={(e) => setEditingReplayCatValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleRenameReplayCategory(cat);
+                              if (e.key === "Escape") setEditingReplayCat(null);
+                            }}
+                            autoFocus
+                          />
+                          <button
+                            className="btn btn--primary btn--xs"
+                            disabled={replayCatBusy}
+                            onClick={() => void handleRenameReplayCategory(cat)}
+                          >
+                            <Check size={12} />
+                          </button>
+                          <button
+                            className="btn btn--xs"
+                            onClick={() => setEditingReplayCat(null)}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="list-item__title">{cat}</div>
+                            <div className="list-item__meta">{cnt} 个录像</div>
+                          </div>
+                          <div className="row-gap" style={{ gap: 5, flexShrink: 0 }}>
+                            <button
+                              className="btn btn--xs"
+                              disabled={replayCatBusy}
+                              onClick={() => {
+                                setEditingReplayCat(cat);
+                                setEditingReplayCatValue(cat);
+                              }}
+                              title="重命名分类"
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              className="btn btn--danger btn--xs"
+                              disabled={replayCatBusy}
+                              onClick={() => void handleDeleteReplayCategory(cat)}
+                              title="删除分类（录像移回未分类）"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {detailReplay && (
         <MatchDetailModal
           matchRecord={replayToMatchRecord(detailReplay)}

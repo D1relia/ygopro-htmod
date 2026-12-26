@@ -2089,8 +2089,16 @@ void Game::RefreshDeck(const wchar_t* deckpath, const std::function<void(const w
 void Game::RefreshReplay() {
 	lstReplayList->clear();
 	FileSystem::TraversalDir(FileSystem::UserDataPathW(L"replay").c_str(), [this](const wchar_t* name, bool isdir) {
-		if (!isdir && IsExtension(name, L".yrp"))
+		if (!isdir && IsExtension(name, L".yrp")) {
 			lstReplayList->addItem(name);
+		} else if (isdir && std::wcscmp(name, L".") != 0 && std::wcscmp(name, L"..") != 0) {
+			std::wstring subdir = FileSystem::UserDataPathW((std::wstring(L"replay/") + name).c_str());
+			std::wstring prefix = std::wstring(name) + L"/";
+			FileSystem::TraversalDir(subdir.c_str(), [this, &prefix](const wchar_t* sub_name, bool sub_isdir) {
+				if (!sub_isdir && IsExtension(sub_name, L".yrp"))
+					lstReplayList->addItem((prefix + sub_name).c_str());
+			});
+		}
 	});
 }
 void Game::RefreshSingleplay() {

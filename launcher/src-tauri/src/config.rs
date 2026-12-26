@@ -40,6 +40,8 @@ pub struct LauncherConfig {
     pub last_mycard_dir: Option<String>,
     #[serde(default)]
     pub onboarding_dismissed: bool,
+    #[serde(default = "default_true")]
+    pub auto_classify_mycard_replays: bool,
 }
 
 impl Default for LauncherConfig {
@@ -55,6 +57,7 @@ impl Default for LauncherConfig {
             last_arena_deck: None,
             last_mycard_dir: None,
             onboarding_dismissed: false,
+            auto_classify_mycard_replays: true,
         }
     }
 }

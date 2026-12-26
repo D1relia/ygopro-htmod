@@ -122,6 +122,24 @@ export const api = {
       relPaths,
       targetCategory: targetCategory || null,
     }),
+  listReplayCategories: () => invoke<string[]>("list_replay_categories_cmd"),
+  createReplayCategory: (name: string) =>
+    invoke<string>("create_replay_category_cmd", { name }),
+  renameReplayCategory: (oldName: string, newName: string) =>
+    invoke<string>("rename_replay_category_cmd", { oldName, newName }),
+  deleteReplayCategory: (name: string) =>
+    invoke<number>("delete_replay_category_cmd", { name }),
+  moveReplaysToCategory: (relPaths: string[], targetCategory?: string | null) =>
+    invoke<number>("move_replays_to_category_cmd", {
+      relPaths,
+      targetCategory: targetCategory || null,
+    }),
+  setAutoClassifyMycardReplays: (enabled: boolean) =>
+    invoke<void>("set_auto_classify_mycard_replays_cmd", { enabled }),
+  organizeExistingMycardReplays: (myUsername?: string | null) =>
+    invoke<number>("organize_existing_mycard_replays_cmd", {
+      myUsername: myUsername ?? null,
+    }),
   launchServerRoom: (params: {
     host: string;
     port: number;
