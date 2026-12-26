@@ -379,11 +379,7 @@ export function PlayPage({
       : "";
 
   return (
-    <div
-      className={`page page--wide ${
-        subTab === "arena" || subTab === "decks" ? "play-page--fit" : ""
-      }`}
-    >
+    <div className="page page--wide play-page--fit">
       <div className="play-top-grid">
         <div className="play-top-left">
           <div className="play-title-row">
@@ -615,7 +611,11 @@ export function PlayPage({
           onSelectArenaDeck={onSelectArenaDeck}
         />
       ) : subTab === "lobby" ? (
-        <LobbyTab overview={overview} onRefreshOverview={onRefresh} />
+        <LobbyTab
+          overview={overview}
+          accountUsername={account.username}
+          onRefreshOverview={onRefresh}
+        />
       ) : (
         <DecksReplaysTab
           overview={overview}

@@ -869,9 +869,6 @@ pub fn snapshot_root_replay_names(userdata_dir: &Path) -> std::collections::Hash
 }
 
 pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
-    if let Some(bot) = opts.ai_bot.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        return format!("AI#{bot}");
-    }
     let mut flags: Vec<String> = Vec::new();
     let mode = match opts.mode.to_ascii_uppercase().as_str() {
         "M" => "M",
@@ -916,6 +913,14 @@ pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     }
     if opts.no_watch {
         flags.push("NW".to_string());
+    }
+    if let Some(raw_bot) = opts.ai_bot.as_deref() {
+        let bot = raw_bot.trim();
+        flags.push("AI".to_string());
+        if bot.is_empty() || bot.eq_ignore_ascii_case("random") {
+            return flags.join(",");
+        }
+        return format!("{}#{bot}", flags.join(","));
     }
     let room_name = opts.room_name.trim();
     if flags.is_empty() {
@@ -1000,6 +1005,51 @@ $whitelist
             ai_bot: Some("琪露诺".to_string()),
         });
         assert_eq!(ai_pw, "AI#琪露诺");
+
+        let ai_combo_pw = build_srvpro_password(&SrvproRoomOptions {
+            mode: "M".to_string(),
+            rule_ot: None,
+            start_lp: None,
+            start_hand: None,
+            draw_count: None,
+            time_limit: None,
+            no_check_deck: false,
+            no_shuffle_deck: true,
+            no_watch: false,
+            room_name: String::new(),
+            ai_bot: Some("琪露诺".to_string()),
+        });
+        assert_eq!(ai_combo_pw, "M,NS,AI#琪露诺");
+
+        let ai_random_ns = build_srvpro_password(&SrvproRoomOptions {
+            mode: "S".to_string(),
+            rule_ot: None,
+            start_lp: None,
+            start_hand: None,
+            draw_count: None,
+            time_limit: None,
+            no_check_deck: false,
+            no_shuffle_deck: true,
+            no_watch: false,
+            room_name: String::new(),
+            ai_bot: Some("random".to_string()),
+        });
+        assert_eq!(ai_random_ns, "NS,AI");
+
+        let ai_empty = build_srvpro_password(&SrvproRoomOptions {
+            mode: "S".to_string(),
+            rule_ot: None,
+            start_lp: None,
+            start_hand: None,
+            draw_count: None,
+            time_limit: None,
+            no_check_deck: false,
+            no_shuffle_deck: false,
+            no_watch: false,
+            room_name: String::new(),
+            ai_bot: Some(String::new()),
+        });
+        assert_eq!(ai_empty, "AI");
     }
 
     #[test]
