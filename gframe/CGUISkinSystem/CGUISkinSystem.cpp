@@ -349,7 +349,7 @@ CModernLightSkin::CModernLightSkin(IrrlichtDevice* device, IGUISkin* fallbackSki
 	setColor(EGDC_WINDOW,              video::SColor(238,  22,  30,  44));
 	setColor(EGDC_BUTTON_TEXT,         video::SColor(255, 236, 241, 248));
 	setColor(EGDC_GRAY_TEXT,           video::SColor(255, 100, 116, 139));
-	setColor(EGDC_HIGH_LIGHT,          video::SColor(255,  10, 132, 255));
+	setColor(EGDC_HIGH_LIGHT,          video::SColor(255,  56, 189, 248));
 	setColor(EGDC_HIGH_LIGHT_TEXT,     video::SColor(255, 255, 255, 255));
 	setColor(EGDC_TOOLTIP,             video::SColor(255, 241, 245, 249));
 	setColor(EGDC_TOOLTIP_BACKGROUND,  video::SColor(245,  30,  41,  59));
@@ -620,7 +620,7 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	if(elemId == BUTTON_SURRENDER_YES) {
 		// 绯红高危按钮（确认投降）
 		video::SColor fill = hov ? video::SColor(252, 84, 31, 46) : video::SColor(246, 50, 22, 32);
-		video::SColor bd = hov ? video::SColor(255, 255, 152, 162) : video::SColor(240, 251, 90, 104);
+		video::SColor bd = hov ? video::SColor(255, 251, 90, 104) : video::SColor(240, 251, 90, 104);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov) {
 			core::rect<s32> halo(r.UpperLeftCorner.X - 2, r.UpperLeftCorner.Y - 2, r.LowerRightCorner.X + 2, r.LowerRightCorner.Y + 2);
@@ -643,7 +643,7 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	if(elemId >= BUTTON_OPTION_0 && elemId <= BUTTON_OPTION_4) {
 		// 效果选项行按钮：深蓝框 + 悬停冰青蓝高亮 + 空间充足时左侧序号角标
 		video::SColor fill = hov ? video::SColor(252, 26, 44, 72) : video::SColor(244, 19, 29, 48);
-		video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(160, 56, 160, 224);
+		video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(160, 56, 189, 248);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov)
 			drawCyanHoverRims(r, rad);
@@ -674,7 +674,7 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 		|| (elemId >= BUTTON_ANNUMBER_1 && elemId <= BUTTON_ANNUMBER_12)) {
 		// 表示形式与宣言数字格：深蓝边框 + 悬停冰青蓝高亮
 		video::SColor fill = hov ? video::SColor(252, 26, 44, 72) : video::SColor(244, 19, 29, 48);
-		video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(160, 56, 160, 224);
+		video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(160, 56, 189, 248);
 		drawRoundedBox(r, rad, fill, bd, clip, true);
 		if(hov)
 			drawCyanHoverRims(r, rad);
@@ -682,7 +682,7 @@ void CModernLightSkin::draw3DButtonPaneStandard(IGUIElement* element, const core
 	}
 
 	if(hov) {
-		drawRoundedBox(r, rad, video::SColor(250, 30, 56, 92), video::SColor(255, 10, 132, 255), clip, true);
+		drawRoundedBox(r, rad, video::SColor(250, 30, 56, 92), video::SColor(255, 56, 189, 248), clip, true);
 	} else {
 		drawRoundedBox(r, rad, video::SColor(242, 35, 45, 63), video::SColor(210, 64, 79, 104), clip, true);
 	}
@@ -716,7 +716,7 @@ void CModernLightSkin::draw3DButtonPanePressed(IGUIElement* element, const core:
 		drawRoundedBox(r, rad, video::SColor(255, 84, 31, 46), video::SColor(255, 251, 90, 104), clip, true);
 		return;
 	}
-	drawRoundedBox(r, rad, video::SColor(255, 10, 102, 204), video::SColor(255, 56, 189, 248), clip, true);
+	drawRoundedBox(r, rad, video::SColor(255, 22, 92, 158), video::SColor(255, 56, 189, 248), clip, true);
 }
 
 void CModernLightSkin::draw3DSunkenPane(IGUIElement* element, video::SColor bgcolor, bool flat, bool fillBackGround, const core::rect<s32>& rect, const core::rect<s32>* clip) {
@@ -727,20 +727,21 @@ void CModernLightSkin::draw3DSunkenPane(IGUIElement* element, video::SColor bgco
 		s32 elemId = element->getID();
 		if(elemId == CHECK_ATTRIBUTE || elemId == CHECK_RACE) {
 			if(checked) {
-				video::SColor fill = hov ? video::SColor(255, 56, 162, 242) : video::SColor(252, 26, 120, 206);
+				video::SColor fill = hov ? video::SColor(255, 34, 110, 178) : video::SColor(252, 24, 84, 140);
 				video::SColor bd = video::SColor(255, 186, 230, 253);
 				drawRoundedBox(rect, 5, fill, bd, clip, true);
 			} else {
-				video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(195, 56, 168, 232);
+				video::SColor bd = hov ? video::SColor(255, 125, 211, 252) : video::SColor(195, 56, 189, 248);
 				drawRoundedBox(rect, 5, video::SColor(246, 16, 24, 39), bd, clip, true);
 			}
 			return;
 		}
 		if(checked) {
-			video::SColor blue = hov ? video::SColor(255, 48, 154, 255) : video::SColor(255, 10, 132, 255);
-			drawRoundedBox(rect, 5, blue, blue, clip, true);
+			video::SColor fill = hov ? video::SColor(255, 34, 110, 178) : video::SColor(255, 24, 84, 140);
+			video::SColor bd = hov ? video::SColor(255, 56, 189, 248) : video::SColor(235, 56, 189, 248);
+			drawRoundedBox(rect, 5, fill, bd, clip, true);
 		} else {
-			video::SColor bd = hov ? video::SColor(255, 10, 132, 255) : video::SColor(220, 82, 98, 122);
+			video::SColor bd = hov ? video::SColor(255, 56, 189, 248) : video::SColor(220, 82, 98, 122);
 			drawRoundedBox(rect, 5, video::SColor(245, 17, 23, 35), bd, clip, true);
 		}
 		return;
@@ -750,7 +751,7 @@ void CModernLightSkin::draw3DSunkenPane(IGUIElement* element, video::SColor bgco
 			const float uiScale = std::min(::ygo::mainGame->xScale, ::ygo::mainGame->yScale);
 			const s32 rad = std::min<s32>(11, std::max<s32>(7, static_cast<s32>(9.0f * uiScale + 0.5f)));
 			drawSoftShadow(rect, rad, clip);
-			drawRoundedBox(rect, rad, video::SColor(246, 15, 22, 36), video::SColor(195, 56, 160, 224), clip, true);
+			drawRoundedBox(rect, rad, video::SColor(246, 15, 22, 36), video::SColor(195, 56, 189, 248), clip, true);
 			const s32 inset = std::max<s32>(5, rad - 1);
 			const s32 accentH = std::max<s32>(2, static_cast<s32>(2.5f * uiScale + 0.5f));
 			if(rect.getWidth() > inset * 2 + 4 && rect.getHeight() > accentH + 6) {
@@ -798,7 +799,7 @@ void CModernLightSkin::draw3DSunkenPane(IGUIElement* element, video::SColor bgco
 		? video::SColor(190, 20, 27, 40)
 		: video::SColor(248, 15, 21, 33);
 	video::SColor border = focused
-		? video::SColor(255, 10, 132, 255)
+		? video::SColor(255, 56, 189, 248)
 		: (hov ? video::SColor(235, 100, 116, 139) : video::SColor(200, 56, 70, 94));
 	drawRoundedBox(rect, 6, fill, border, clip, fillBackGround);
 }
@@ -853,7 +854,7 @@ core::rect<s32> CModernLightSkin::draw3DWindowBackground(IGUIElement* element, b
 			return *checkClientArea;
 		}
 
-		video::SColor frameBd(195, 56, 160, 224);
+		video::SColor frameBd(195, 56, 189, 248);
 		video::SColor accentCol(235, 56, 189, 248);
 		video::SColor badgeFill(242, 20, 76, 124);
 		video::SColor badgeBd(245, 56, 189, 248);

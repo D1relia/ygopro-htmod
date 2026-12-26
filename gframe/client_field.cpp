@@ -414,7 +414,7 @@ void ClientField::SetCardListLabel(irr::gui::IGUIStaticText* label, ClientCard* 
 		if(selecting_card && select_continuous)
 			label->setBackgroundColor(0xe6232e42);
 		else if(selecting_card && pcard->is_selected)
-			label->setBackgroundColor(0xf20a84ff);
+			label->setBackgroundColor(0xf2144c7c);
 		else if(isOpp)
 			label->setBackgroundColor(0xe6541f2e);
 		else
