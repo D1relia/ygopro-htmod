@@ -936,16 +936,16 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
               </label>
             </div>
 
-            <div className="row-between" style={{ marginTop: "auto", gap: 8, flexShrink: 0 }}>
+            <div style={{ marginTop: "auto", display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
               <button
-                className="btn btn--ghost"
-                style={{ padding: "6px 10px", fontSize: 12, flexShrink: 0 }}
+                className="btn btn--crimson"
+                style={{ padding: "7px 14px", fontSize: 12.5, flexShrink: 0 }}
                 disabled={!canPlay || decks.length === 0}
                 onClick={() => setShowPracticeModal(true)}
-                title="离线自选起手演牌，支持手坑抗压木桩"
+                title="离线自选起手练习，支持手坑抗压木桩"
               >
-                <Sparkles size={13} color="#38BDF8" />
-                自选起手
+                <Sparkles size={14} />
+                自选起手练习
               </button>
               <button
                 className="btn btn--primary"
@@ -1414,7 +1414,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
           onLaunched={(pid, htMode) => {
             setNotice({
               kind: "ok",
-              text: `已启动离线自选起手演牌（${htMode ? "手坑抗压木桩" : "空过演牌木桩"}，PID: ${pid}）`,
+              text: `已启动离线自选起手练习（${htMode ? "手坑抗压木桩" : "空过演牌木桩"}，PID: ${pid}）`,
             });
           }}
         />

@@ -177,10 +177,10 @@ export function CustomHandPracticeModal({
         className="modal-card practice-modal"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="row-between" style={{ gap: 10 }}>
+        <div className="row-between" style={{ gap: 10, flexShrink: 0 }}>
           <h3 className="card-title" style={{ margin: 0, fontSize: 15 }}>
-            <Sparkles size={16} color="#38BDF8" />
-            自选起手演牌（离线跨平台）
+            <Sparkles size={16} color="var(--crimson)" />
+            自选起手练习
           </h3>
           <button className="btn btn--ghost btn--xs" onClick={onClose} title="关闭">
             <X size={14} />
@@ -289,7 +289,7 @@ export function CustomHandPracticeModal({
 
         {/* Deck card pool */}
         <div className="practice-pool-wrap">
-          <div className="row-between" style={{ marginBottom: 6, gap: 8 }}>
+          <div className="row-between" style={{ marginBottom: 6, gap: 8, flexShrink: 0 }}>
             <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
               主卡组 ({mainCount} 张) · 点击卡片加入起手
             </span>
@@ -392,7 +392,7 @@ export function CustomHandPracticeModal({
           </div>
         )}
 
-        <div className="row-between" style={{ gap: 8 }}>
+        <div className="row-between" style={{ gap: 8, flexShrink: 0 }}>
           <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
             本地内置 NetServer 驱动，Windows / macOS 均可用
           </span>
@@ -402,12 +402,12 @@ export function CustomHandPracticeModal({
             </button>
             <button
               type="button"
-              className="btn btn--primary"
+              className="btn btn--crimson"
               disabled={launching || !deckRel}
               onClick={() => void handleLaunch()}
             >
               <Play size={14} />
-              {launching ? "正在启动…" : "开始自选起手演牌"}
+              {launching ? "正在启动…" : "开始自选起手练习"}
             </button>
           </div>
         </div>
