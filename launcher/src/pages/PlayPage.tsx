@@ -617,7 +617,11 @@ export function PlayPage({
       ) : subTab === "lobby" ? (
         <LobbyTab overview={overview} onRefreshOverview={onRefresh} />
       ) : (
-        <DecksReplaysTab overview={overview} onRefreshOverview={onRefresh} />
+        <DecksReplaysTab
+          overview={overview}
+          myUsername={account.username}
+          onRefreshOverview={onRefresh}
+        />
       )}
 
       {showLogin && (

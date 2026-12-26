@@ -27,8 +27,9 @@ use kernel::{
 use locks::ProcessTracker;
 use logger::{read_tail_lines, AppLogger, LogEntry};
 use match_tracker::{
-    build_enriched_arena_profile, export_match_deck_to_ydk, resolve_card_previews,
-    save_match_override, CardPreviewInfo, EnrichedArenaProfile, MatchOverride,
+    build_enriched_arena_profile, export_match_deck_to_ydk, list_enriched_replays,
+    resolve_card_previews, save_match_override, CardPreviewInfo, EnrichedArenaProfile,
+    EnrichedReplaySummary, MatchOverride,
 };
 use migration::{cleanup_old_data_directories, migrate_data_directories};
 use mycard_arena::{
@@ -1083,6 +1084,33 @@ fn list_local_replays_cmd(state: State<'_, AppState>) -> Result<Vec<ReplaySummar
 }
 
 #[tauri::command]
+async fn list_enriched_replays_cmd(
+    state: State<'_, AppState>,
+    my_username: Option<String>,
+) -> Result<Vec<EnrichedReplaySummary>, String> {
+    let cfg = snapshot_config(&state)?;
+    let (official, pre) = resolve_active_snapshots(&cfg)
+        .map(|(o, p)| (Some(o), p))
+        .unwrap_or((None, None));
+    let userdata = cfg.userdata_dir();
+    let overlays = cfg.overlays_dir();
+    let enable_sc = cfg.enable_sc_official;
+
+    tokio::task::spawn_blocking(move || {
+        list_enriched_replays(
+            &userdata,
+            official.as_deref(),
+            pre.as_deref(),
+            &overlays,
+            enable_sc,
+            my_username.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("读取本地录像索引线程异常: {e}"))
+}
+
+#[tauri::command]
 fn delete_local_decks_cmd(
     state: State<'_, AppState>,
     rel_paths: Vec<String>,
@@ -1390,6 +1418,7 @@ pub fn run() {
             list_local_decks_cmd,
             validate_deck_cmd,
             list_local_replays_cmd,
+            list_enriched_replays_cmd,
             delete_local_decks_cmd,
             delete_local_replays_cmd,
             list_deck_categories_cmd,

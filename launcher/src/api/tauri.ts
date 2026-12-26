@@ -11,6 +11,7 @@ import type {
   DeckValidationResult,
   DiagnosticsInfo,
   EnrichedArenaProfile,
+  EnrichedReplaySummary,
   GameExitedEvent,
   ImportReport,
   MatchOverridePatch,
@@ -101,6 +102,10 @@ export const api = {
       lflistTitle: lflistTitle || null,
     }),
   listLocalReplays: () => invoke<ReplaySummary[]>("list_local_replays_cmd"),
+  listEnrichedReplays: (myUsername?: string | null) =>
+    invoke<EnrichedReplaySummary[]>("list_enriched_replays_cmd", {
+      myUsername: myUsername ?? null,
+    }),
   deleteLocalDecks: (relPaths: string[]) =>
     invoke<number>("delete_local_decks_cmd", { relPaths }),
   deleteLocalReplays: (fileNames: string[]) =>

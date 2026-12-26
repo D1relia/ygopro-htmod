@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Layers,
   Film,
@@ -15,22 +15,74 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes } from "../api/tauri";
+import { MatchDetailModal } from "./MatchDetailModal";
 import type {
   AppOverview,
+  CardPreviewInfo,
   DeckSummary,
   DeckValidationResult,
-  ReplaySummary,
+  EnrichedMatchRecord,
+  EnrichedReplaySummary,
 } from "../types/api";
 
 interface DecksReplaysTabProps {
   overview: AppOverview;
+  myUsername?: string | null;
   onRefreshOverview: () => Promise<void>;
 }
 
 const ALL_CAT = "__ALL__";
 const UNCATEGORIZED = "__NONE__";
 
-export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTabProps) {
+function replayToMatchRecord(r: EnrichedReplaySummary): EnrichedMatchRecord {
+  const resultLabel =
+    r.result === "win"
+      ? "胜利"
+      : r.result === "lose"
+      ? "败北"
+      : r.result === "draw"
+      ? "平局"
+      : "未知";
+  return {
+    match_key: `replay:${r.file_name}`,
+    time: r.modified_at,
+    timestamp_ms: r.modified_ms,
+    end_timestamp_ms: r.modified_ms,
+    opponent: r.perspective_known ? r.opp_name : `${r.my_name} vs ${r.opp_name}`,
+    result: resultLabel,
+    my_score: null,
+    opp_score: null,
+    has_delta: false,
+    delta: 0,
+    pt_after: null,
+    source: r.perspective_known ? "replay" : "replay_third_party",
+    my_deck_name: r.my_deck_name || "未知卡组",
+    opp_deck_name: r.opp_deck_name || "未知卡组",
+    note: r.name,
+    games: [
+      {
+        game_index: 1,
+        went_first: r.went_first,
+        result: r.result,
+        win_reason: 0,
+        start_time: r.start_time,
+        my_hand: r.my_hand,
+        opp_hand: r.opp_hand,
+        my_main: r.my_main,
+        my_extra: r.my_extra,
+        opp_main: r.opp_main,
+        opp_extra: r.opp_extra,
+        replay_file: r.file_name,
+      },
+    ],
+  };
+}
+
+export function DecksReplaysTab({
+  overview,
+  myUsername,
+  onRefreshOverview,
+}: DecksReplaysTabProps) {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [dirCategories, setDirCategories] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>(ALL_CAT);
@@ -50,21 +102,78 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
   const [catBusy, setCatBusy] = useState(false);
   const [catNotice, setCatNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  const [replays, setReplays] = useState<ReplaySummary[]>([]);
+  const [replays, setReplays] = useState<EnrichedReplaySummary[]>([]);
   const [replayFilter, setReplayFilter] = useState("");
   const [replayManageMode, setReplayManageMode] = useState(false);
   const [checkedReplays, setCheckedReplays] = useState<Set<string>>(new Set());
+  const [detailReplay, setDetailReplay] = useState<EnrichedReplaySummary | null>(null);
+  const [cardPreviews, setCardPreviews] = useState<Map<number, CardPreviewInfo>>(new Map());
+
+  const replayScrollRef = useRef<HTMLDivElement | null>(null);
+  const requestedIdsRef = useRef<Set<number>>(new Set());
+  const pendingIdsRef = useRef<Set<number>>(new Set());
+  const flushTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const canPlay = overview.kernel_ready && overview.resources_ready;
 
-  const loadAll = async () => {
+  const enqueueCardIds = useCallback((ids: number[]) => {
+    let added = false;
+    for (const id of ids) {
+      if (id > 0 && !requestedIdsRef.current.has(id) && !pendingIdsRef.current.has(id)) {
+        pendingIdsRef.current.add(id);
+        added = true;
+      }
+    }
+    if (!added || flushTimerRef.current !== null) return;
+    flushTimerRef.current = window.setTimeout(() => {
+      flushTimerRef.current = null;
+      const batch = Array.from(pendingIdsRef.current);
+      pendingIdsRef.current.clear();
+      if (batch.length === 0) return;
+      for (const id of batch) requestedIdsRef.current.add(id);
+
+      const chunks: number[][] = [];
+      for (let i = 0; i < batch.length; i += 30) {
+        chunks.push(batch.slice(i, i + 30));
+      }
+      for (const chunk of chunks) {
+        api
+          .getCardsPreview(chunk, true)
+          .then((items) => {
+            if (!mountedRef.current || items.length === 0) return;
+            setCardPreviews((prev) => {
+              const next = new Map(prev);
+              for (const item of items) next.set(item.id, item);
+              return next;
+            });
+          })
+          .catch(() => {
+            for (const id of chunk) requestedIdsRef.current.delete(id);
+          });
+      }
+    }, 60);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const loadAll = useCallback(async () => {
     try {
       const [dList, rList, cList] = await Promise.all([
         api.listLocalDecks(),
-        api.listLocalReplays(),
+        api.listEnrichedReplays(myUsername),
         api.listDeckCategories(),
       ]);
       setDecks(dList);
@@ -85,11 +194,28 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
     } catch (e) {
       setNotice({ kind: "error", text: String(e) });
     }
-  };
+  }, [myUsername]);
 
   useEffect(() => {
     void loadAll();
-  }, []);
+  }, [loadAll]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    api
+      .onGameExited((evt) => {
+        if (evt.mode === "deck" || evt.mode === "replay") {
+          void loadAll();
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [loadAll]);
 
   useEffect(() => {
     if (!selectedDeck || !overview.resources_ready) {
@@ -159,8 +285,57 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
   const filteredReplays = useMemo(() => {
     const q = replayFilter.trim().toLowerCase();
     if (!q) return replays;
-    return replays.filter((r) => r.name.toLowerCase().includes(q));
+    return replays.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.file_name.toLowerCase().includes(q) ||
+        r.opp_name.toLowerCase().includes(q) ||
+        r.my_name.toLowerCase().includes(q) ||
+        r.opp_deck_name.toLowerCase().includes(q) ||
+        r.my_deck_name.toLowerCase().includes(q)
+    );
   }, [replays, replayFilter]);
+
+  const replayByFile = useMemo(() => {
+    const map = new Map<string, EnrichedReplaySummary>();
+    for (const r of filteredReplays) map.set(r.file_name, r);
+    return map;
+  }, [filteredReplays]);
+
+  useEffect(() => {
+    if (filteredReplays.length === 0) return;
+    const initialIds: number[] = [];
+    for (const r of filteredReplays.slice(0, 8)) {
+      if (r.parsed) {
+        initialIds.push(...r.my_hand, ...r.opp_hand);
+      }
+    }
+    if (initialIds.length > 0) enqueueCardIds(initialIds);
+  }, [filteredReplays, enqueueCardIds]);
+
+  useEffect(() => {
+    const root = replayScrollRef.current;
+    if (!root || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const ids: number[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const fileName = entry.target.getAttribute("data-replay-file");
+          if (!fileName) continue;
+          const r = replayByFile.get(fileName);
+          if (r && r.parsed) {
+            ids.push(...r.my_hand, ...r.opp_hand);
+          }
+        }
+        if (ids.length > 0) enqueueCardIds(ids);
+      },
+      { root, rootMargin: "220px 0px" }
+    );
+    const nodes = root.querySelectorAll("[data-replay-file]");
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [replayByFile, enqueueCardIds]);
 
   const allFilteredDecksChecked =
     filteredDecks.length > 0 && filteredDecks.every((d) => checkedDecks.has(d.rel_path));
@@ -606,7 +781,7 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
               style={{ minHeight: 34, padding: "4px 10px", fontSize: 12.5, flex: 1, minWidth: 0 }}
               value={replayFilter}
               onChange={(e) => setReplayFilter(e.target.value)}
-              placeholder="搜索录像文件名"
+              placeholder="搜索对手、卡组或录像名"
             />
           </div>
 
@@ -631,7 +806,7 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
             </div>
           )}
 
-          <div className="dr-scroll">
+          <div className="dr-scroll" ref={replayScrollRef}>
             {filteredReplays.length === 0 ? (
               <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "12px 2px" }}>
                 未找到录像
@@ -639,10 +814,33 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
             ) : (
               filteredReplays.map((r) => {
                 const isChecked = checkedReplays.has(r.file_name);
+                const hasHands =
+                  r.parsed && (r.my_hand.length > 0 || r.opp_hand.length > 0);
+                const renderMiniCards = (ids: number[]) => (
+                  <div className="replay-mini-cards">
+                    {ids.slice(0, 5).map((cid, idx) => {
+                      const info = cardPreviews.get(cid);
+                      return (
+                        <div
+                          key={`${cid}-${idx}`}
+                          className="replay-mini-art"
+                          title={info?.name ?? `#${cid}`}
+                        >
+                          {info?.image_data_url ? (
+                            <img src={info.image_data_url} alt={info.name} />
+                          ) : (
+                            <span>{info?.type_label?.slice(0, 1) || "·"}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
                 return (
                   <div
                     key={r.file_name}
-                    className={`list-item dr-item ${
+                    data-replay-file={r.file_name}
+                    className={`list-item replay-card ${
                       replayManageMode && isChecked ? "list-item--active" : ""
                     }`}
                     style={{ cursor: replayManageMode ? "pointer" : "default" }}
@@ -650,32 +848,117 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
                       if (replayManageMode) toggleReplayCheck(r.file_name);
                     }}
                   >
-                    <div className="row-gap" style={{ gap: 8, minWidth: 0, flexWrap: "nowrap" }}>
-                      {replayManageMode && (
-                        <input
-                          type="checkbox"
-                          className="dr-item__check"
-                          checked={isChecked}
-                          onChange={() => toggleReplayCheck(r.file_name)}
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      )}
-                      <div style={{ minWidth: 0 }}>
-                        <div className="list-item__title">{r.name}</div>
-                        <div className="list-item__meta">
-                          {r.modified_at} · {formatBytes(r.size_bytes)}
+                    <div className="replay-card__head">
+                      <div className="row-gap" style={{ gap: 7, minWidth: 0, flex: 1, flexWrap: "nowrap" }}>
+                        {replayManageMode && (
+                          <input
+                            type="checkbox"
+                            className="dr-item__check"
+                            checked={isChecked}
+                            onChange={() => toggleReplayCheck(r.file_name)}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        )}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          {r.parsed ? (
+                            <>
+                              <div className="replay-card__decks">
+                                <span className="match-deck--me">
+                                  {r.my_deck_name || "未知卡组"}
+                                </span>
+                                <span className="match-vs">VS</span>
+                                <span className="match-deck--opp">
+                                  {r.opp_deck_name || "未知卡组"}
+                                </span>
+                                <span className="replay-tag">
+                                  {r.perspective_known
+                                    ? r.went_first
+                                      ? "先攻"
+                                      : "后攻"
+                                    : "先/后"}
+                                </span>
+                                {r.result === "win" && (
+                                  <span className="replay-tag replay-tag--win">胜</span>
+                                )}
+                                {r.result === "lose" && (
+                                  <span className="replay-tag replay-tag--lose">负</span>
+                                )}
+                              </div>
+                              <div className="replay-card__meta">
+                                {r.perspective_known
+                                  ? `对手：${r.opp_name}`
+                                  : `${r.my_name} vs ${r.opp_name}`}
+                                {" · "}
+                                {r.name}
+                                {" · "}
+                                {r.modified_at}
+                                {" · "}
+                                {formatBytes(r.size_bytes)}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="list-item__title">{r.name}</div>
+                              <div className="list-item__meta">
+                                {r.modified_at} · {formatBytes(r.size_bytes)}
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
+                      {!replayManageMode && (
+                        <div className="row-gap" style={{ gap: 5, flexShrink: 0, flexWrap: "nowrap" }}>
+                          {r.parsed && (
+                            <button
+                              className="btn btn--xs"
+                              style={{ padding: "3px 8px" }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDetailReplay(r);
+                              }}
+                            >
+                              起手
+                            </button>
+                          )}
+                          <button
+                            className="btn btn--primary btn--xs"
+                            style={{ padding: "3px 9px" }}
+                            disabled={!canPlay}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handlePlayReplay(r.file_name);
+                            }}
+                          >
+                            播放
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {!replayManageMode && (
-                      <button
-                        className="btn btn--primary btn--xs"
-                        style={{ flexShrink: 0, padding: "4px 10px" }}
-                        disabled={!canPlay}
-                        onClick={() => void handlePlayReplay(r.file_name)}
+
+                    {hasHands && (
+                      <div
+                        className="replay-mini-hands"
+                        onClick={(e) => {
+                          if (replayManageMode) return;
+                          e.stopPropagation();
+                          setDetailReplay(r);
+                        }}
+                        title="点击查看高清起手与完整卡组"
                       >
-                        播放
-                      </button>
+                        <div className="replay-mini-side">
+                          <span className="replay-mini-label replay-mini-label--me">
+                            {r.perspective_known ? "我" : "P1"}
+                          </span>
+                          {renderMiniCards(r.my_hand)}
+                        </div>
+                        <span className="replay-mini-divider" />
+                        <div className="replay-mini-side">
+                          <span className="replay-mini-label replay-mini-label--opp">
+                            {r.perspective_known ? "对" : "P2"}
+                          </span>
+                          {renderMiniCards(r.opp_hand)}
+                        </div>
+                      </div>
                     )}
                   </div>
                 );
@@ -816,6 +1099,13 @@ export function DecksReplaysTab({ overview, onRefreshOverview }: DecksReplaysTab
             </div>
           </div>
         </div>
+      )}
+      {detailReplay && (
+        <MatchDetailModal
+          matchRecord={replayToMatchRecord(detailReplay)}
+          canPlay={canPlay}
+          onClose={() => setDetailReplay(null)}
+        />
       )}
     </div>
   );

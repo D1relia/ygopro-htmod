@@ -249,18 +249,20 @@ bool ReplayMode::StartDuel() {
 void ReplayMode::EndDuel() {
 	end_duel(pduel);
 	if(!is_closing) {
-		mainGame->actionSignal.Reset();
-		mainGame->gMutex.lock();
-		mainGame->stMessage->setText(dataManager.GetSysString(1501));
-		mainGame->HideElement(mainGame->wCardSelect);
-		mainGame->PopupElement(mainGame->wMessage);
-		mainGame->gMutex.unlock();
-		if(auto_watch_mode) {
-			mainGame->actionSignal.Wait(2000);
-			mainGame->device->closeDevice();
-		}
-		else {
-			mainGame->actionSignal.Wait();
+		if(!(exit_pending && mainGame->exit_on_return)) {
+			mainGame->actionSignal.Reset();
+			mainGame->gMutex.lock();
+			mainGame->stMessage->setText(dataManager.GetSysString(1501));
+			mainGame->HideElement(mainGame->wCardSelect);
+			mainGame->PopupElement(mainGame->wMessage);
+			mainGame->gMutex.unlock();
+			if(auto_watch_mode) {
+				mainGame->actionSignal.Wait(2000);
+				mainGame->device->closeDevice();
+			}
+			else {
+				mainGame->actionSignal.Wait();
+			}
 		}
 		mainGame->gMutex.lock();
 		mainGame->dInfo.isStarted = false;

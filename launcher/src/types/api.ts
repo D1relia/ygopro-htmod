@@ -388,6 +388,29 @@ export interface ReplaySummary {
   modified_at: string;
 }
 
+export interface EnrichedReplaySummary {
+  name: string;
+  file_name: string;
+  size_bytes: number;
+  modified_ms: number;
+  modified_at: string;
+  parsed: boolean;
+  perspective_known: boolean;
+  start_time: number;
+  my_name: string;
+  opp_name: string;
+  my_deck_name: string;
+  opp_deck_name: string;
+  went_first: boolean;
+  result: "win" | "lose" | "draw" | "unknown" | string;
+  my_hand: number[];
+  opp_hand: number[];
+  my_main: number[];
+  my_extra: number[];
+  opp_main: number[];
+  opp_extra: number[];
+}
+
 export interface SrvproRoomOptions {
   mode: "M" | "S" | "T";
   rule_ot?: string;

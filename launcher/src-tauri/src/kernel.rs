@@ -378,17 +378,18 @@ pub fn build_launch_args_v2(
                 args.push("--deck-category".to_string());
                 args.push(cat.to_string());
             }
-            args.push("-k".to_string());
             args.push("-d".to_string());
             if let Some(d) = deck.as_deref().filter(|s| !s.is_empty()) {
                 args.push(d.to_string());
             }
         }
         LaunchMode::Replay { file } => {
-            args.push("-k".to_string());
-            args.push("-r".to_string());
             if let Some(f) = file.as_deref().filter(|s| !s.is_empty()) {
+                args.push("-r".to_string());
                 args.push(f.to_string());
+            } else {
+                args.push("-k".to_string());
+                args.push("-r".to_string());
             }
         }
         LaunchMode::JoinServer {
@@ -655,7 +656,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(deck_args[0], "--workdir");
-        assert_eq!(&deck_args[deck_args.len() - 2..], &["-k", "-d"]);
+        assert_eq!(deck_args.last().map(String::as_str), Some("-d"));
+        assert!(!deck_args.contains(&"-k".to_string()));
         let jp_idx = deck_args.iter().position(|a| a.contains("pics_jp")).unwrap();
         let sc_idx = deck_args.iter().position(|a| a.contains("sc_official")).unwrap();
         assert!(jp_idx < sc_idx);
@@ -675,6 +677,23 @@ mod tests {
         assert_eq!(&replay_args[replay_args.len() - 2..], &["-k", "-r"]);
         assert!(!replay_args.contains(&pre.to_string_lossy().to_string()));
         assert!(!replay_args.iter().any(|a| a.contains("sc_official")));
+
+        let replay_file_args = build_launch_args_v2(
+            &official,
+            &userdata,
+            Some(&assets),
+            Some(&pre),
+            Some(&overlays),
+            false,
+            "default",
+            false,
+            &LaunchMode::Replay {
+                file: Some("match1.yrp".to_string()),
+            },
+        )
+        .unwrap();
+        assert_eq!(&replay_file_args[replay_file_args.len() - 2..], &["-r", "match1.yrp"]);
+        assert!(!replay_file_args.contains(&"-k".to_string()));
 
         let main_args = build_launch_args(&official, &userdata, None, None, None, false, "default", false, "main").unwrap();
         assert!(!main_args.contains(&"-k".to_string()));

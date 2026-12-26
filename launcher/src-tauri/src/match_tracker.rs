@@ -195,6 +195,59 @@ pub struct CardPreviewInfo {
     pub image_data_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct EnrichedReplaySummary {
+    pub name: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub modified_ms: u64,
+    pub modified_at: String,
+    pub parsed: bool,
+    pub perspective_known: bool,
+    pub start_time: i64,
+    pub my_name: String,
+    pub opp_name: String,
+    pub my_deck_name: String,
+    pub opp_deck_name: String,
+    pub went_first: bool,
+    pub result: String, // "win" | "lose" | "draw" | "unknown"
+    pub my_hand: Vec<u32>,
+    pub opp_hand: Vec<u32>,
+    pub my_main: Vec<u32>,
+    pub my_extra: Vec<u32>,
+    pub opp_main: Vec<u32>,
+    pub opp_extra: Vec<u32>,
+}
+
+const REPLAY_INDEX_CACHE_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct CachedReplayEntry {
+    pub size_bytes: u64,
+    pub modified_ms: u64,
+    pub parsed: bool,
+    #[serde(default)]
+    pub start_time: i64,
+    #[serde(default)]
+    pub players: Vec<String>,
+    #[serde(default)]
+    pub detected_decks: Vec<String>,
+    #[serde(default)]
+    pub hands: Vec<Vec<u32>>,
+    #[serde(default)]
+    pub decks_main: Vec<Vec<u32>>,
+    #[serde(default)]
+    pub decks_extra: Vec<Vec<u32>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct ReplayIndexCacheFile {
+    pub version: u32,
+    pub catalog_sig: String,
+    #[serde(default)]
+    pub entries: HashMap<String, CachedReplayEntry>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedReplayInfo {
     pub file_name: String,
@@ -1294,6 +1347,318 @@ pub fn export_match_deck_to_ydk(
     Ok(rel)
 }
 
+fn replay_index_cache_path(userdata_dir: &Path) -> PathBuf {
+    userdata_dir.join("replay_index_cache.json")
+}
+
+pub fn list_enriched_replays(
+    userdata_dir: &Path,
+    official_snapshot: Option<&Path>,
+    prerelease_snapshot: Option<&Path>,
+    overlays_dir: &Path,
+    enable_sc_official: bool,
+    my_username: Option<&str>,
+) -> Vec<EnrichedReplaySummary> {
+    let raw_replays = crate::decks_replays::list_local_replays(userdata_dir);
+    if raw_replays.is_empty() {
+        return Vec::new();
+    }
+
+    let catalog_sig = format!(
+        "v{}|{}|{}|{}",
+        REPLAY_INDEX_CACHE_VERSION,
+        official_snapshot
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("none"),
+        prerelease_snapshot
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("none"),
+        enable_sc_official
+    );
+
+    let cache_path = replay_index_cache_path(userdata_dir);
+    let mut cache: ReplayIndexCacheFile = fs::read_to_string(&cache_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .filter(|c: &ReplayIndexCacheFile| {
+            c.version == REPLAY_INDEX_CACHE_VERSION && c.catalog_sig == catalog_sig
+        })
+        .unwrap_or_else(|| ReplayIndexCacheFile {
+            version: REPLAY_INDEX_CACHE_VERSION,
+            catalog_sig: catalog_sig.clone(),
+            entries: HashMap::new(),
+        });
+
+    let mut missed_indices: Vec<usize> = Vec::new();
+    for (idx, r) in raw_replays.iter().enumerate() {
+        let hit = cache
+            .entries
+            .get(&r.file_name)
+            .map(|e| e.size_bytes == r.size_bytes && e.modified_ms == r.modified_ms)
+            .unwrap_or(false);
+        if !hit {
+            missed_indices.push(idx);
+        }
+    }
+
+    let mut dirty = false;
+    if !missed_indices.is_empty() {
+        let catalog = official_snapshot.map(|off| {
+            CardCatalog::load(off, prerelease_snapshot, overlays_dir, enable_sc_official)
+        });
+        let replay_dir = userdata_dir.join("replay");
+        for idx in missed_indices {
+            let r = &raw_replays[idx];
+            let path = replay_dir.join(&r.file_name);
+            let entry = match fs::read(&path)
+                .ok()
+                .and_then(|bytes| parse_yrp_bytes(&r.file_name, &bytes))
+            {
+                Some(info) => {
+                    let detected_decks: Vec<String> = (0..2)
+                        .map(|slot| {
+                            let main = info.decks_main.get(slot).map(Vec::as_slice).unwrap_or(&[]);
+                            let extra = info.decks_extra.get(slot).map(Vec::as_slice).unwrap_or(&[]);
+                            catalog
+                                .as_ref()
+                                .map(|c| c.detect_archetype(main, extra))
+                                .unwrap_or_else(|| "未知卡组".to_string())
+                        })
+                        .collect();
+                    CachedReplayEntry {
+                        size_bytes: r.size_bytes,
+                        modified_ms: r.modified_ms,
+                        parsed: true,
+                        start_time: info.start_time,
+                        players: info.players,
+                        detected_decks,
+                        hands: info.hands,
+                        decks_main: info.decks_main,
+                        decks_extra: info.decks_extra,
+                    }
+                }
+                None => CachedReplayEntry {
+                    size_bytes: r.size_bytes,
+                    modified_ms: r.modified_ms,
+                    parsed: false,
+                    ..CachedReplayEntry::default()
+                },
+            };
+            cache.entries.insert(r.file_name.clone(), entry);
+            dirty = true;
+        }
+    }
+
+    let valid_files: HashSet<&str> = raw_replays.iter().map(|r| r.file_name.as_str()).collect();
+    let before_len = cache.entries.len();
+    cache.entries.retain(|k, _| valid_files.contains(k.as_str()));
+    if cache.entries.len() != before_len {
+        dirty = true;
+    }
+
+    if dirty {
+        let _ = fs::create_dir_all(userdata_dir);
+        let _ = write_atomic_json(&cache_path, &cache);
+    }
+
+    let mut tele_by_file: HashMap<String, RawTelemetryRecord> = HashMap::new();
+    for rec in load_telemetry_records(userdata_dir) {
+        let key = rec.replay_file.trim().to_ascii_lowercase();
+        if !key.is_empty() {
+            tele_by_file.insert(key, rec);
+        }
+    }
+
+    let mut my_names: Vec<String> = Vec::new();
+    if let Some(u) = my_username.map(str::trim).filter(|s| !s.is_empty()) {
+        my_names.push(u.to_ascii_lowercase());
+    }
+    let sys_nick = crate::system_conf::load_system_conf(userdata_dir).nickname;
+    let trimmed_nick = sys_nick.trim();
+    if !trimmed_nick.is_empty() && !trimmed_nick.eq_ignore_ascii_case("player") {
+        let lower = trimmed_nick.to_ascii_lowercase();
+        if !my_names.contains(&lower) {
+            my_names.push(lower);
+        }
+    }
+
+    let mut out = Vec::with_capacity(raw_replays.len());
+    for r in raw_replays {
+        let cached = cache.entries.get(&r.file_name);
+        let tele = tele_by_file.get(&r.file_name.to_ascii_lowercase());
+
+        if let Some(t) = tele {
+            let my_slot = if t.went_first { 0 } else { 1 };
+            let opp_slot = 1 - my_slot;
+            let cached_parsed = cached.map(|c| c.parsed).unwrap_or(false);
+
+            let pick_deck_name = |slot: usize| -> String {
+                cached
+                    .filter(|c| c.parsed)
+                    .and_then(|c| c.detected_decks.get(slot))
+                    .cloned()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "未知卡组".to_string())
+            };
+            let my_deck_clean = clean_deck_label(&t.my_deck_name);
+            let my_deck_name = if !my_deck_clean.is_empty() {
+                my_deck_clean
+            } else {
+                pick_deck_name(my_slot)
+            };
+            let opp_deck_name = pick_deck_name(opp_slot);
+
+            let fallback_vec = |getter: fn(&CachedReplayEntry) -> &Vec<Vec<u32>>, slot: usize| {
+                cached
+                    .filter(|c| c.parsed)
+                    .and_then(|c| getter(c).get(slot))
+                    .cloned()
+                    .unwrap_or_default()
+            };
+
+            let my_hand = if !t.my_hand.is_empty() {
+                t.my_hand.clone()
+            } else {
+                fallback_vec(|c| &c.hands, my_slot)
+            };
+            let opp_hand = if !t.opp_hand.is_empty() {
+                t.opp_hand.clone()
+            } else {
+                fallback_vec(|c| &c.hands, opp_slot)
+            };
+            let my_main = if !t.my_main.is_empty() {
+                t.my_main.clone()
+            } else {
+                fallback_vec(|c| &c.decks_main, my_slot)
+            };
+            let my_extra = if !t.my_extra.is_empty() {
+                t.my_extra.clone()
+            } else {
+                fallback_vec(|c| &c.decks_extra, my_slot)
+            };
+            let opp_main = if !t.opp_main.is_empty() {
+                t.opp_main.clone()
+            } else {
+                fallback_vec(|c| &c.decks_main, opp_slot)
+            };
+            let opp_extra = if !t.opp_extra.is_empty() {
+                t.opp_extra.clone()
+            } else {
+                fallback_vec(|c| &c.decks_extra, opp_slot)
+            };
+
+            let result = if t.result.trim().is_empty() {
+                "unknown".to_string()
+            } else {
+                t.result.trim().to_string()
+            };
+
+            out.push(EnrichedReplaySummary {
+                name: r.name,
+                file_name: r.file_name,
+                size_bytes: r.size_bytes,
+                modified_ms: r.modified_ms,
+                modified_at: r.modified_at,
+                parsed: true,
+                perspective_known: true,
+                start_time: if t.start_time > 0 {
+                    t.start_time
+                } else if cached_parsed {
+                    cached.map(|c| c.start_time).unwrap_or(0)
+                } else {
+                    0
+                },
+                my_name: t.my_name.clone(),
+                opp_name: t.opp_name.clone(),
+                my_deck_name,
+                opp_deck_name,
+                went_first: t.went_first,
+                result,
+                my_hand,
+                opp_hand,
+                my_main,
+                my_extra,
+                opp_main,
+                opp_extra,
+            });
+            continue;
+        }
+
+        if let Some(c) = cached.filter(|c| c.parsed && c.players.len() >= 2) {
+            let p0_lower = c.players[0].trim().to_ascii_lowercase();
+            let p1_lower = c.players[1].trim().to_ascii_lowercase();
+            let match_p0 = my_names.iter().any(|n| n == &p0_lower);
+            let match_p1 = my_names.iter().any(|n| n == &p1_lower);
+
+            let (my_slot, opp_slot, went_first, perspective_known) = if match_p0 {
+                (0, 1, true, true)
+            } else if match_p1 {
+                (1, 0, false, true)
+            } else {
+                (0, 1, true, false)
+            };
+
+            out.push(EnrichedReplaySummary {
+                name: r.name,
+                file_name: r.file_name,
+                size_bytes: r.size_bytes,
+                modified_ms: r.modified_ms,
+                modified_at: r.modified_at,
+                parsed: true,
+                perspective_known,
+                start_time: c.start_time,
+                my_name: c.players.get(my_slot).cloned().unwrap_or_default(),
+                opp_name: c.players.get(opp_slot).cloned().unwrap_or_default(),
+                my_deck_name: c
+                    .detected_decks
+                    .get(my_slot)
+                    .cloned()
+                    .unwrap_or_else(|| "未知卡组".to_string()),
+                opp_deck_name: c
+                    .detected_decks
+                    .get(opp_slot)
+                    .cloned()
+                    .unwrap_or_else(|| "未知卡组".to_string()),
+                went_first,
+                result: "unknown".to_string(),
+                my_hand: c.hands.get(my_slot).cloned().unwrap_or_default(),
+                opp_hand: c.hands.get(opp_slot).cloned().unwrap_or_default(),
+                my_main: c.decks_main.get(my_slot).cloned().unwrap_or_default(),
+                my_extra: c.decks_extra.get(my_slot).cloned().unwrap_or_default(),
+                opp_main: c.decks_main.get(opp_slot).cloned().unwrap_or_default(),
+                opp_extra: c.decks_extra.get(opp_slot).cloned().unwrap_or_default(),
+            });
+        } else {
+            out.push(EnrichedReplaySummary {
+                name: r.name,
+                file_name: r.file_name,
+                size_bytes: r.size_bytes,
+                modified_ms: r.modified_ms,
+                modified_at: r.modified_at,
+                parsed: false,
+                perspective_known: false,
+                start_time: 0,
+                my_name: String::new(),
+                opp_name: String::new(),
+                my_deck_name: String::new(),
+                opp_deck_name: String::new(),
+                went_first: true,
+                result: "unknown".to_string(),
+                my_hand: Vec::new(),
+                opp_hand: Vec::new(),
+                my_main: Vec::new(),
+                my_extra: Vec::new(),
+                opp_main: Vec::new(),
+                opp_extra: Vec::new(),
+            });
+        }
+    }
+
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1484,5 +1849,71 @@ mod tests {
         assert_eq!(merged[0].games.len(), 2);
         assert!(!merged[0].games[0].went_first);
         assert_eq!(merged[0].games[0].result, "win");
+    }
+
+    #[test]
+    fn list_enriched_replays_caches_and_resolves_perspective() {
+        let dir = std::env::temp_dir().join(format!(
+            "htmod_replay_index_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let replay_dir = dir.join("replay");
+        fs::create_dir_all(&replay_dir).unwrap();
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&encode_utf16_40("BLG Knight"));
+        payload.extend_from_slice(&encode_utf16_40("红裤衩靓仔"));
+        payload.extend_from_slice(&8000u32.to_le_bytes());
+        payload.extend_from_slice(&5u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        for base in [10000u32, 20000u32] {
+            payload.extend_from_slice(&40u32.to_le_bytes());
+            for i in 0..40u32 {
+                payload.extend_from_slice(&(base + i).to_le_bytes());
+            }
+            payload.extend_from_slice(&1u32.to_le_bytes());
+            payload.extend_from_slice(&(base + 900).to_le_bytes());
+        }
+        let mut comp_full = Vec::new();
+        lzma_rs::lzma_compress(&mut Cursor::new(&payload), &mut comp_full).unwrap();
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&REPLAY_ID_YRP2.to_le_bytes());
+        raw.extend_from_slice(&0x1362u32.to_le_bytes());
+        raw.extend_from_slice(&(REPLAY_COMPRESSED | REPLAY_UNIFORM).to_le_bytes());
+        raw.extend_from_slice(&0u32.to_le_bytes());
+        raw.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        raw.extend_from_slice(&1_735_000_000u32.to_le_bytes());
+        raw.extend_from_slice(&comp_full[0..5]);
+        raw.extend_from_slice(&[0u8; 3]);
+        for i in 1..=8u32 {
+            raw.extend_from_slice(&(i * 7654321).to_le_bytes());
+        }
+        raw.extend_from_slice(&[1u8; 16]);
+        raw.extend_from_slice(&comp_full[13..]);
+        fs::write(replay_dir.join("sample.yrp"), &raw).unwrap();
+
+        let overlays = dir.join("overlays");
+        let list1 = list_enriched_replays(&dir, None, None, &overlays, false, Some("红裤衩靓仔"));
+        assert_eq!(list1.len(), 1);
+        assert!(list1[0].parsed);
+        assert!(list1[0].perspective_known);
+        assert!(!list1[0].went_first);
+        assert_eq!(list1[0].my_name, "红裤衩靓仔");
+        assert_eq!(list1[0].opp_name, "BLG Knight");
+        assert_eq!(list1[0].my_hand.len(), 5);
+        assert_eq!(list1[0].opp_hand.len(), 5);
+        assert!(replay_index_cache_path(&dir).is_file());
+
+        let list2 = list_enriched_replays(&dir, None, None, &overlays, false, None);
+        assert_eq!(list2.len(), 1);
+        assert!(list2[0].parsed);
+        assert!(!list2[0].perspective_known);
+        assert!(list2[0].went_first);
+        assert_eq!(list2[0].my_name, "BLG Knight");
+        assert_eq!(list2[0].opp_name, "红裤衩靓仔");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

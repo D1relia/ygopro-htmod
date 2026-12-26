@@ -159,7 +159,11 @@ export function MatchDetailModal({
               </span>
             </div>
             <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-              对手：{matchRecord.opponent} · {matchRecord.time}
+              {matchRecord.source === "replay_third_party"
+                ? matchRecord.opponent
+                : `对手：${matchRecord.opponent}`}
+              {" · "}
+              {matchRecord.time}
               {matchRecord.has_delta
                 ? ` · D.P. ${matchRecord.delta >= 0 ? `+${matchRecord.delta.toFixed(1)}` : matchRecord.delta.toFixed(1)}`
                 : ""}
@@ -183,7 +187,8 @@ export function MatchDetailModal({
                     setNotice(null);
                   }}
                 >
-                  G{g.game_index} · {g.went_first ? "先攻" : "后攻"} ({r.label})
+                  G{g.game_index} · {g.went_first ? "先攻" : "后攻"}
+                  {g.result !== "unknown" ? ` (${r.label})` : ""}
                 </button>
               );
             })}
@@ -218,12 +223,16 @@ export function MatchDetailModal({
         {activeGame && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {renderHandRow(
-              `我方起手（${activeGame.went_first ? "先攻" : "后攻"}）`,
+              matchRecord.source === "replay_third_party"
+                ? "P1 起手（先攻）"
+                : `我方起手（${activeGame.went_first ? "先攻" : "后攻"}）`,
               "badge--cyan",
               activeGame.my_hand
             )}
             {renderHandRow(
-              `对手起手（${activeGame.went_first ? "后攻" : "先攻"}）`,
+              matchRecord.source === "replay_third_party"
+                ? "P2 起手（后攻）"
+                : `对手起手（${activeGame.went_first ? "后攻" : "先攻"}）`,
               "badge--crimson",
               activeGame.opp_hand
             )}
