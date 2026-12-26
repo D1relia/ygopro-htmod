@@ -76,6 +76,8 @@ pub struct SrvproRoomOptions {
     #[serde(default)]
     pub no_watch: bool,
     #[serde(default)]
+    pub no_banlist: bool,
+    #[serde(default)]
     pub room_name: String,
     #[serde(default)]
     pub ai_bot: Option<String>,
@@ -945,6 +947,9 @@ pub fn build_srvpro_password(opts: &SrvproRoomOptions) -> String {
     if opts.no_watch {
         flags.push("NW".to_string());
     }
+    if opts.no_banlist {
+        flags.push("NF".to_string());
+    }
     if let Some(bot) = ai_bot_opt {
         if bot.is_empty() || bot.eq_ignore_ascii_case("random") {
             return flags.join(",");
@@ -1015,10 +1020,27 @@ $whitelist
             no_check_deck: true,
             no_shuffle_deck: false,
             no_watch: false,
+            no_banlist: false,
             room_name: "htmod".to_string(),
             ai_bot: None,
         });
         assert_eq!(pw, "M,OT,TM240,NC#htmod");
+
+        let nf_pw = build_srvpro_password(&SrvproRoomOptions {
+            mode: "M".to_string(),
+            rule_ot: None,
+            start_lp: None,
+            start_hand: None,
+            draw_count: None,
+            time_limit: None,
+            no_check_deck: false,
+            no_shuffle_deck: false,
+            no_watch: false,
+            no_banlist: true,
+            room_name: "fun".to_string(),
+            ai_bot: None,
+        });
+        assert_eq!(nf_pw, "M,NF#fun");
 
         let ai_pw = build_srvpro_password(&SrvproRoomOptions {
             mode: "S".to_string(),
@@ -1030,6 +1052,7 @@ $whitelist
             no_check_deck: false,
             no_shuffle_deck: false,
             no_watch: false,
+            no_banlist: false,
             room_name: String::new(),
             ai_bot: Some("琪露诺".to_string()),
         });
@@ -1045,6 +1068,7 @@ $whitelist
             no_check_deck: false,
             no_shuffle_deck: true,
             no_watch: false,
+            no_banlist: false,
             room_name: String::new(),
             ai_bot: Some("琪露诺".to_string()),
         });
@@ -1060,6 +1084,7 @@ $whitelist
             no_check_deck: false,
             no_shuffle_deck: true,
             no_watch: false,
+            no_banlist: false,
             room_name: String::new(),
             ai_bot: Some("random".to_string()),
         });
@@ -1075,6 +1100,7 @@ $whitelist
             no_check_deck: false,
             no_shuffle_deck: false,
             no_watch: false,
+            no_banlist: false,
             room_name: String::new(),
             ai_bot: Some(String::new()),
         });

@@ -1379,7 +1379,7 @@ fn launch_server_room_cmd(
                 Some("T") => 2u8,
                 _ => 0u8,
             };
-            let rule = match opts_ref
+            let mut rule = match opts_ref
                 .and_then(|o| o.rule_ot.as_deref())
                 .map(|s| s.trim().to_ascii_uppercase())
                 .as_deref()
@@ -1389,6 +1389,10 @@ fn launch_server_room_cmd(
                 Some("SC") => 3u8,
                 _ => 0u8,
             };
+            if opts_ref.map(|o| o.no_banlist).unwrap_or(false) {
+                // In mycard/srvpro, options.rule == 2 forces options.lflist = -1 (无禁限).
+                rule = 2u8;
+            }
             let default_lp = if mode == 2 { 16000u16 } else { 8000u16 };
             let start_lp = opts_ref
                 .and_then(|o| o.start_lp)

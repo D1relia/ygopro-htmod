@@ -426,6 +426,7 @@ export interface SrvproRoomOptions {
   no_check_deck: boolean;
   no_shuffle_deck: boolean;
   no_watch: boolean;
+  no_banlist?: boolean;
   room_name: string;
   ai_bot?: string;
 }

@@ -60,6 +60,7 @@ interface RuleState {
   pool: "" | "OCG" | "TCG" | "OT" | "SC";
   timeLimit: number;
   startLp: number;
+  noBanlist: boolean;
   noCheck: boolean;
   noShuffle: boolean;
   noWatch: boolean;
@@ -106,13 +107,26 @@ const WATCH_SERVERS: WatchServer[] = [
 ];
 
 const BUILTIN_DUEL_SERVERS: ServerOption[] = [
-  { key: "ygo233", label: "233服 (s1.ygo233.com:233)", shortLabel: "233服", host: "s1.ygo233.com", port: 233 },
   {
-    key: "ygo233-pre",
-    label: "233先行服 (s1.ygo233.com:23333)",
-    shortLabel: "233先行服",
-    host: "s1.ygo233.com",
-    port: 23333,
+    key: "superpre",
+    label: "超先行服 (mygo.superpre.pro:888)",
+    shortLabel: "超先行服",
+    host: "mygo.superpre.pro",
+    port: 888,
+  },
+  {
+    key: "superpre2",
+    label: "超先行服2区 (mygo2.superpre.pro:888)",
+    shortLabel: "超先行服2区",
+    host: "mygo2.superpre.pro",
+    port: 888,
+  },
+  {
+    key: "duels-link",
+    label: "决斗编年史 (duels.link:2333)",
+    shortLabel: "决斗编年史",
+    host: "duels.link",
+    port: 2333,
   },
   {
     key: "mc-entertain",
@@ -151,6 +165,7 @@ function defaultRuleState(): RuleState {
     pool: "",
     timeLimit: 180,
     startLp: 8000,
+    noBanlist: false,
     noCheck: false,
     noShuffle: false,
     noWatch: false,
@@ -173,6 +188,7 @@ function parseRuleFlagsFromPassword(raw: string): RuleState {
     else if (tok === "T") next.mode = "T";
     else if (tok === "S") next.mode = "S";
     else if (tok === "OCG" || tok === "TCG" || tok === "OT" || tok === "SC") next.pool = tok;
+    else if (tok === "NF" || tok === "NOLFLIST") next.noBanlist = true;
     else if (tok === "NC") next.noCheck = true;
     else if (tok === "NS") next.noShuffle = true;
     else if (tok === "NW") next.noWatch = true;
@@ -201,6 +217,7 @@ function composePasswordWithRules(currentPw: string, rules: RuleState): string {
   if (rules.timeLimit > 0 && rules.timeLimit !== 180) tokens.push(`TIME${rules.timeLimit}`);
   const defaultLp = rules.mode === "T" ? 16000 : 8000;
   if (rules.startLp > 0 && rules.startLp !== defaultLp) tokens.push(`LP${rules.startLp}`);
+  if (rules.noBanlist) tokens.push("NF");
   if (rules.noCheck) tokens.push("NC");
   if (rules.noShuffle) tokens.push("NS");
   if (rules.noWatch) tokens.push("NW");
@@ -259,20 +276,22 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
   const [rooms, setRooms] = useState<WsRoom[]>([]);
   const [wsState, setWsState] = useState<"idle" | "connecting" | "open" | "error">("idle");
 
-  // Bot Practice state (default 233服 supports full AI,M,NS combos)
-  const [botServerKey, setBotServerKey] = useState("ygo233");
+  // Bot Practice state (default MyCard 超先行服 supports reliable AI# WindBot)
+  const [botServerKey, setBotServerKey] = useState("mc-super-pre");
   const [botCat, setBotCat] = useState(ALL_CAT);
   const [botDeck, setBotDeck] = useState("");
   const [botAi, setBotAi] = useState("random");
   const [botMode, setBotMode] = useState<"S" | "M">("S");
   const [botNoShuffle, setBotNoShuffle] = useState(false);
 
-  // Custom Duel state
+  // Custom Duel state (default 超先行服)
   const [duelServerKey, setDuelServerKey] = useState<string>(() => {
     try {
-      return window.localStorage.getItem(CUSTOM_SERVER_STORAGE_KEY) || "ygo233";
+      const saved = window.localStorage.getItem(CUSTOM_SERVER_STORAGE_KEY);
+      if (!saved || saved === "ygo233" || saved === "ygo233-pre") return "superpre";
+      return saved;
     } catch {
-      return "ygo233";
+      return "superpre";
     }
   });
   const [mycardDuelAction, setMycardDuelAction] = useState<1 | 5>(1);
@@ -295,16 +314,27 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const allServers = useMemo<ServerOption[]>(() => {
-    const custom: ServerOption[] = overview.custom_servers.map((c) => ({
-      key: `custom:${c.id}`,
-      label: `${c.name} (${c.host}:${c.port})`,
-      shortLabel: c.name,
-      host: c.host,
-      port: c.port,
-      isCustom: true,
-    }));
+    const builtinSet = new Set(
+      BUILTIN_DUEL_SERVERS.map((s) => `${s.host.trim().toLowerCase()}:${s.port}`)
+    );
+    const custom: ServerOption[] = overview.custom_servers
+      .filter((c) => !builtinSet.has(`${c.host.trim().toLowerCase()}:${c.port}`))
+      .map((c) => ({
+        key: `custom:${c.id}`,
+        label: `${c.name} (${c.host}:${c.port})`,
+        shortLabel: c.name,
+        host: c.host,
+        port: c.port,
+        isCustom: true,
+      }));
     return [...BUILTIN_DUEL_SERVERS, ...custom];
   }, [overview.custom_servers]);
+
+  useEffect(() => {
+    if (!allServers.some((s) => s.key === duelServerKey)) {
+      setDuelServerKey("superpre");
+    }
+  }, [allServers, duelServerKey]);
 
   const duelTarget = useMemo(
     () => allServers.find((s) => s.key === duelServerKey) ?? allServers[0],
@@ -557,7 +587,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
     setRules(parseRuleFlagsFromPassword(entry.password));
   };
 
-  const handleWatchOrJoinRoom = async (roomId: string, autoWatch: boolean) => {
+  const handleWatchOrJoinRoom = async (roomId: string, watchOnly: boolean) => {
     setNotice(null);
     try {
       const pid = await api.launchServerRoom({
@@ -566,12 +596,12 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
         password: roomId,
         nickname: customNickname.trim() || undefined,
         deckRelPath: duelDeck || undefined,
-        autoWatch,
+        autoWatch: false,
         mycardAction: 3,
       });
       setNotice({
         kind: "ok",
-        text: autoWatch
+        text: watchOnly
           ? `已启动观战 ${activeWatchServer.label} 房间（PID: ${pid}）`
           : `已加入 ${activeWatchServer.label} 房间（PID: ${pid}）`,
       });
@@ -634,6 +664,7 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                   no_check_deck: rules.noCheck,
                   no_shuffle_deck: rules.noShuffle,
                   no_watch: rules.noWatch,
+                  no_banlist: rules.noBanlist,
                   room_name: pw,
                 },
               })
@@ -705,8 +736,8 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
     const next = overview.custom_servers.filter((s) => s.id !== id);
     try {
       await api.saveCustomServers(next);
-      if (duelServerKey === `custom:${id}`) setDuelServerKey("ygo233");
-      if (botServerKey === `custom:${id}`) setBotServerKey("mc-entertain");
+      if (duelServerKey === `custom:${id}`) setDuelServerKey("superpre");
+      if (botServerKey === `custom:${id}`) setBotServerKey("mc-super-pre");
       setSrvNotice({ kind: "ok", text: "已删除自定义服务器" });
       await onRefreshOverview();
     } catch (e) {
@@ -905,8 +936,8 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
             <div className="row-between" style={{ marginTop: "auto", gap: 8, flexShrink: 0 }}>
               <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                 {isMyCardBotServer
-                  ? "MyCard 仅支持单局 AI# · 切 233服 可用 BO3/NS"
-                  : "跨平台在线 WindBot · 支持 BO3 与不洗切"}
+                  ? "MyCard 在线 WindBot（单局）· 支持超先行练牌"
+                  : "在线 WindBot 对练 · 支持 BO3 与不洗切"}
               </span>
               <button
                 className="btn btn--primary"
@@ -1125,8 +1156,8 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                 <div className="tabs">
                   {(
                     [
-                      ["S", "单局 (S)"],
                       ["M", "比赛 (M)"],
+                      ["S", "单局 (S)"],
                       ["T", "双打 (T)"],
                     ] as const
                   ).map(([code, label]) => (
@@ -1214,6 +1245,14 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                 <label className="checkbox-label" style={{ fontSize: 12 }}>
                   <input
                     type="checkbox"
+                    checked={rules.noBanlist}
+                    onChange={(e) => updateRule({ noBanlist: e.target.checked })}
+                  />
+                  无禁限 (NF)
+                </label>
+                <label className="checkbox-label" style={{ fontSize: 12 }}>
+                  <input
+                    type="checkbox"
                     checked={rules.noCheck}
                     onChange={(e) => updateRule({ noCheck: e.target.checked })}
                   />
@@ -1234,14 +1273,6 @@ export function LobbyTab({ overview, accountUsername, onRefreshOverview }: Lobby
                     onChange={(e) => updateRule({ noWatch: e.target.checked })}
                   />
                   禁止观战 (NW)
-                </label>
-                <label className="checkbox-label" style={{ fontSize: 12 }}>
-                  <input
-                    type="checkbox"
-                    checked={rules.priority}
-                    onChange={(e) => updateRule({ priority: e.target.checked })}
-                  />
-                  优先先行 (PR)
                 </label>
               </div>
             </div>
