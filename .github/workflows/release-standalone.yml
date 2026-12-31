@@ -645,9 +645,12 @@ jobs:
           npm install
           npx tauri build --target universal-apple-darwin --bundles dmg
 
-      - name: Verify Universal .app & DMG
+      - name: Verify Universal binary & DMG
         run: |
           APP_BIN="launcher/src-tauri/target/universal-apple-darwin/release/bundle/macos/YGOPro-HTmod.app/Contents/MacOS/ygopro-htmod-launcher"
+          if [ ! -f "$APP_BIN" ]; then
+            APP_BIN="launcher/src-tauri/target/universal-apple-darwin/release/ygopro-htmod-launcher"
+          fi
           lipo -info "$APP_BIN"
           ls -lh launcher/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
 
