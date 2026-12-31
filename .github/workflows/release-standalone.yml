@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'HTmod release version label (e.g. 1.25)'
+        description: 'HTmod release version label (e.g. 1.25.1)'
         required: false
-        default: '1.25'
+        default: '1.25.1'
       target_platform:
         description: 'Target platform(s) to build'
         required: false
@@ -543,7 +543,7 @@ jobs:
             if (Test-Path $cardsZipDst) { Remove-Item $cardsZipDst -Force }
           }
 
-          $ver = "${{ inputs.release_version || '1.25' }}"
+          $ver = "${{ inputs.release_version || '1.25.1' }}"
           $shortSha = $env:GITHUB_SHA.Substring(0, 8)
           $manifest = @{
             bundled = $true
@@ -611,7 +611,7 @@ jobs:
             rm -f "launcher/src-tauri/bundled/assets/cards.zip"
           }
 
-          VER="${{ inputs.release_version || '1.25' }}"
+          VER="${{ inputs.release_version || '1.25.1' }}"
           SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
           cat << EOF > launcher/src-tauri/bundled/bundle_manifest.json
           {
@@ -713,7 +713,7 @@ jobs:
           fi
 
           # 4. Generate unsigned manifest.json (sign locally via scripts/sign-release.ps1/.sh)
-          VER="${{ inputs.release_version || '1.25' }}"
+          VER="${{ inputs.release_version || '1.25.1' }}"
           SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-8)"
           LAUNCHER_VER="$(python3 -c 'import json; print(json.load(open("launcher/src-tauri/tauri.conf.json"))["version"])')"
 

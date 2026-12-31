@@ -1,5 +1,23 @@
 # YGOPro-HTmod 上下文与更新记录
 
+## v1.25.1 — 同步上游萌卡 / YGOPro 2027.1 与 KoishiPro 修复
+
+- **发布日期**：2026-12-31
+- **版本号**：HTmod 内核 **`v1.25.1`**（`HTMOD_VERSION = "1.25.1"`） / 独立启动器 **`v1.0.0`**
+- **分发标签**：GitHub Release **`1.25.1`**（标题：`Update 1.25.1`）
+- **核心变更**：
+  - **同步 `Fluorohydride/ygopro` 至 `56eb9559`（对齐萌卡 `1.036.2-21`）**：
+    - `ef9071f8`：在单人解谜（`gframe/single_mode.cpp`）和录像单人模式（`gframe/replay_mode.cpp` / `gframe/replay_mode.h`）调用 `get_message()` 前先通过 `get_message_length(pduel)` 动态扩容缓冲，并处理 `len < 0` 与 `Restart()` 失败退出；
+    - `fb103886`：`strings.conf` 新增字段 `0x10c5`（炼狱龙 食人魔龙鬼）；
+    - `56eb9559`：`lflist.conf` 同步 `2027.1` OCG 禁卡表。
+  - **同步 KoishiPro（`purerosefallen/ygopro` `Tsunagite`）修复**：
+    - `01b54869`：`gframe/replay_mode.cpp` 中 `auto_watch_mode` 结束时推迟到 `EndDuel()` 解锁收尾后再关闭窗口，确保渲染循环等待自动录像清理完成（兼容 HTmod 的 `exit_on_return`）。
+  - **`ocgcore` 与 CI 维护**：
+    - 将仓库 `ocgcore` 子模块指针更新至 `purerosefallen/ygopro-core` `6ed1c2fa`（含 `get_message_length` API 与 KoishiPro `registry` 扩展）；
+    - 移除不使用的上游残留 `.github/workflows/build.yml`。
+
+---
+
 ## v1.25 — 独立跨平台启动器正式上线（Launcher v1.0.0）
 
 - **发布日期**：2026-12-27
